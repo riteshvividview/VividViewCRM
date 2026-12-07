@@ -1,12 +1,16 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { ensureProjectBoard } from "../../_lib/board";
-import { loadProject } from "../_lib";
+import { loadProject, peoplePerBrand } from "../_lib";
+import { trashReady } from "../../_lib/trash";
 import { readOnlyResponse, syncWorkspace } from "../../_lib/helpers";
 
 type Params = { params: Promise<{ id: string }> };
 
-/** Project with its board columns and members. ?columns=1: only the columns. */
+/**
+ * Project with its board columns and members, plus everyone who has tasks in it (role "assigned").
+ * ?columns=1: only the columns.
+ */
 export async function GET(request: NextRequest, { params }: Params) {
   const { id } = await params;
   const r = await loadProject(id);
@@ -17,17 +21,20 @@ export async function GET(request: NextRequest, { params }: Params) {
     return NextResponse.json({ columns: (await ensureProjectBoard(admin, ctx.workspaceId, id, ctx.userId)).columns });
   }
 
-  const [{ data: project }, board, { data: members }, { data: list }] = await Promise.all([
+  const [{ data: project }, board, { data: added }, { data: list }, people] = await Promise.all([
     admin.from("task_projects").select("id, name, description, status, color, icon, team_id, archived_at, owner_id, start_date, end_date, created_at, key").eq("id", id).single(),
     ensureProjectBoard(admin, ctx.workspaceId, id, ctx.userId),
     admin.from("task_project_members").select("user_id, role, added_at").eq("project_id", id),
     admin.auth.admin.listUsers({ perPage: 1000 }),
+    trashReady(admin).then((trash) => peoplePerBrand(admin, ctx.workspaceId, trash, id)),
   ]);
 
-  const userIds = (members ?? []).map((m) => m.user_id);
+  const members: { user_id: string; role: string; added_at: string | null }[] = [...(added ?? [])];
+  for (const user_id of people.get(id) ?? []) if (!members.some((m) => m.user_id === user_id)) members.push({ user_id, role: "assigned", added_at: null });
+  const userIds = members.map((m) => m.user_id);
   const { data: profiles } = userIds.length
-    ? await admin.from("profiles").select("user_id, full_name, avatar_url").in("user_id", userIds)
-    : { data: [] as { user_id: string; full_name: string; avatar_url: string | null }[] };
+    ? await admin.from("profiles").select("user_id, full_name, avatar_url, disabled").in("user_id", userIds)
+    : { data: [] as { user_id: string; full_name: string; avatar_url: string | null; disabled: boolean }[] };
   const byId = new Map((profiles ?? []).map((p) => [p.user_id, p]));
   // Emails live in auth.users (service role only).
   const emails = new Map<string, string>();
@@ -37,8 +44,8 @@ export async function GET(request: NextRequest, { params }: Params) {
     project,
     board_id: board.boardId,
     columns: board.columns,
-    members: (members ?? []).map((m) => ({
-      id: m.user_id, role: m.role, email: emails.get(m.user_id) ?? null, added_at: m.added_at, full_name: byId.get(m.user_id)?.full_name ?? "Unknown", avatar_url: byId.get(m.user_id)?.avatar_url ?? null,
+    members: members.map((m) => ({
+      id: m.user_id, role: m.role, email: emails.get(m.user_id) ?? null, added_at: m.added_at, full_name: byId.get(m.user_id)?.full_name ?? "Unknown", avatar_url: byId.get(m.user_id)?.avatar_url ?? null, disabled: !!byId.get(m.user_id)?.disabled,
     })),
     can_manage: canManage,
   });

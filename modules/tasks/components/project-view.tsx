@@ -30,7 +30,7 @@ import { cn } from "@/lib/utils";
 
 type Tool = "tasks" | "files" | "calendar" | "notes" | "members";
 interface ProjectInfo { id: string; name: string; description: string | null; color: string | null; archived_at: string | null; owner_id: string | null; key: string | null }
-interface ProjectMember extends TaskMember { role: "owner" | "admin" | "member"; email: string | null }
+interface ProjectMember extends TaskMember { role: "owner" | "admin" | "member" | "assigned"; email: string | null; disabled?: boolean }
 
 const TOOLS: { id: Tool; label: string; icon: typeof faSquareCheck }[] = [
   { id: "tasks", label: "Tasks", icon: faSquareCheck },
@@ -40,7 +40,7 @@ const TOOLS: { id: Tool; label: string; icon: typeof faSquareCheck }[] = [
   { id: "members", label: "Members", icon: faUser },
 ];
 
-const ROLE_LABEL = { owner: "Brand owner", admin: "Brand admin", member: "Member" } as const;
+const ROLE_LABEL = { owner: "Brand owner", admin: "Brand admin", member: "Member", assigned: "Has tasks here" } as const;
 
 export function ProjectView({ projectId }: { projectId: string }) {
   const router = useRouter();
@@ -70,7 +70,9 @@ export function ProjectView({ projectId }: { projectId: string }) {
     setProjectMembers(json.members ?? []);
     setCanManage(!!json.can_manage);
   }, [projectId]);
-  useEffect(() => { load(); }, [load]);
+  // Read again when Members is opened, so new assignees are listed.
+  const onMembers = tool === "members";
+  useEffect(() => { load(); }, [load, onMembers]);
 
   // Keep tool/view in the URL (shareable, survives refresh)
   useEffect(() => {
@@ -320,24 +322,26 @@ export function ProjectView({ projectId }: { projectId: string }) {
   );
 }
 
+const ROLE_ORDER = ["owner", "admin", "member", "assigned"];
+
 function MembersTool({ members, canManage, workspaceMembers, teams, onAdd, onRemove, onRole }: {
   members: ProjectMember[]; canManage: boolean; workspaceMembers: TaskMember[]; teams: { id: string; name: string; member_ids: string[] }[];
   onAdd: (ids: string[]) => void; onRemove: (id: string) => void; onRole: (id: string, role: "admin" | "member") => void;
 }) {
-  const sorted = [...members].sort((a, b) => ["owner", "admin", "member"].indexOf(a.role) - ["owner", "admin", "member"].indexOf(b.role) || a.full_name.localeCompare(b.full_name));
+  const sorted = [...members].sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || a.full_name.localeCompare(b.full_name));
   return (
     <div className="max-w-5xl">
       {canManage && (
         <div className="mb-4 flex items-center gap-3">
           <span className="text-[13px] text-muted-foreground">Add to brand</span>
-          <AssigneePicker value={[]} members={workspaceMembers.filter((m) => !members.some((p) => p.id === m.id))} teams={teams}
+          <AssigneePicker value={[]} members={workspaceMembers.filter((m) => !members.some((p) => p.id === m.id && p.role !== "assigned"))} teams={teams}
             onAddUsers={onAdd} onAddTeam={(tid) => onAdd(teams.find((t) => t.id === tid)?.member_ids ?? [])} onRemove={() => {}} />
         </div>
       )}
       <table className="w-full text-[13px]">
         <thead>
           <tr className="border-b text-left text-muted-foreground">
-            <th className="py-2.5 font-semibold text-foreground">Active users <span className="ml-1 rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground">{members.length}</span></th>
+            <th className="py-2.5 font-semibold text-foreground">People <span className="ml-1 rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground">{members.length}</span></th>
             <th className="py-2.5 font-normal">Email</th>
             <th className="py-2.5 font-normal">Role</th>
             <th className="py-2.5 font-normal">Status</th>
@@ -354,16 +358,16 @@ function MembersTool({ members, canManage, workspaceMembers, teams, onAdd, onRem
               </td>
               <td className="py-2.5 text-muted-foreground">{m.email ?? "—"}</td>
               <td className="py-2.5">
-                {canManage && m.role !== "owner" ? (
+                {canManage && m.role !== "owner" && m.role !== "assigned" ? (
                   <select value={m.role} onChange={(e) => onRole(m.id, e.target.value as "admin" | "member")} className="rounded bg-transparent py-1 hover:bg-muted focus:outline-none">
                     <option value="member">Member</option>
                     <option value="admin">Brand admin</option>
                   </select>
                 ) : ROLE_LABEL[m.role]}
               </td>
-              <td className="py-2.5"><span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-emerald-500" />Active</span></td>
+              <td className="py-2.5"><span className="inline-flex items-center gap-1.5"><span className={cn("h-2 w-2 rounded-full", m.disabled ? "bg-muted-foreground/50" : "bg-emerald-500")} />{m.disabled ? "Inactive" : "Active"}</span></td>
               <td className="py-2.5 text-right">
-                {canManage && m.role !== "owner" && (
+                {canManage && m.role !== "owner" && m.role !== "assigned" && (
                   <button className="opacity-0 group-hover:opacity-70" onClick={() => window.confirm(`Remove ${m.full_name} from this brand?`) && onRemove(m.id)} aria-label="Remove">
                     <FontAwesomeIcon icon={faXmark} />
                   </button>
