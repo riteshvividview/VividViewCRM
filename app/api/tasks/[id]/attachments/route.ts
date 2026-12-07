@@ -80,7 +80,8 @@ export async function POST(request: NextRequest, { params }: Params) {
   const r = await loadTask(id);
   if ("error" in r) return r.error;
   if (r.ctx.readOnly) return readOnlyResponse();
-  syncWorkspace(r.ctx.workspaceId, () => ({ tasks: [id] }));
+  // Only a saved task file changes what others see (not asking for an upload address, nor chat files).
+  const changed = () => syncWorkspace(r.ctx.workspaceId, { tasks: [id] });
   const isJson = (request.headers.get("content-type") ?? "").includes("application/json");
 
   if (isJson) {
@@ -100,6 +101,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       }).select(ATTACHMENT_SELECT).single();
       if (error) return err(error.message);
       await logAdded(r, kind, [data.file_name]);
+      if (kind !== "chat") changed();
       return NextResponse.json({ attachments: [{ ...data, file_path: undefined, url }] });
     }
 
@@ -129,6 +131,7 @@ export async function POST(request: NextRequest, { params }: Params) {
         return err(error.message);
       }
       await logAdded(r, kind, [data.file_name]);
+      if (kind !== "chat") changed();
       return NextResponse.json({ attachments: [{ ...data, file_path: undefined, url: null }] });
     }
     return err("Unknown action");
@@ -160,6 +163,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     saved.push({ ...data, file_path: undefined, url: null });
   }
   await logAdded(r, kind, files.map((f) => f.name));
+  if (kind !== "chat") changed();
   return NextResponse.json({ attachments: saved });
 }
 

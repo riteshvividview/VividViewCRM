@@ -46,8 +46,15 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   const body = await request.json().catch(() => ({}));
 
   if (Array.isArray(body.order)) {
-    const valid = body.order.filter((cid: string) => columns.some((c) => c.id === cid));
-    await Promise.all(valid.map((cid: string, i: number) => admin.from("task_board_columns").update({ position: i }).eq("id", cid)));
+    const asked = [...new Set<string>(body.order)].filter((cid) => columns.some((c) => c.id === cid));
+    const order = [...asked, ...columns.map((c) => c.id).filter((cid) => !asked.includes(cid))];
+    // Positions are unique per board: park every column past the end first, then number them.
+    const past = Math.max(order.length, ...columns.map((c) => c.position + 1));
+    for (const from of [past, 0]) {
+      const done = await Promise.all(order.map((cid, i) => admin.from("task_board_columns").update({ position: from + i }).eq("id", cid)));
+      const failed = done.find((d) => d.error);
+      if (failed?.error) return NextResponse.json({ error: failed.error.message }, { status: 500 });
+    }
     return NextResponse.json({ ok: true });
   }
 

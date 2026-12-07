@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, isLead, readOnlyResponse, syncWorkspace } from "../_lib/helpers";
-import { hideTrashed, trashReady } from "../_lib/trash";
+import { trashReady } from "../_lib/trash";
 import { ensureProjectBoard } from "../_lib/board";
 
 const PROJECT_SELECT = "id, name, description, status, color, icon, team_id, archived_at, owner_id, created_at, key";
@@ -9,31 +9,24 @@ const PROJECT_SELECT = "id, name, description, status, color, icon, team_id, arc
 /** "Design Tasks" → "DES" */
 const deriveKey = (name: string) => (name.replace(/[^A-Za-z]/g, "").slice(0, 3) || "PRJ").toUpperCase();
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const withoutTrash = <Q extends { is: any }>(q: Q, ready: boolean): Q => (ready ? q.is("total.deleted_at", null).is("open.deleted_at", null) : q);
+const countOf = (v: unknown) => (v as { count: number }[] | null)?.[0]?.count ?? 0;
+
 export async function GET(request: NextRequest) {
   const ctx = await getAuthContext();
   if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const admin = adminClient();
-  let q = admin.from("task_projects").select(PROJECT_SELECT).eq("workspace_id", ctx.workspaceId);
+  // Open/total task counts come with the brands, counted by the database.
+  let q = withoutTrash(admin.from("task_projects").select(`${PROJECT_SELECT}, total:tasks!tasks_project_id_fkey(count), open:tasks!tasks_project_id_fkey(count)`), await trashReady(admin))
+    .neq("open.status", "done").eq("workspace_id", ctx.workspaceId);
   if (request.nextUrl.searchParams.get("archived") !== "1") q = q.is("archived_at", null);
   const { data, error } = await q.order("position").order("created_at");
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
-  // Open/total task counts for the project list
-  const ids = (data ?? []).map((p) => p.id);
-  const counts = new Map<string, { open: number; total: number }>();
-  if (ids.length) {
-    const { data: rows } = await hideTrashed(admin.from("tasks").select("project_id, status").in("project_id", ids), await trashReady(admin));
-    for (const r of rows ?? []) {
-      const c = counts.get(r.project_id) ?? { open: 0, total: 0 };
-      c.total++;
-      if (r.status !== "done") c.open++;
-      counts.set(r.project_id, c);
-    }
-  }
-
   return NextResponse.json({
-    projects: (data ?? []).map((p) => ({ ...p, task_count: counts.get(p.id)?.total ?? 0, open_count: counts.get(p.id)?.open ?? 0 })),
+    projects: (data ?? []).map(({ total, open, ...p }) => ({ ...p, task_count: countOf(total), open_count: countOf(open) })),
   });
 }
 

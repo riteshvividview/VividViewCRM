@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { ChevronDown, Plus } from "@/components/shared/fa-icons";
 import { LISTS_EVENT, currentLists, type SharedLists } from "@/modules/tasks/lib/shared-lists";
 import { cn } from "@/lib/utils";
@@ -15,6 +15,7 @@ interface TeamLink { id: string; name: string; color: string | null; member_ids:
  */
 export function TaskTeamsNav({ collapsed }: { collapsed: boolean }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [teams, setTeams] = useState<TeamLink[]>(() => (currentLists().teams ?? []) as TeamLink[]);
   const [canManage, setCanManage] = useState(() => !!currentLists().can_manage_teams);
   const [open, setOpen] = useState(true);
@@ -29,7 +30,7 @@ export function TaskTeamsNav({ collapsed }: { collapsed: boolean }) {
     window.addEventListener(LISTS_EVENT, on);
     const t = setTimeout(() => {
       if (!heard) fetch("/api/tasks/teams").then((r) => (r.ok ? r.json() : null)).then((j) => { if (j) { setTeams(j.teams ?? []); setCanManage(!!j.can_manage); } }).catch(() => {});
-    }, 1500);
+    }, 15000);
     return () => { clearTimeout(t); window.removeEventListener(LISTS_EVENT, on); };
   }, []);
 
@@ -46,8 +47,9 @@ export function TaskTeamsNav({ collapsed }: { collapsed: boolean }) {
         <div className="space-y-0.5">
           {teams.map((t) => {
             const active = pathname === `/dashboard/actions/teams/${t.id}`;
+            // The page is fetched ahead on hover, not for every link at once: there can be dozens.
             return (
-              <Link key={t.id} href={`/dashboard/actions/teams/${t.id}`}
+              <Link key={t.id} href={`/dashboard/actions/teams/${t.id}`} prefetch={false} onMouseEnter={() => router.prefetch(`/dashboard/actions/teams/${t.id}`)}
                 className={cn("flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm transition-colors",
                   active ? "bg-slate-100 font-medium text-foreground dark:bg-slate-800" : "text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800")}>
                 <span className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: t.color ?? "#6366f1" }} />

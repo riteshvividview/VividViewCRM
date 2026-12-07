@@ -5,6 +5,10 @@ import { useShellProfile } from "@/lib/supabase/profile-context";
 import type { Task } from "../types";
 import { TASKS_CHANGED_EVENT, countPending } from "./use-pending-task-count";
 import { readCache, writeCache } from "../lib/cache";
+import { TAB_HEADER, TAB_ID } from "../lib/tab";
+
+/** The answer holds the whole change, so this tab can ignore the live ping about it. */
+const OWN = { [TAB_HEADER]: TAB_ID };
 
 async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -136,8 +140,8 @@ export function useTasks() {
    * Re-reads only these tasks (after someone changed them) and merges them in.
    * Tasks that no longer come back were deleted or are now hidden from this person.
    */
-  const refreshTaskIds = useCallback(async (ids: string[]) => {
-    if (!ids.length) return;
+  const refreshTaskIds = useCallback(async (ids: string[]): Promise<Task[] | null> => {
+    if (!ids.length) return [];
     try {
       const { items } = await apiFetch<{ items: Task[] }>(`/api/tasks?ids=${ids.join(",")}&limit=50`);
       const fresh = new Map((items ?? []).map((t) => [t.id, t]));
@@ -146,8 +150,10 @@ export function useTasks() {
         const added = (items ?? []).filter((t) => !prev.some((p) => p.id === t.id));
         return [...added, ...kept];
       });
+      return items ?? [];
     } catch {
       fetchTasks(true);
+      return null;
     }
   }, [fetchTasks]);
 
@@ -186,6 +192,7 @@ export function useTasks() {
     try {
       const { task } = await apiFetch<{ task: Task }>("/api/tasks", {
         method: "POST",
+        headers: OWN,
         body: JSON.stringify({
           title: optimistic.title,
           description: optimistic.description,
@@ -242,6 +249,8 @@ export function useTasks() {
     try {
       const { task, next_task } = await apiFetch<{ task: Task; next_task: Task | null }>(`/api/tasks/${id}`, {
         method: "PATCH",
+        // Moving a task to another team can change who sees it: that one is re-read.
+        headers: "team_id" in updates ? undefined : OWN,
         body: JSON.stringify(updates),
       });
       // Completing a recurring task returns its next occurrence.
@@ -264,7 +273,7 @@ export function useTasks() {
       return prev.filter((t) => t.id !== id);
     });
     try {
-      await apiFetch(`/api/tasks/${id}`, { method: "DELETE" });
+      await apiFetch(`/api/tasks/${id}`, { method: "DELETE", headers: OWN });
     } catch (e) {
       console.error("[useTasks] deleteTask failed, reverting:", e);
       setTasks(snapshot);

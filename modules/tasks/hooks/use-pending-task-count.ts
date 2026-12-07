@@ -32,10 +32,9 @@ export function countPending(tasks: Countable[], userId: string | null): number 
  */
 export function usePendingTaskCount(): number {
   const userId = useShellProfile()?.user_id;
-  const [count, setCount] = useState(() => {
-    if (typeof window === "undefined") return 0;
-    try { return Number(sessionStorage.getItem("vv-badge") ?? 0) || 0; } catch { return 0; }
-  });
+  const [count, setCount] = useState(0);
+  // Read after the first paint, so the page matches what the server sent.
+  useEffect(() => { try { setCount(Number(sessionStorage.getItem("vv-badge") ?? 0) || 0); } catch {} }, []);
 
   useEffect(() => {
     if (!userId) return;
@@ -60,7 +59,7 @@ export function usePendingTaskCount(): number {
         const json = await res.json();
         if (res.ok && !heard) save(countPending(json.items ?? [], userId));
       } catch {}
-    }, 1500);
+    }, window.location.pathname.startsWith("/dashboard/actions") ? 15000 : 1500);
 
     return () => { cancelled = true; clearTimeout(t); window.removeEventListener(TASKS_CHANGED_EVENT, onChange); };
   }, [userId]);

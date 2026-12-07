@@ -87,12 +87,14 @@ export async function moveTaskFiles(admin: SupabaseClient, workspaceId: string, 
         if (!r2Enabled()) continue;
         const bucket = env().bucket!;
         await r2().send(new CopyObjectCommand({ Bucket: bucket, Key: to, CopySource: `${bucket}/${from.split("/").map(encodeURIComponent).join("/")}` }));
+        // The record points at the new copy before the old one goes, so a file can't get lost in between.
+        await admin.from("task_attachments").update({ file_path: to }).eq("id", f.id);
         await r2().send(new DeleteObjectCommand({ Bucket: bucket, Key: from }));
       } else {
         const { error } = await admin.storage.from(SUPABASE_BUCKET).move(from, to);
         if (error) continue;
+        await admin.from("task_attachments").update({ file_path: to }).eq("id", f.id);
       }
-      await admin.from("task_attachments").update({ file_path: to }).eq("id", f.id);
       moved++;
     } catch {
       // Leave this file where it is; it still opens from its old place.

@@ -6,17 +6,22 @@ import { readOnlyResponse, syncWorkspace } from "../../_lib/helpers";
 
 type Params = { params: Promise<{ id: string }> };
 
-/** Project with its board columns and members. */
-export async function GET(_request: NextRequest, { params }: Params) {
+/** Project with its board columns and members. ?columns=1: only the columns. */
+export async function GET(request: NextRequest, { params }: Params) {
   const { id } = await params;
   const r = await loadProject(id);
   if ("error" in r) return r.error;
   const { ctx, admin, canManage } = r;
 
-  const [{ data: project }, board, { data: members }] = await Promise.all([
+  if (request.nextUrl.searchParams.get("columns") === "1") {
+    return NextResponse.json({ columns: (await ensureProjectBoard(admin, ctx.workspaceId, id, ctx.userId)).columns });
+  }
+
+  const [{ data: project }, board, { data: members }, { data: list }] = await Promise.all([
     admin.from("task_projects").select("id, name, description, status, color, icon, team_id, archived_at, owner_id, start_date, end_date, created_at, key").eq("id", id).single(),
     ensureProjectBoard(admin, ctx.workspaceId, id, ctx.userId),
     admin.from("task_project_members").select("user_id, role, added_at").eq("project_id", id),
+    admin.auth.admin.listUsers({ perPage: 1000 }),
   ]);
 
   const userIds = (members ?? []).map((m) => m.user_id);
@@ -26,10 +31,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
   const byId = new Map((profiles ?? []).map((p) => [p.user_id, p]));
   // Emails live in auth.users (service role only).
   const emails = new Map<string, string>();
-  if (userIds.length) {
-    const { data: list } = await admin.auth.admin.listUsers({ perPage: 1000 });
-    for (const u of list?.users ?? []) if (userIds.includes(u.id) && u.email) emails.set(u.id, u.email);
-  }
+  for (const u of list?.users ?? []) if (userIds.includes(u.id) && u.email) emails.set(u.id, u.email);
 
   return NextResponse.json({
     project,

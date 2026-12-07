@@ -15,8 +15,8 @@ export interface BoardColumn {
 const DEFAULT_COLUMNS: { name: string; color: string; status_key: StatusKey }[] = [
   { name: "To do", color: "#94a3b8", status_key: "todo" },
   { name: "In progress", color: "#3b82f6", status_key: "in_progress" },
-  { name: "In review", color: "#f59e0b", status_key: "waiting" },
   { name: "Client changes", color: "#8b5cf6", status_key: "client_changes" },
+  { name: "In review", color: "#f59e0b", status_key: "waiting" },
   { name: "Done", color: "#10b981", status_key: "done" },
 ];
 
@@ -67,8 +67,12 @@ export async function ensureStatusColumn(
   admin: SupabaseClient, workspaceId: string, boardId: string, columns: BoardColumn[], status: StatusKey,
 ): Promise<BoardColumn | undefined> {
   if (status !== "client_changes" || columns.some((c) => c.status_key === status)) return columnForStatus(columns, status);
-  const at = columns.find((c) => c.status_key === "done")?.position ?? Math.max(...columns.map((c) => c.position)) + 1;
-  await Promise.all(columns.filter((c) => c.position >= at).map((c) => admin.from("task_board_columns").update({ position: c.position + 1 }).eq("id", c.id)));
+  const at = (columns.find((c) => c.status_key === "waiting") ?? columns.find((c) => c.status_key === "done"))?.position ?? Math.max(...columns.map((c) => c.position)) + 1;
+  // Positions are unique per board, so make room one column at a time, from the right.
+  for (const c of columns.filter((c) => c.position >= at).sort((a, b) => b.position - a.position)) {
+    const moved = await admin.from("task_board_columns").update({ position: c.position + 1 }).eq("id", c.id);
+    if (moved.error) throw new Error(moved.error.message);
+  }
   const { data, error } = await admin.from("task_board_columns").insert({
     board_id: boardId, workspace_id: workspaceId, name: "Client changes", color: "#8b5cf6", position: at, status_key: status, is_done_column: false,
   }).select(COLUMN_SELECT).single();

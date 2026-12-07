@@ -31,9 +31,7 @@ export function CrossModuleStats() {
         const [empRes, taskRes, leaveRes, leadRes] = await Promise.all([
           supabase.from("hr_employees")
             .select("status"),
-          supabase.from("tasks")
-            .select("id", { count: "exact", head: true })
-            .in("status", ["todo", "in_progress", "waiting", "client_changes"]),
+          fetch("/api/tasks?count=open").then((r) => r.json() as Promise<{ count?: number }>).catch(() => ({ count: 0 })),
           supabase.from("hr_leave_applications")
             .select("id", { count: "exact", head: true })
             .eq("status", "pending"),

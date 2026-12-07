@@ -37,6 +37,7 @@ interface QuickAddTaskProps {
   onUploaded?: (taskId: string) => void;
   members: TaskMember[];
   teams: TaskTeam[];
+  columnsOf: (projectId: string) => BoardColumn[] | undefined;
   projects: TaskProjectListItem[];
   types?: TaskType[];
   currentUserId?: string | null;
@@ -121,7 +122,7 @@ function PendingSection({ kind, note, onNote, files, onFiles, links, onLinks }: 
 }
 
 /** Create task dialog (also opened by the T shortcut). */
-export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams, projects, types = [], currentUserId, defaults = {} }: QuickAddTaskProps) {
+export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams, columnsOf, projects, types = [], currentUserId, defaults = {} }: QuickAddTaskProps) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [projectId, setProjectId] = useState("");
@@ -173,12 +174,16 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
   useEffect(() => {
     setColumns([]);
     if (!projectId) return;
-    fetch(`/api/tasks/projects/${projectId}`).then((r) => r.json()).then((j) => {
+    const known = columnsOf(projectId);
+    const show = (j: { columns?: BoardColumn[] }) => {
       // A new task has no main file yet, so it cannot start in a "done" column (nor in "client changes").
       const cols: BoardColumn[] = (j.columns ?? []).filter((c: BoardColumn) => c.status_key !== "done" && c.status_key !== "client_changes");
       setColumns(cols);
       setColumnId((cur) => (cols.some((c) => c.id === cur) ? cur : cols[0]?.id ?? ""));
-    }).catch(() => {});
+    };
+    if (known) show({ columns: known });
+    else fetch(`/api/tasks/projects/${projectId}?columns=1`).then((r) => r.json()).then(show).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
   useEffect(() => {

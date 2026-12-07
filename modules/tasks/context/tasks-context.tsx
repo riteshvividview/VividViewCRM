@@ -6,15 +6,16 @@ import { useTasks, type AddTaskInput } from "../hooks/use-tasks";
 import { useShellProfile } from "@/lib/supabase/profile-context";
 import { createClient } from "@/lib/supabase/client";
 import { TaskDetailModal } from "../components/task-detail-modal";
+import { TAB_ID } from "../lib/tab";
 import { QuickAddTask } from "../components/quick-add-task";
-import type { Task, TaskMember, TaskTeam, TaskProjectListItem, TaskType } from "../types";
+import type { BoardColumn, Task, TaskMember, TaskTeam, TaskProjectListItem, TaskType } from "../types";
 import { DEFAULT_TEAM_FIELDS, type TeamFields } from "../lib/team-fields";
 import { readCache, writeCache } from "../lib/cache";
 import { publishLists } from "../lib/shared-lists";
 
 /** Everything besides the tasks, loaded in one request (/api/tasks/bootstrap). */
 interface Bootstrap {
-  members: TaskMember[]; teams: TaskTeam[]; task_teams?: TaskTeam[]; projects: TaskProjectListItem[]; types: TaskType[];
+  members: TaskMember[]; teams: TaskTeam[]; task_teams?: TaskTeam[]; columns?: Record<string, BoardColumn[]>; projects: TaskProjectListItem[]; types: TaskType[];
   settings: { read_only: boolean; delete_rule: "creator" | "leads" };
   can_manage_teams?: boolean;
   team_fields?: Record<string, TeamFields>;
@@ -33,6 +34,8 @@ interface TasksContextValue {
   /** Reload the team list (after creating or editing a team). */
   refreshTeams: () => Promise<void>;
   /** Which fields a team's tasks have (the standard ones without a team). */
+  /** A brand's status columns (undefined until known). */
+  columnsOf: (projectId: string | null | undefined) => BoardColumn[] | undefined;
   fieldsOf: (teamId: string | null | undefined) => TeamFields;
   projects: TaskProjectListItem[];
   /** CEO and team leads: create and manage brands, delete any task. */
@@ -61,6 +64,9 @@ interface TasksContextValue {
   /** Loads completed tasks from this date (YYYY-MM-DD) if not loaded yet. */
   ensureClosedFrom: (date: string) => Promise<void>;
 }
+
+/** What a live update changed: tasks others changed (with their fresh copies) and ones this tab changed itself. */
+export interface TasksSync { full?: boolean; ids?: string[]; items?: Task[]; own?: string[] }
 
 const TasksContext = createContext<TasksContextValue | null>(null);
 
@@ -97,6 +103,8 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       if (r.ok) { const j = await r.json(); setTeams(j.teams ?? []); setTaskTeams(j.task_teams ?? j.teams ?? []); setTeamFields(j.team_fields ?? {}); publishLists({ teams: j.teams ?? [], can_manage_teams: !!j.can_manage }); }
     } catch {}
   }, []);
+  const [columns, setColumns] = useState<Record<string, BoardColumn[]>>({});
+  const columnsOf = useCallback((projectId: string | null | undefined) => (projectId ? columns[projectId] : undefined), [columns]);
   const [projects, setProjects] = useState<TaskProjectListItem[]>([]);
   const [types, setTypes] = useState<TaskType[]>([]);
   const refreshTypes = useCallback(async () => {
@@ -129,6 +137,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     setTeamFields(b.team_fields ?? {});
     setProjects(b.projects ?? []);
     setTypes(b.types ?? []);
+    setColumns(b.columns ?? {});
     setReadOnly(!!b.settings?.read_only);
     if (b.settings?.delete_rule) setDeleteRule(b.settings.delete_rule);
     publishLists({ projects: b.projects, teams: b.teams, can_manage_teams: b.can_manage_teams });
@@ -152,31 +161,43 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   }, [applyBootstrap, loadBootstrap, currentUserId]);
 
   // Live sync: the server pings this channel after every change anyone makes.
-  // A ping that names tasks re-reads only those; one without details re-reads
-  // everything (team, brand or type changes). Pings arriving close together are merged.
+  // - A ping that names tasks re-reads only those; one without details re-reads everything.
+  // - Pings arriving close together are merged; my own changes are not read again.
+  // - A tab in the background waits and catches up when it is looked at.
+  // - After a lost connection (sleep, Wi-Fi) everything is re-read once, as pings were missed.
   useEffect(() => {
     if (!workspaceId) return;
     const supabase = createClient();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pending = new Set<string>();
+    let own = new Set<string>();
     let full = false;
+    let connectedBefore = false;
+    const run = async () => {
+      if (document.visibilityState === "hidden" || (!full && !pending.size && !own.size)) return;
+      const ids = [...pending], mine = [...own].filter((id) => !pending.has(id));
+      const all = full || ids.length > 40;
+      pending = new Set(); own = new Set(); full = false;
+      let items: Task[] | null = [];
+      if (all) { fetchTasks(true); loadBootstrap(); }
+      else if (ids.length) items = await refreshTaskIds(ids);
+      window.dispatchEvent(new CustomEvent<TasksSync>("tasks:sync", { detail: all || !items ? { full: true } : { ids, items, own: mine } }));
+    };
+    const soon = () => { clearTimeout(timer); timer = setTimeout(run, 300); };
     const channel = supabase.channel(`tasks-sync:${workspaceId}`)
       .on("broadcast", { event: "changed" }, ({ payload }) => {
-        const ids = (payload as { tasks?: string[] } | undefined)?.tasks;
-        if (!Array.isArray(ids)) full = true;
-        else ids.forEach((id) => pending.add(id));
-        clearTimeout(timer);
-        timer = setTimeout(() => {
-          const ids = [...pending];
-          pending = new Set();
-          const all = full || ids.length > 40;
-          if (all) { full = false; fetchTasks(true); loadBootstrap(); }
-          else if (ids.length) refreshTaskIds(ids);
-          window.dispatchEvent(new CustomEvent("tasks:sync", { detail: all ? { full: true } : { ids } }));
-        }, 300);
+        const p = payload as { tasks?: string[]; by?: string } | undefined;
+        if (!Array.isArray(p?.tasks)) full = true;
+        else p.tasks.forEach((id) => (p.by === TAB_ID ? own : pending).add(id));
+        soon();
       })
-      .subscribe();
-    return () => { clearTimeout(timer); supabase.removeChannel(channel); };
+      .subscribe((status) => {
+        if (status !== "SUBSCRIBED") return;
+        if (connectedBefore) { full = true; soon(); }
+        connectedBefore = true;
+      });
+    document.addEventListener("visibilitychange", run);
+    return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", run); supabase.removeChannel(channel); };
   }, [workspaceId, fetchTasks, refreshTaskIds, loadBootstrap]);
 
   // Deep link: /dashboard/actions/...?task=<id> opens that task once tasks are loaded.
@@ -206,7 +227,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   }, [readOnly]);
 
   const value: TasksContextValue = {
-    tasks, loading, members, teams, taskTeams, refreshTeams, fieldsOf, projects, types, refreshTypes, currentUserId, refreshProjects, isLead, readOnly,
+    tasks, loading, members, teams, taskTeams, refreshTeams, fieldsOf, columnsOf, projects, types, refreshTypes, currentUserId, refreshProjects, isLead, readOnly,
     canDelete: (task) => !readOnly && (isLead || (deleteRule === "creator" && task.created_by === currentUserId)),
     reminders: reminders.filter((r) => tasks.some((t) => t.id === r.id && t.status !== "done")),
     refreshTasks: () => fetchTasks(),
@@ -264,6 +285,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         members={members}
         teams={taskTeams}
         fields={fieldsOf(selectedTask?.team_id)}
+        knownColumns={columnsOf(selectedTask?.project_id)}
         types={types}
         projects={projects}
         currentUserId={currentUserId}
@@ -284,6 +306,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         types={types}
         currentUserId={currentUserId}
         defaults={quickAddDefaults}
+        columnsOf={columnsOf}
         onUploaded={(id) => { refreshTask(id); }}
       />
     </TasksContext.Provider>

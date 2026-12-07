@@ -95,7 +95,7 @@ export async function workspacePeople(admin: SupabaseClient, workspaceId: string
 /** Turns rows read with TASK_LIST_SELECT into the shape the app uses. */
 export function shapeTasks(rows: RawTask[], people: Map<string, TaskMember>): SerializedTask[] {
   return rows.map((row) => {
-    const { assignee_rows, label_rows, comment_total, file_rows, team, ...t } = row;
+    const { assignee_rows, label_rows, comment_total, file_rows, team, mine: _mine, ...t } = row;
     const files = (file_rows ?? []) as { kind: string }[];
     return {
       ...t,

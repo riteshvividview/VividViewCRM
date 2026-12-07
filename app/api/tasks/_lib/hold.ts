@@ -49,8 +49,12 @@ export async function maybeSendHoldDigest(admin: SupabaseClient, workspaceId: st
   if (error) return false; // migration 57 not run yet
   if (s?.hold_digest_at && new Date(s.hold_digest_at).getTime() >= due.getTime()) return false;
   // Claim the week first so two people opening the app at once can't send it twice.
-  const { error: upErr } = await admin.from("task_settings").upsert({ workspace_id: workspaceId, hold_digest_at: new Date().toISOString() }, { onConflict: "workspace_id" });
-  if (upErr) return false;
+  const claim = { hold_digest_at: new Date().toISOString() };
+  const { data: won, error: upErr } = s
+    ? await admin.from("task_settings").update(claim).eq("workspace_id", workspaceId)
+        .or(`hold_digest_at.is.null,hold_digest_at.lt.${due.toISOString()}`).select("workspace_id")
+    : await admin.from("task_settings").insert({ workspace_id: workspaceId, ...claim }).select("workspace_id");
+  if (upErr || !won?.length) return false;
   const { count } = await admin.from("tasks").select("id", { count: "exact", head: true })
     .eq("workspace_id", workspaceId).not("hold_at", "is", null).is("deleted_at", null);
   const n = count ?? 0;

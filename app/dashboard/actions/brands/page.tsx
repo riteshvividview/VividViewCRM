@@ -119,7 +119,7 @@ export default function ProjectsPage() {
                 onRemove={(id) => setTeam((t) => t.filter((m) => m.id !== id))}
               />
             </div>
-            <p className="text-xs text-muted-foreground">The brand gets its own board (To do · In progress · In review · Client changes · Done) and a folder for its files.</p>
+            <p className="text-xs text-muted-foreground">The brand gets its own board (To do · In progress · Client changes · In review · Done) and a folder for its files.</p>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>

@@ -34,12 +34,14 @@ export function MentionsInbox({ onOpen }: { onOpen: (taskId: string) => void }) 
     setError(null); setItems(j.items ?? []);
   }, []);
   useEffect(() => { void load(); }, [load]);
-  // New messages arrive live: re-read when the tasks sync or a notification comes in.
+  // New messages arrive live: re-read when a notification comes in, or on returning to the app after a while.
   useEffect(() => {
     const f = () => void load();
-    window.addEventListener("tasks:sync", f);
-    window.addEventListener("focus", f);
-    return () => { window.removeEventListener("tasks:sync", f); window.removeEventListener("focus", f); };
+    let last = Date.now();
+    const back = () => { if (Date.now() - last > 60_000) { last = Date.now(); f(); } };
+    window.addEventListener("vv:notification", f);
+    window.addEventListener("focus", back);
+    return () => { window.removeEventListener("vv:notification", f); window.removeEventListener("focus", back); };
   }, [load]);
 
   async function clear(ids: string[] | "all") {

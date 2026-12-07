@@ -1,5 +1,5 @@
 import { heldResponse } from "../../_lib/hold";
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, readOnlyResponse, syncWorkspace } from "../../_lib/helpers";
 import { broadcast, notifyUsers } from "../../_lib/notify";
@@ -148,18 +148,22 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     );
 
     const actor = (members ?? []).find((m) => m.user_id === ctx.userId);
-    await notifyUsers(admin, ctx.workspaceId, mentioned.map((m) => m.user_id), {
+    after(() => notifyUsers(admin, ctx.workspaceId, mentioned.map((m) => m.user_id), {
       type: "mention",
       title: `${actor?.full_name ?? "Someone"} mentioned you`,
       body: withAttachments(`On "${task.title}": ${text.length > 140 ? `${text.slice(0, 140)}…` : text}`, fileNames),
       entity_type: "task_message",
       entity_id: id,
-    });
+    }).catch(() => {}));
   }
+
+  // Anyone who has this task open sees the message straight away.
+  after(() => broadcast([{ topic: `task-chat:${id}`, event: "message" }]));
 
   // Only the people on the task (its creator and assignees) hear about new messages; anyone
   // else is told only when @mentioned (handled above). Team members who merely see the task
   // on a board are never notified.
+  after(async () => {
   const { data: assignees } = await admin.from("task_assignees").select("user_id").eq("task_id", id);
   const skip = new Set([ctx.userId, ...mentioned.map((m) => m.user_id)]);
   const author = (members ?? []).find((m) => m.user_id === ctx.userId);
@@ -171,9 +175,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     entity_type: "task_message",
     entity_id: id,
   }).catch(() => {});
-
-  // Anyone who has this task open sees the message straight away.
-  await broadcast([{ topic: `task-chat:${id}`, event: "message" }]);
+  });
 
   const profileByUserId = await profilesByUserId(admin, [ctx.userId]);
   const files = await attachmentsFor(admin, id, [comment as RawComment]);

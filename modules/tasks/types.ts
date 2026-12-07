@@ -226,8 +226,8 @@ export interface Task {
 export const STATUS_CONFIG: Record<TaskStatus, { label: string; color: string; bg: string; border: string; dot: string }> = {
   todo:        { label: "To Do",       color: "text-slate-600 dark:text-slate-400",   bg: "bg-slate-100 dark:bg-slate-800",          border: "border-slate-300 dark:border-slate-700",  dot: "bg-slate-400" },
   in_progress: { label: "In Progress", color: "text-blue-700 dark:text-blue-400",     bg: "bg-blue-50 dark:bg-blue-950/40",           border: "border-blue-200 dark:border-blue-800",    dot: "bg-blue-500" },
-  waiting:     { label: "In Review",   color: "text-amber-700 dark:text-amber-400",   bg: "bg-amber-50 dark:bg-amber-950/40",         border: "border-amber-200 dark:border-amber-800",  dot: "bg-amber-400" },
   client_changes: { label: "Client Changes", color: "text-violet-700 dark:text-violet-400", bg: "bg-violet-50 dark:bg-violet-950/40",     border: "border-violet-200 dark:border-violet-800", dot: "bg-violet-500" },
+  waiting:     { label: "In Review",   color: "text-amber-700 dark:text-amber-400",   bg: "bg-amber-50 dark:bg-amber-950/40",         border: "border-amber-200 dark:border-amber-800",  dot: "bg-amber-400" },
   done:        { label: "Done",        color: "text-emerald-700 dark:text-emerald-400", bg: "bg-emerald-50 dark:bg-emerald-950/40",  border: "border-emerald-200 dark:border-emerald-800", dot: "bg-emerald-500" },
 };
 

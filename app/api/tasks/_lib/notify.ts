@@ -27,6 +27,16 @@ export async function broadcast(messages: { topic: string; event: string; payloa
 /** Channel a signed-in user listens on for "you have a new notification". */
 export const userChannel = (userId: string) => `user-notify:${userId}`;
 
+/** Saves several notifications for one person with a single write and a single live ping. */
+export async function notifyUserMany(admin: SupabaseClient, workspaceId: string, userId: string, list: NotifyParams[]) {
+  if (!list.length) return;
+  const { error } = await admin.from("notifications").insert(list.map((p) => ({
+    workspace_id: workspaceId, user_id: userId, type: p.type, title: p.title, body: p.body,
+    entity_type: p.entity_type ?? null, entity_id: p.entity_id ?? null, read: false,
+  })));
+  if (!error) await broadcast([{ topic: userChannel(userId), event: "new" }]);
+}
+
 /** Inserts an in-app notification row for each given user (service-role, bypasses RLS) and pings them live. */
 export async function notifyUsers(
   admin: SupabaseClient,

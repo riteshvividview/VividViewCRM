@@ -1,9 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { createClient as createAdminClient, SupabaseClient } from "@supabase/supabase-js";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { NextResponse, after } from "next/server";
 import { broadcast } from "./notify";
 import { getTaskSettings } from "./settings";
+import { TAB_HEADER } from "@/modules/tasks/lib/tab";
 import { profileOf, signedIn } from "@/lib/auth/fast";
 
 export function adminClient(): SupabaseClient {
@@ -81,9 +82,10 @@ export const syncChannel = (workspaceId: string) => `tasks-sync:${workspaceId}`;
  */
 export type SyncChange = { tasks?: string[] };
 export function syncWorkspace(workspaceId: string, change?: SyncChange | (() => SyncChange)) {
-  after(() => {
+  after(async () => {
+    const by = (await headers()).get(TAB_HEADER)?.slice(0, 20); // the tab that made the change already has it
     const c = typeof change === "function" ? change() : change;
-    return broadcast([{ topic: syncChannel(workspaceId), event: "changed", payload: c?.tasks ? { tasks: c.tasks.slice(0, 50) } : {} }]);
+    return broadcast([{ topic: syncChannel(workspaceId), event: "changed", payload: c?.tasks ? { tasks: c.tasks.slice(0, 50), ...(by ? { by } : {}) } : {} }]);
   });
 }
 

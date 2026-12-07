@@ -1,6 +1,6 @@
 import { notifyCeos } from "../_lib/ceo-notify";
 import { heldResponse } from "../_lib/hold";
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, isLead, readOnlyResponse, syncWorkspace } from "../_lib/helpers";
 import { moveTaskFiles, removeFiles, type FileStore } from "../_lib/files";
@@ -196,7 +196,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   // A new brand or team means a new Cloudflare folder: move the task's files there.
   const brandChanged = "project_id" in updates && updates.project_id !== existing.project_id;
   const teamChanged = "team_id" in updates && (updates.team_id ?? null) !== (existing.team_id ?? null);
-  if (brandChanged || teamChanged) {
+  // (After the answer: copying large files can take a while.)
+  if (brandChanged || teamChanged) after(async () => {
     const moved = await moveTaskFiles(admin, ctx.workspaceId, id).catch(() => 0);
     if (moved) {
       await admin.from("task_activity_log").insert({
@@ -204,7 +205,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         metadata: { count: moved },
       });
     }
-  }
+  });
 
   // Tell the creator and the other assignees about every change someone else makes.
   {
@@ -234,7 +235,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       if (k in updates && updates[k] !== existing[k]) { changes.push("edited the file notes"); break; }
     }
 
-    if (completed || changes.length) {
+    if (completed || changes.length) after(async () => {
       const [{ data: assignees }, { data: actor }] = await Promise.all([
         admin.from("task_assignees").select("user_id").eq("task_id", id),
         admin.from("profiles").select("full_name").eq("user_id", ctx.userId).maybeSingle(),
@@ -256,7 +257,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
           entity_id: id,
         }).catch(() => {});
       }
-    }
+    });
   }
 
   // ── Recurring: completing a repeating task schedules the next occurrence ────
@@ -340,10 +341,10 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
 
   // Earlier notifications about the task would lead nowhere now.
   await admin.from("notifications").delete().eq("entity_id", id);
-  await notifyUsers(admin, ctx.workspaceId,
+  after(() => notifyUsers(admin, ctx.workspaceId,
     [existing.created_by, existing.assignee_id, ...(wasAssigned ?? []).map((a) => a.user_id)].filter((u) => u && u !== ctx.userId),
     { type: "task_assigned", title: `${deleter?.full_name ?? "Someone"} deleted a task`, body: existing.title, entity_type: "task_deleted", entity_id: id },
-  ).catch(() => {});
+  ).catch(() => {}));
   return NextResponse.json({ success: true });
 }
 

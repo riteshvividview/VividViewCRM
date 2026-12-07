@@ -45,7 +45,12 @@ export function useNotifications(onNew?: (fresh: Notification[]) => void) {
     const supabase = createClient();
     // Live: the server pings this channel. The slow check runs only while that connection is down.
     let live = false, connectedBefore = false;
-    const channel = supabase.channel(`user-notify:${userId}`).on("broadcast", { event: "new" }, () => { load(); })
+    // Pings arriving together are answered with one read.
+    let soon: ReturnType<typeof setTimeout> | undefined;
+    const channel = supabase.channel(`user-notify:${userId}`).on("broadcast", { event: "new" }, () => {
+      clearTimeout(soon);
+      soon = setTimeout(() => { load(); window.dispatchEvent(new Event("vv:notification")); }, 250);
+    })
       // Game popups ride the same channel; the game announcer picks them up.
       .on("broadcast", { event: "game" }, (m) => { window.dispatchEvent(new CustomEvent("vv:game", { detail: m.payload })); })
       // The developer changed a switch: re-read what this person may see.
@@ -57,7 +62,7 @@ export function useNotifications(onNew?: (fresh: Notification[]) => void) {
         if (live && !was) { if (connectedBefore) load(); connectedBefore = true; }
       });
     const t = setInterval(() => { if (!live && document.visibilityState === "visible") load(); }, 60000);
-    return () => { clearInterval(t); supabase.removeChannel(channel); };
+    return () => { clearInterval(t); clearTimeout(soon); supabase.removeChannel(channel); };
   }, [userId, load]);
 
   const markRead = useCallback((id: string) => {

@@ -1,4 +1,8 @@
 import type { TaskAttachment, TaskFileKind } from "../types";
+import { TAB_HEADER, TAB_ID } from "./tab";
+
+// Whoever uploads re-reads the task once at the end, so this tab skips the live ping per file.
+const OWN = { [TAB_HEADER]: TAB_ID };
 
 const SERVER_MAX_BYTES = 25 * 1024 * 1024;
 
@@ -21,7 +25,7 @@ function putWithProgress(url: string, file: File, onProgress?: (pct: number) => 
  */
 export async function uploadTaskFile(taskId: string, file: File, kind: TaskFileKind, onProgress?: (pct: number) => void): Promise<TaskAttachment> {
   const base = `/api/tasks/${taskId}/attachments`;
-  const json = (body: unknown) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const json = (body: unknown) => ({ method: "POST", headers: { "Content-Type": "application/json", ...OWN }, body: JSON.stringify(body) });
   const meta = { kind, file_name: file.name, size: file.size, mime: file.type || "application/octet-stream" };
 
   const pre = await fetch(base, json({ action: "presign", ...meta }));
@@ -40,7 +44,7 @@ export async function uploadTaskFile(taskId: string, file: File, kind: TaskFileK
   const form = new FormData();
   form.append("file", file);
   form.append("kind", kind);
-  const res = await fetch(base, { method: "POST", body: form });
+  const res = await fetch(base, { method: "POST", headers: OWN, body: form });
   const resJson = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(resJson.error ?? "Upload failed");
   onProgress?.(100);
@@ -49,7 +53,7 @@ export async function uploadTaskFile(taskId: string, file: File, kind: TaskFileK
 
 export async function addTaskLink(taskId: string, url: string, kind: TaskFileKind = "reference"): Promise<TaskAttachment> {
   const res = await fetch(`/api/tasks/${taskId}/attachments`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "link", url, kind }),
+    method: "POST", headers: { "Content-Type": "application/json", ...OWN }, body: JSON.stringify({ action: "link", url, kind }),
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error ?? "Could not add link");

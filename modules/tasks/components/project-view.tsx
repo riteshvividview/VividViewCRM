@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faSquareCheck, faCalendar, faNoteSticky, faUser, faFolderOpen } from "@fortawesome/free-regular-svg-icons";
@@ -14,7 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { useTasksContext } from "../context/tasks-context";
+import { useTasksContext, type TasksSync } from "../context/tasks-context";
 import { BordioKanban, type KanbanColumn } from "./bordio-kanban";
 import { BordioTable } from "./bordio-table";
 import { ProjectNotes } from "./project-notes";
@@ -45,9 +45,12 @@ const ROLE_LABEL = { owner: "Brand owner", admin: "Brand admin", member: "Member
 export function ProjectView({ projectId }: { projectId: string }) {
   const router = useRouter();
   const search = useSearchParams();
-  const { tasks, members, teams, types, refreshProjects, refreshTasks, openQuickAdd, openTask, updateTask } = useTasksContext();
-  const [project, setProject] = useState<ProjectInfo | null>(null);
-  const [columns, setColumns] = useState<BoardColumn[]>([]);
+  const { tasks, projects, columnsOf, isLead, members, teams, types, refreshProjects, refreshTasks, openQuickAdd, openTask, updateTask } = useTasksContext();
+  const [loaded, setProject] = useState<ProjectInfo | null>(null);
+  // The brand and its columns are usually known already, so the board shows at once.
+  const project = loaded ?? ((projects.find((p) => p.id === projectId) as ProjectInfo | undefined) ?? null);
+  const [loadedColumns, setColumns] = useState<BoardColumn[] | null>(null);
+  const columns = loadedColumns ?? columnsOf(projectId) ?? [];
   const [projectMembers, setProjectMembers] = useState<ProjectMember[]>([]);
   const [canManage, setCanManage] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -92,24 +95,36 @@ export function ProjectView({ projectId }: { projectId: string }) {
   }, [base, olderFrom]);
   useEffect(() => { loadBrandTasks(); }, [loadBrandTasks]);
 
+  const tasksRef = useRef(tasks);
+  tasksRef.current = tasks;
   // Live: re-read only the tasks someone changed (or everything after a big change).
   useEffect(() => {
     const onSync = async (e: Event) => {
-      const d = (e as CustomEvent<{ ids?: string[]; full?: boolean }>).detail;
-      if (d?.full || !d?.ids?.length) { loadBrandTasks(); return; }
-      const res = await fetch(`${base}&ids=${d.ids.join(",")}&limit=50`);
-      if (!res.ok) return;
-      const items: Task[] = (await res.json()).items ?? [];
+      const d = (e as CustomEvent<TasksSync>).detail;
+      if (!d || d.full) { load(); loadBrandTasks(); return; }
+      // Copies the app has just read (or this tab changed) are used as they are; only
+      // other teams' tasks, which the app's own list doesn't hold, are fetched here.
+      const mine = tasksRef.current.filter((t) => d.own?.includes(t.id));
+      const have = [...(d.items ?? []), ...mine];
+      const changed = [...(d.ids ?? []), ...(d.own ?? [])];
+      const gone = new Set(isLead ? d.ids ?? [] : []);
+      const missing = changed.filter((id) => !gone.has(id) && !have.some((t) => t.id === id));
+      let items: Task[] = have.filter((t) => t.project_id === projectId);
+      if (missing.length) {
+        const res = await fetch(`${base}&ids=${missing.join(",")}&limit=50`);
+        if (!res.ok) return;
+        items = [...items, ...((await res.json()).items ?? [])];
+      }
       const fresh = new Map(items.map((t) => [t.id, t]));
       setBrandTasks((prev) => {
         if (!prev) return prev;
-        const kept = prev.filter((t) => !d.ids!.includes(t.id) || fresh.has(t.id)).map((t) => fresh.get(t.id) ?? t);
+        const kept = prev.filter((t) => !changed.includes(t.id) || fresh.has(t.id)).map((t) => fresh.get(t.id) ?? t);
         return [...kept, ...items.filter((t) => !prev.some((p) => p.id === t.id))];
       });
     };
     window.addEventListener("tasks:sync", onSync);
     return () => window.removeEventListener("tasks:sync", onSync);
-  }, [base, loadBrandTasks]);
+  }, [base, loadBrandTasks, load, isLead, projectId]);
 
   const loadOlderBrandClosed = useCallback(async () => {
     const shown = (brandTasks ?? []).filter((t) => t.status === "done" && t.completed_at).map((t) => t.completed_at as string).sort();

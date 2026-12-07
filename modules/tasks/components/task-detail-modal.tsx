@@ -42,6 +42,8 @@ interface Props {
   onRefresh: (id: string) => void;
   members: TaskMember[];
   teams: TaskTeam[];
+  /** The brand's status columns, when already loaded. */
+  knownColumns?: BoardColumn[];
   /** Which fields this task's team uses. */
   fields: TeamFields;
   types: TaskType[];
@@ -83,10 +85,10 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 /** Task view: details and the three file sections on the left, chat on the right. */
 export function TaskDetailModal(props: Props) {
-  const { task, open, onClose, onUpdate, onDelete, onDuplicate, onRefresh, members, teams, fields, types, projects, currentUserId, isLead, canDelete: canDeleteProp } = props;
+  const { task, open, onClose, onUpdate, onDelete, onDuplicate, onRefresh, members, teams, knownColumns, fields, types, projects, currentUserId, isLead, canDelete: canDeleteProp } = props;
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [columns, setColumns] = useState<BoardColumn[]>([]);
+  const [fetched, setColumns] = useState<BoardColumn[]>([]);
   const [typesOpen, setTypesOpen] = useState(false);
   // Phones show one pane at a time; larger screens show both side by side.
   const [pane, setPane] = useState<"details" | "chat">("details");
@@ -104,14 +106,16 @@ export function TaskDetailModal(props: Props) {
   const changeLayout = (v: Layout) => { setLayout(v); try { localStorage.setItem(LAYOUT_KEY, v); } catch {} };
   const taskId = task?.id ?? null;
   const projectId = task?.project_id ?? null;
+  const hasColumns = !!knownColumns;
+  const columns = knownColumns ?? fetched;
 
   useEffect(() => { setTitle(task?.title ?? ""); setDescription(task?.description ?? ""); }, [taskId, task?.title, task?.description]);
 
   useEffect(() => {
     setColumns([]);
-    if (!projectId) return;
-    fetch(`/api/tasks/projects/${projectId}`).then((r) => r.json()).then((j) => setColumns(j.columns ?? [])).catch(() => {});
-  }, [projectId]);
+    if (!projectId || hasColumns) return;
+    fetch(`/api/tasks/projects/${projectId}?columns=1`).then((r) => r.json()).then((j) => setColumns(j.columns ?? [])).catch(() => {});
+  }, [projectId, hasColumns]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && open && !typesOpen) onClose(); };

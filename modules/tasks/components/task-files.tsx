@@ -9,6 +9,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { toast } from "sonner";
 import type { TaskAttachment, TaskFileKind } from "../types";
+import { TAB_HEADER, TAB_ID } from "../lib/tab";
 import { addTaskLink, formatFileSize, uploadTaskFile } from "../lib/upload";
 import { cn } from "@/lib/utils";
 import { useShellProfile } from "@/lib/supabase/profile-context";
@@ -132,7 +133,7 @@ function Section({ taskId, kind, files, note, canUpload, readOnly, onNoteSave, o
   }
 
   async function remove(id: string) {
-    const res = await fetch(`/api/tasks/${taskId}/attachments?attachment_id=${id}`, { method: "DELETE" });
+    const res = await fetch(`/api/tasks/${taskId}/attachments?attachment_id=${id}`, { method: "DELETE", headers: { [TAB_HEADER]: TAB_ID } });
     if (res.ok) onChanged();
     else toast.error((await res.json().catch(() => ({}))).error ?? "Could not remove file");
   }
@@ -214,10 +215,15 @@ export function TaskFiles({ taskId, version, readOnly, notes, hiddenKinds = [], 
     setCanSubmitMain(json.can_submit_main !== false);
   }, [taskId]);
 
-  useEffect(() => { setFiles([]); load(); }, [load]);
-  useEffect(() => { load(); }, [load, version]);
+  // After my own upload the list is read here already; the changed version needs no second read.
+  const ownUntil = useRef(0);
+  useEffect(() => { setFiles([]); ownUntil.current = 0; }, [taskId]);
+  useEffect(() => {
+    if (Date.now() < ownUntil.current) { ownUntil.current = 0; return; }
+    load();
+  }, [load, version]);
 
-  const changed = () => { load(); onFilesChanged(); };
+  const changed = () => { ownUntil.current = Date.now() + 4000; load(); onFilesChanged(); };
   return (
     <section className="space-y-3 border-t px-4 py-4 sm:px-6">
       {(["brief", "reference", "main"] as SectionKind[]).filter((k) => !hiddenKinds.includes(k) || !!notes[k] || files.some((f) => f.kind === k)).map((kind) => (

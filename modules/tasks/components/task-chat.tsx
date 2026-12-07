@@ -136,6 +136,8 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly 
   const [live, setLive] = useState(false);
   const [typing, setTyping] = useState<string | null>(null);
   const lastTypingSent = useRef(0);
+  /** True around my own send: the answer brings my message, so the ping about it needs no read. */
+  const sendingRef = useRef(false);
 
   // Newest message time we have, so updates fetch only what came after it.
   const lastAt = useRef<string | null>(null);
@@ -205,13 +207,13 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly 
     fetch(`/api/tasks/${taskId}/comments${after}`).then((r) => r.json()).then((c) => { if (c.comments) merge(c.comments); }).catch(() => {});
   }, [taskId, merge]);
 
-  // Real time: everyone with the task open shares a WebSocket channel. A sender pings it
-  // after saving, and the others re-read the messages (the ping itself carries no content).
+  // Real time: everyone with the task open shares a WebSocket channel. The server pings it
+  // once a message is saved, and the others re-read the messages (the ping itself carries no content).
   useEffect(() => {
     const supabase = createClient();
     let typingTimer: ReturnType<typeof setTimeout> | undefined;
     const channel = supabase.channel(`task-chat:${taskId}`, { config: { broadcast: { self: false } } })
-      .on("broadcast", { event: "message" }, () => { setTyping(null); loadMessages(); })
+      .on("broadcast", { event: "message" }, () => { setTyping(null); if (!sendingRef.current) loadMessages(); })
       .on("broadcast", { event: "typing" }, ({ payload }) => {
         setTyping(typeof payload?.name === "string" ? payload.name : null);
         clearTimeout(typingTimer);
@@ -251,15 +253,16 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly 
   async function send() {
     if ((!text.trim() && !files.length) || sending) return;
     setSending(true);
+    sendingRef.current = true;
     const res = await fetch(`/api/tasks/${taskId}/comments`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ body: text.trim(), attachment_ids: files.map((f) => f.id) }),
     });
     const json = await res.json().catch(() => ({}));
     setSending(false);
+    setTimeout(() => { sendingRef.current = false; }, 600);
     if (!res.ok) { toast.error(json.error ?? "Could not send"); return; }
     merge([json.comment]);
-    channelRef.current?.send({ type: "broadcast", event: "message", payload: {} });
     setText("");
     setFiles([]);
   }

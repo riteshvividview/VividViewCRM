@@ -1,5 +1,5 @@
 import { heldResponse } from "../../_lib/hold";
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, readOnlyResponse, syncWorkspace } from "../../_lib/helpers";
 import { TASK_SELECT, attachRelations, type RawTask } from "../../_lib/serialize";
@@ -50,9 +50,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { data: existingAssignees } = await admin.from("task_assignees").select("user_id").eq("task_id", id);
   const existingIds = new Set((existingAssignees ?? []).map((a) => a.user_id));
   // A CEO is never assigned (they hand out work, they don't get tasks).
-  const { data: ceos } = await admin.from("profiles").select("user_id").eq("workspace_id", ctx.workspaceId).eq("role", "super_admin");
-  const ceoIds = new Set((ceos ?? []).map((c) => c.user_id));
-  const newIds = Array.from(userIds).filter((uid) => !existingIds.has(uid) && !ceoIds.has(uid));
+  const { data: people } = await admin.from("profiles").select("user_id").eq("workspace_id", ctx.workspaceId).neq("role", "super_admin");
+  const assignable = new Set((people ?? []).map((c) => c.user_id));
+  const newIds = Array.from(userIds).filter((uid) => !existingIds.has(uid) && assignable.has(uid));
 
   if (newIds.length > 0) {
     await admin.from("task_assignees").insert(
@@ -70,9 +70,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       admin.from("tasks").select("title").eq("id", id).maybeSingle(),
       admin.from("profiles").select("full_name").eq("user_id", ctx.userId).maybeSingle(),
     ]);
-    await notifyUsers(admin, ctx.workspaceId, newIds.filter((u) => u !== ctx.userId), {
+    after(() => notifyUsers(admin, ctx.workspaceId, newIds.filter((u) => u !== ctx.userId), {
       type: "task_assigned", title: `${actor?.full_name ?? "Someone"} assigned you a task`, body: info?.title ?? "", entity_type: "task", entity_id: id,
-    }).catch(() => {});
+    }).catch(() => {}));
   }
 
   return respondWithTask(admin, id);

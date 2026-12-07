@@ -59,10 +59,24 @@ async function taskPeople(admin: SupabaseClient, taskId: string) {
   };
 }
 
+/**
+ * The two reads behind every permission check, remembered for the length of one request
+ * (`ctx` is made per request), so checking access and then editing rights costs one round trip.
+ */
+const seen = new WeakMap<AuthContext, Map<string, Promise<unknown>>>();
+function once<T>(ctx: AuthContext, key: string, run: () => Promise<T>): Promise<T> {
+  let m = seen.get(ctx);
+  if (!m) seen.set(ctx, (m = new Map()));
+  if (!m.has(key)) m.set(key, run());
+  return m.get(key) as Promise<T>;
+}
+const peopleOf = (admin: SupabaseClient, ctx: AuthContext, taskId: string) => once(ctx, taskId, () => taskPeople(admin, taskId));
+const teamsOf = (admin: SupabaseClient, ctx: AuthContext) => once(ctx, "teams", () => myTeamIds(admin, ctx.userId));
+
 /** Whether the caller may open this task at all (used by every per-task route). One round trip. */
 export async function canAccessTask(admin: SupabaseClient, ctx: AuthContext, taskId: string): Promise<boolean> {
   if (isLead(ctx.role)) return true;
-  const [t, mine] = await Promise.all([taskPeople(admin, taskId), myTeamIds(admin, ctx.userId)]);
+  const [t, mine] = await Promise.all([peopleOf(admin, ctx, taskId), teamsOf(admin, ctx)]);
   if (!t) return false;
   return !t.teamId || mine.has(t.teamId) || t.isMine(ctx.userId);
 }
@@ -119,7 +133,7 @@ export async function setTeamMembers(admin: SupabaseClient, workspaceId: string,
  */
 export async function canReadTask(admin: SupabaseClient, ctx: AuthContext, taskId: string): Promise<boolean> {
   if (isLead(ctx.role)) return true;
-  const [t, mine] = await Promise.all([taskPeople(admin, taskId), myTeamIds(admin, ctx.userId)]);
+  const [t, mine] = await Promise.all([peopleOf(admin, ctx, taskId), teamsOf(admin, ctx)]);
   if (!t) return false;
   return !t.teamId || mine.has(t.teamId) || t.isMine(ctx.userId) || !!t.projectId;
 }
@@ -181,7 +195,7 @@ export function taskEditable(ctx: AuthContext, task: VisibleTask): boolean {
 export async function canEditTask(admin: SupabaseClient, ctx: AuthContext, taskId: string): Promise<boolean> {
   if (ctx.readOnly) return false;
   if (isLead(ctx.role)) return true;
-  const t = await taskPeople(admin, taskId);
+  const t = await peopleOf(admin, ctx, taskId);
   return !!t && t.isMine(ctx.userId);
 }
 

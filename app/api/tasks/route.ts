@@ -37,7 +37,14 @@ export async function GET(request: NextRequest) {
   const limit = Math.min(Number(params.get("limit")) || 500, 1000);
 
   const trash = await trashReady(admin);
-  let query = hideTrashed(relationFilters(admin.from("tasks").select(TASK_LIST_SELECT).eq("workspace_id", ctx.workspaceId)), trash);
+  // ?count=open: only how many tasks are open (the CEO's dashboard).
+  if (params.get("count") === "open" && ctx.role === "super_admin") {
+    const { count } = await hideTrashed(admin.from("tasks").select("id", { count: "exact", head: true }), trash).eq("workspace_id", ctx.workspaceId).neq("status", "done");
+    return NextResponse.json({ count: count ?? 0 });
+  }
+  // With an assignee, only tasks that have that person among their assignees.
+  const select = assigneeId ? `${TASK_LIST_SELECT}, mine:task_assignees!inner(user_id)` : TASK_LIST_SELECT;
+  let query = hideTrashed(relationFilters(admin.from("tasks").select(select as typeof TASK_LIST_SELECT).eq("workspace_id", ctx.workspaceId)), trash);
   const ids = (params.get("ids") ?? "").split(",").map((s) => s.trim()).filter((s) => /^[0-9a-f-]{36}$/i.test(s)).slice(0, 50);
   if (ids.length) query = query.in("id", ids);
 
@@ -56,13 +63,7 @@ export async function GET(request: NextRequest) {
   if (plannedFrom && DATE_RE.test(plannedFrom)) query = query.gte("planned_date", plannedFrom);
   if (plannedTo && DATE_RE.test(plannedTo)) query = query.lte("planned_date", plannedTo);
 
-  if (assigneeId) {
-    const { data: assigneeRows } = await admin.from("task_assignees").select("task_id").eq("user_id", assigneeId);
-    const ids = (assigneeRows ?? []).map((r) => r.task_id);
-    const orParts = [`assignee_id.eq.${assigneeId}`];
-    if (ids.length > 0) orParts.push(`id.in.(${ids.join(",")})`);
-    query = query.or(orParts.join(","));
-  }
+  if (assigneeId) query = query.eq("mine.user_id", assigneeId);
 
   // One round trip: the tasks with everything attached, people's names and "my teams" in parallel.
   const ordered = byCompletion
