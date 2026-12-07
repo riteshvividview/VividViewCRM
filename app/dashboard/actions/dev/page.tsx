@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faCode, faBug, faToggleOn, faDatabase, faArrowsRotate, faCheck, faRotateLeft, faTrashCan, faSpinner,
@@ -198,51 +198,61 @@ function Features({ data, reload }: { data: Data; reload: () => void }) {
   const [editing, setEditing] = useState<string | null>(null);
   const active = data.people.filter((p) => !p.disabled);
 
-  async function save(key: string, patch: Partial<Feature>) {
-    try { await post({ action: "feature", key, ...patch }); toast.success("Saved"); reload(); }
-    catch (e) { toast.error((e as Error).message); }
+  // Ticks show at once and are saved one after another, so switching a feature on
+  // right after choosing people always uses the finished list.
+  const [chosen, setChosen] = useState<Record<string, string[]>>({});
+  const queue = useRef<Promise<boolean>>(Promise.resolve(true));
+
+  function save(key: string, patch: Partial<Feature>) {
+    if (patch.user_ids) setChosen((c) => ({ ...c, [key]: patch.user_ids! }));
+    queue.current = queue.current.then(async (ok) => {
+      // Never switch on (and notify people) when the choice before it wasn't saved.
+      if (!ok && patch.enabled) { toast.error("The last change wasn't saved. Check the people, then turn it on."); return true; }
+      try { await post({ action: "feature", key, ...patch }); toast.success("Saved"); reload(); return true; }
+      catch (e) { toast.error((e as Error).message); setChosen((c) => { const n = { ...c }; delete n[key]; return n; }); reload(); return false; }
+    });
   }
 
   if (!data.features.length) return <p className="rounded-lg border border-dashed py-12 text-center text-sm text-muted-foreground">No features yet.</p>;
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">Choose who sees each feature. Changes reach people the next time a page loads.</p>
-      {data.features.filter((f) => f.key !== "game_sounds_off").map((f) => {
+      {data.features.filter((f) => f.key !== "game_sounds_off").map((saved) => {
+        const f = { ...saved, user_ids: chosen[saved.key] ?? saved.user_ids };
         const picked = new Set(f.user_ids);
-        const reach = !f.enabled ? 0 : f.mode === "all" ? active.length : f.mode === "only" ? active.filter((p) => picked.has(p.id)).length : active.filter((p) => !picked.has(p.id)).length;
+        const reach = f.mode === "all" ? active.length : f.mode === "only" ? active.filter((p) => picked.has(p.id)).length : active.filter((p) => !picked.has(p.id)).length;
         return (
           <div key={f.key} className="rounded-lg border bg-card p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="font-medium">{f.name} <span className="ml-1 font-mono text-[11px] text-muted-foreground">{f.key}</span></p>
                 {f.description && <p className="text-sm text-muted-foreground">{f.description}</p>}
-                <p className="mt-1 text-xs text-muted-foreground">Visible to {reach} of {active.length} people</p>
+                <p className="mt-1 text-xs text-muted-foreground">{f.enabled ? "Visible to" : "Off. When turned on, visible to"} {reach} of {active.length} people</p>
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-xs text-muted-foreground">{f.enabled ? "On" : "Off"}</span>
                 <Switch checked={f.enabled} onCheckedChange={(v) => save(f.key, { enabled: v })} aria-label={`Turn ${f.name} ${f.enabled ? "off" : "on"}`} />
               </div>
             </div>
-            {f.enabled && (
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <Select value={f.mode} onValueChange={(v) => save(f.key, { mode: v as Feature["mode"] })}>
-                  <SelectTrigger className="h-8 w-56"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Everyone</SelectItem>
-                    <SelectItem value="except">Everyone except...</SelectItem>
-                    <SelectItem value="only">Only these people</SelectItem>
-                  </SelectContent>
-                </Select>
-                {f.mode !== "all" && (
-                  <Button size="sm" variant="outline" className="h-8" onClick={() => setEditing(editing === f.key ? null : f.key)}>
-                    {f.user_ids.length} {f.mode === "only" ? "allowed" : "hidden from"} · Choose people
-                  </Button>
-                )}
-              </div>
-            )}
+            {/* People can be chosen while it is still off, so nobody is notified by mistake. */}
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Select value={f.mode} onValueChange={(v) => save(f.key, { mode: v as Feature["mode"] })}>
+                <SelectTrigger className="h-8 w-56"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Everyone</SelectItem>
+                  <SelectItem value="except">Everyone except...</SelectItem>
+                  <SelectItem value="only">Only these people</SelectItem>
+                </SelectContent>
+              </Select>
+              {f.mode !== "all" && (
+                <Button size="sm" variant="outline" className="h-8" onClick={() => setEditing(editing === f.key ? null : f.key)}>
+                  {f.user_ids.length} {f.mode === "only" ? "allowed" : "hidden from"} · Choose people
+                </Button>
+              )}
+            </div>
             {f.key === "draw_guess" && <GameSounds off={!!data.features.find((x) => x.key === "game_sounds_off")?.enabled} reload={reload} />}
             {f.key === "draw_guess" && <GameNotifications people={active.filter((p) => featureOnFor(f, p.id))} reload={reload} />}
-            {f.enabled && f.mode !== "all" && editing === f.key && (
+            {f.mode !== "all" && editing === f.key && (
               <div className="mt-3 grid gap-1 rounded-lg border p-2 sm:grid-cols-2">
                 {active.map((p) => (
                   <label key={p.id} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted">

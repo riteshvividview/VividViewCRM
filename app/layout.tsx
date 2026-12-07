@@ -16,7 +16,11 @@ const poppins = Poppins({ subsets: ["latin"], weight: ["400", "500", "600", "700
 export const metadata: Metadata = {
   title: "Vivid View CRM",
   description: "Modern CRM for high-performing sales teams",
-  icons: { icon: "/favicon.ico" },
+  // Made from public/vividview-logo-favicon.avif (square, and in formats every browser shows).
+  icons: {
+    icon: [{ url: "/favicon.ico?v=2", sizes: "16x16 32x32 48x48" }, { url: "/favicon-192.png?v=2", type: "image/png", sizes: "192x192" }],
+    apple: "/apple-touch-icon.png?v=2",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

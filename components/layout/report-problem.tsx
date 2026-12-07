@@ -272,8 +272,8 @@ export function ReportProblem() {
           }}
           className="fixed z-40 rounded-xl border bg-background p-4 shadow-2xl animate-in fade-in-0 zoom-in-95 duration-300 motion-reduce:animate-none"
         >
-          <p className="text-sm font-semibold">Found an issue or have an idea?</p>
-          <p className="mt-1 text-xs text-muted-foreground">Click this button anytime to report a problem or suggest a feature.</p>
+          <p className="text-sm font-semibold">Found an issue or need a feature?</p>
+          <p className="mt-1 text-xs text-muted-foreground">Click this button anytime to report a problem or request a feature.</p>
           <div className="mt-3 flex justify-end"><Button size="sm" className="h-8" onClick={() => setTip(false)}>Got it</Button></div>
         </div>
       )}
