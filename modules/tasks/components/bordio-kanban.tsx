@@ -25,12 +25,10 @@ interface Props {
   onOpen: (task: Task) => void;
   onToggleDone: (task: Task) => void;
   onAdd: (column: KanbanColumn) => void;
-  /** Extra column at the end (e.g. "+ Add status"). */
-  trailing?: React.ReactNode;
 }
 
 /** Bordio kanban: centered headers with status icon + count, type-coloured cards, drag between columns. */
-export function BordioKanban({ columns, columnOf, tasks, onMove, onOpen, onToggleDone, onAdd, trailing }: Props) {
+export function BordioKanban({ columns, columnOf, tasks, onMove, onOpen, onToggleDone, onAdd }: Props) {
   const [over, setOver] = useState<string | null>(null);
 
   return (
@@ -71,7 +69,6 @@ export function BordioKanban({ columns, columnOf, tasks, onMove, onOpen, onToggl
           </section>
         );
       })}
-      {trailing}
     </div>
   );
 }

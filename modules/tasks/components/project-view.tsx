@@ -59,7 +59,6 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const [showTools, setShowTools] = useState(true);
   const [filters, setFilters] = useState<TaskFilterState>(EMPTY_FILTERS);
   const [editOpen, setEditOpen] = useState(false);
-  const [newStatus, setNewStatus] = useState("");
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/tasks/projects/${projectId}`);
@@ -291,12 +290,6 @@ export function ProjectView({ projectId }: { projectId: string }) {
               onOpen={openTask}
               onToggleDone={(t) => (t.can_edit === false ? viewOnly() : updateTask(t.id, { status: t.status === "done" ? "todo" : "done" }))}
               onAdd={(col) => openQuickAdd({ project_id: projectId, board_column_id: col.id })}
-              trailing={canManage ? (
-                <div className="w-56 shrink-0 px-3 pt-2.5">
-                  <Input placeholder="+ Add status" className="h-9" value={newStatus} onChange={(e) => setNewStatus(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter" && newStatus.trim()) { colRun("", "POST", { name: newStatus.trim(), status_key: "in_progress" }); setNewStatus(""); } }} />
-                </div>
-              ) : undefined}
             />
           )}
           {tool === "tasks" && view === "table" && (

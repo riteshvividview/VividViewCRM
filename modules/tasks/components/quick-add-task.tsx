@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/u
 import type { TaskPriority, TaskMember, TaskTeam, TaskProjectListItem, TaskType, BoardColumn, RecurringPattern, TaskStatus, Task } from "../types";
 import { RECURRING_OPTIONS, STATUS_CONFIG } from "../types";
 import { AssigneePicker } from "./assignee-picker";
+import { BrandPicker } from "./brand-picker";
 import { RichTextEditor } from "./rich-text-editor";
 import { DropZone, FILE_SECTIONS, fileIcon } from "./task-files";
 import type { AddTaskInput } from "../hooks/use-tasks";
@@ -175,7 +176,9 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
     setColumns([]);
     if (!projectId) return;
     const known = columnsOf(projectId);
+    let stale = false;
     const show = (j: { columns?: BoardColumn[] }) => {
+      if (stale) return; // another brand was picked meanwhile
       // A new task has no main file yet, so it cannot start in a "done" column (nor in "client changes").
       const cols: BoardColumn[] = (j.columns ?? []).filter((c: BoardColumn) => c.status_key !== "done" && c.status_key !== "client_changes");
       setColumns(cols);
@@ -183,11 +186,13 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
     };
     if (known) show({ columns: known });
     else fetch(`/api/tasks/projects/${projectId}?columns=1`).then((r) => r.json()).then(show).catch(() => {});
+    return () => { stale = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && open && !saving) onClose(); };
+    // Escape that just closed an open list (brand, team, type...) must not close the window too.
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && open && !saving) onClose(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose, saving]);
@@ -210,7 +215,8 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
       description: on("description") ? description : "",
       project_id: projectId || null,
       team_id: teamId || null,
-      board_column_id: projectId ? columnId || null : null,
+      // Only a column of the chosen brand; without one the server uses the brand's first column.
+      board_column_id: columns.some((c) => c.id === columnId) || (projectId && projectId === defaults.project_id) ? columnId || null : null,
       status: projectId ? undefined : status,
       type_id: on("type") ? typeId || null : null,
       // Without the field, a day comes only from where the task was added (a planner day).
@@ -244,7 +250,6 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
   if (!open) return null;
   const type = types.find((t) => t.id === typeId);
   const column = columns.find((c) => c.id === columnId);
-  const brand = projects.find((p) => p.id === projectId);
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4 pt-[4vh] backdrop-blur-[2px]" onClick={() => { if (!saving) onClose(); }}>
@@ -284,21 +289,7 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
         {/* Right: properties */}
         <div className="w-full shrink-0 space-y-4 border-t bg-muted/30 p-6 md:w-[290px] md:border-l md:border-t-0">
           <Field label="Brand" required={projects.length > 0}>
-            <Select value={projectId || NONE} onValueChange={(v) => setProjectId(v === NONE ? "" : v)}>
-              <SelectTrigger className={cn(trigger, brandMissing && "border-amber-500/60")}>
-                <T>{brand
-                  ? <><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[9px] font-semibold text-white" style={{ backgroundColor: brand.color ?? "#6366f1" }}>{initials(brand.name)}</span><span className="truncate">{brand.name}</span></>
-                  : <span className="text-muted-foreground">{projects.length ? "Select a brand" : "No brands yet"}</span>}</T>
-              </SelectTrigger>
-              <SelectContent>
-                {projects.length === 0 && <SelectItem value={NONE}>No brand</SelectItem>}
-                {projects.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: p.color ?? "#6366f1" }} />{p.name}</span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <BrandPicker brands={projects} value={projectId} onChange={setProjectId} className={cn(brandMissing && "border-amber-500/60")} />
             {projects.length === 0 && <p className="text-[11px] text-muted-foreground">A team lead can add brands from the Brands tab.</p>}
           </Field>
           <Field label="Create in">
