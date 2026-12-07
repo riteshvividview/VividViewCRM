@@ -15,6 +15,7 @@ import { WeeklyPlanner } from "./weekly-planner";
 import { TaskFilters, applyTaskFilters, EMPTY_FILTERS, type TaskFilterState } from "./task-filters";
 import { TeamDialog } from "./team-dialog";
 import { STATUS_CONFIG, type TaskStatus } from "../types";
+import { statusAllowed } from "../lib/team-fields";
 import { initials } from "../lib/bordio";
 import { cn } from "@/lib/utils";
 
@@ -33,7 +34,7 @@ const ROLE_LABEL: Record<string, string> = { super_admin: "CEO", team_lead: "Tea
 export function TeamView({ teamId }: { teamId: string }) {
   const router = useRouter();
   const search = useSearchParams();
-  const { tasks, members, types, projects, teams, refreshTeams, isLead, readOnly, openQuickAdd, openTask, updateTask } = useTasksContext();
+  const { tasks, members, types, projects, teams, refreshTeams, fieldsOf, isLead, readOnly, openQuickAdd, openTask, updateTask } = useTasksContext();
   const [tool, setTool] = useState<Tool>((search.get("tool") as Tool) || "tasks");
   const [view, setView] = useState<"table" | "kanban">(search.get("view") === "kanban" ? "kanban" : "table");
   const [showTools, setShowTools] = useState(true);
@@ -159,7 +160,7 @@ export function TeamView({ teamId }: { teamId: string }) {
         <div className="min-h-0 flex-1 overflow-auto p-4">
           {tool === "tasks" && view === "kanban" && (
             <BordioKanban
-              columns={COLUMNS}
+              columns={COLUMNS.filter((c) => statusAllowed(fieldsOf(teamId), c.status_key) || teamTasks.some((t) => t.status === c.status_key))}
               columnOf={(t) => t.status}
               tasks={visible}
               onMove={(t, col) => updateTask(t.id, { status: col.status_key })}
@@ -169,7 +170,7 @@ export function TeamView({ teamId }: { teamId: string }) {
             />
           )}
           {tool === "tasks" && view === "table" && (
-            <BordioTable tasks={visible} onOpen={openTask} onCreate={() => openQuickAdd({ team_id: teamId })} />
+            <BordioTable key={teamId} teamId={teamId} tasks={visible} onOpen={openTask} onCreate={() => openQuickAdd({ team_id: teamId })} />
           )}
           {tool === "calendar" && <WeeklyPlanner teamId={teamId} title={team.name} />}
           {tool === "members" && (

@@ -7,10 +7,12 @@ import { columnForStatus, ensureProjectBoard, type StatusKey } from "./_lib/boar
 import { RECURRING_PATTERNS } from "./_lib/recurrence";
 import { notifyUsers } from "./_lib/notify";
 import { hideTrashed, trashReady } from "./_lib/trash";
-import { TEAMS_MIGRATION_HINT, assigneesOutsideTeam, canUseTeam, myTeamIds, taskEditable, taskVisible, teamMemberIds } from "./_lib/teams";
+import { TEAMS_MIGRATION_HINT, assigneesOutsideTeam, canUseTeam, myTeamIds, taskEditable, taskVisible, teamFieldsOf, teamMemberIds } from "./_lib/teams";
+
+import { cleanCustomValue } from "@/modules/tasks/lib/team-fields";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const STATUSES: StatusKey[] = ["todo", "in_progress", "waiting", "done"];
+const STATUSES: StatusKey[] = ["todo", "in_progress", "waiting", "client_changes", "done"];
 const PRIORITIES = ["none", "low", "medium", "high", "urgent"];
 
 /**
@@ -140,6 +142,20 @@ export async function POST(request: NextRequest) {
   // New tasks have no main file yet, so they can never start as done.
   if (status === "done") return NextResponse.json({ error: "Upload the main file to complete a task" }, { status: 400 });
 
+  // Nor in "Client changes": the client has not seen it yet.
+  if (status === "client_changes") return NextResponse.json({ error: "A new task can't start in Client Changes" }, { status: 400 });
+
+  // The team's own fields.
+  const customValues: Record<string, unknown> = {};
+  if (body.team_id && body.custom_fields && typeof body.custom_fields === "object") {
+    for (const f of (await teamFieldsOf(admin, body.team_id)).custom) {
+      if (!(f.id in body.custom_fields)) continue;
+      const v = cleanCustomValue(f, body.custom_fields[f.id]);
+      if (v === undefined) return NextResponse.json({ error: `Check the value of "${f.label}"` }, { status: 400 });
+      if (v !== null) customValues[f.id] = v;
+    }
+  }
+
   const insertData: Record<string, unknown> = {
     title,
     description: body.description ?? "",
@@ -166,6 +182,7 @@ export async function POST(request: NextRequest) {
     main_note: body.main_note || null,
     position: Number.isFinite(body.position) ? body.position : Date.now() % 2147483647,
     completed_at: null,
+    custom_fields: customValues,
     created_by: ctx.userId,
     workspace_id: ctx.workspaceId,
   };

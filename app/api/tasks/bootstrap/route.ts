@@ -26,6 +26,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     members: members.members ?? [],
     teams: teams.teams ?? [],
+    team_fields: teams.team_fields ?? {},
     can_manage_teams: !!teams.can_manage,
     projects: projects.projects ?? [],
     types: types.types ?? [],

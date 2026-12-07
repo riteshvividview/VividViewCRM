@@ -20,6 +20,8 @@ export default function AllTasksPage() {
   const { tasks, members, types, projects, teams, isLead, currentUserId, openQuickAdd, openTask, updateTask } = useTasksContext();
   // People outside every team only see tasks without a team and their own: say so, instead of an unexplained empty list.
   const inNoTeam = !isLead && !!currentUserId && teams.length > 0 && !teams.some((t) => t.member_ids.includes(currentUserId));
+  // People in just one team see that team's fields here too; otherwise the common columns.
+  const onlyTeam = !isLead && teams.length === 1 ? teams[0].id : undefined;
   // Remembers Table or Kanban on this browser.
   const [view, setViewState] = useState<"table" | "kanban">("kanban");
   useEffect(() => { try { if (localStorage.getItem("vividview-tasks-view") === "table") setViewState("table"); } catch {} }, []);
@@ -87,7 +89,7 @@ export default function AllTasksPage() {
             onAdd={(col) => openQuickAdd({ status: col.status_key })}
           />
         ) : (
-          <BordioTable tasks={visible} onOpen={openTask} onCreate={() => openQuickAdd()} />
+          <BordioTable key={onlyTeam ?? "all"} teamId={onlyTeam} tasks={visible} onOpen={openTask} onCreate={() => openQuickAdd()} />
         )}
       </div>
     </div>

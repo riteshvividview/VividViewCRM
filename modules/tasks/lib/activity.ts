@@ -27,6 +27,12 @@ function describeUpdate(newValue: Record<string, unknown>, metadata?: Record<str
       case "project_id":
         parts.push("moved the task to another brand");
         break;
+      case "changes_count":
+        parts.push(`set client changes to ${value}`);
+        break;
+      case "custom_fields":
+        if (metadata?.custom_text) parts.push(String(metadata.custom_text));
+        break;
       case "color":
         parts.push("changed the colour");
         break;

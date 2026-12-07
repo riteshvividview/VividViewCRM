@@ -22,6 +22,8 @@ import { RichTextEditor } from "./rich-text-editor";
 import { TaskFiles } from "./task-files";
 import { TaskChat } from "./task-chat";
 import { TypeManagerDialog } from "./type-manager";
+import { ChangesInput, CustomFieldInput } from "./custom-field-input";
+import { customValueText, statusAllowed, type TeamFields, type ToggleField } from "../lib/team-fields";
 import { initials, overdueText, taskKey } from "../lib/bordio";
 import { PriorityLabel } from "./task-icons";
 import { cn } from "@/lib/utils";
@@ -40,6 +42,8 @@ interface Props {
   onRefresh: (id: string) => void;
   members: TaskMember[];
   teams: TaskTeam[];
+  /** Which fields this task's team uses. */
+  fields: TeamFields;
   types: TaskType[];
   projects: TaskProjectListItem[];
   currentUserId: string | null;
@@ -71,7 +75,7 @@ const trigger = "h-8 w-auto gap-1.5 border-0 bg-transparent px-2 text-[13px] fon
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex min-h-9 items-center">
-      <span className="w-32 shrink-0 text-[13px] text-muted-foreground">{label}</span>
+      <span className="w-32 shrink-0 truncate pr-2 text-[13px] text-muted-foreground" title={label}>{label}</span>
       <div className="flex min-w-0 flex-1 items-center">{children}</div>
     </div>
   );
@@ -79,7 +83,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 /** Task view: details and the three file sections on the left, chat on the right. */
 export function TaskDetailModal(props: Props) {
-  const { task, open, onClose, onUpdate, onDelete, onDuplicate, onRefresh, members, teams, types, projects, currentUserId, isLead, canDelete: canDeleteProp } = props;
+  const { task, open, onClose, onUpdate, onDelete, onDuplicate, onRefresh, members, teams, fields, types, projects, currentUserId, isLead, canDelete: canDeleteProp } = props;
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [columns, setColumns] = useState<BoardColumn[]>([]);
@@ -118,6 +122,8 @@ export function TaskDetailModal(props: Props) {
   if (!task || !open) return null;
   const save = (u: Partial<Task>) => onUpdate(task.id, u);
 
+  // A field the team switched off still shows while it holds a value.
+  const on = (f: ToggleField, hasValue: boolean) => hasValue || !fields.hidden.includes(f);
   const key = taskKey(task);
   const overdue = overdueText(task);
   const column = columns.find((c) => c.id === task.board_column_id);
@@ -320,7 +326,7 @@ export function TaskDetailModal(props: Props) {
                         <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: column?.color ?? "#94a3b8" }} />{column?.name ?? STATUS_CONFIG[task.status].label}
                       </SelectTrigger>
                       <SelectContent>
-                        {columns.map((c) => <SelectItem key={c.id} value={c.id}><span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: c.color ?? "#94a3b8" }} />{c.name}</span></SelectItem>)}
+                        {columns.filter((c) => statusAllowed(fields, c.status_key, task.status)).map((c) => <SelectItem key={c.id} value={c.id}><span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: c.color ?? "#94a3b8" }} />{c.name}</span></SelectItem>)}
                       </SelectContent>
                     </Select>
                   ) : (
@@ -330,12 +336,12 @@ export function TaskDetailModal(props: Props) {
                     }}>
                       <SelectTrigger className={trigger}><span className={cn("h-2.5 w-2.5 rounded-full", STATUS_CONFIG[task.status].dot)} />{STATUS_CONFIG[task.status].label}</SelectTrigger>
                       <SelectContent>
-                        {(Object.keys(STATUS_CONFIG) as TaskStatus[]).map((s) => <SelectItem key={s} value={s}>{STATUS_CONFIG[s].label}</SelectItem>)}
+                        {(Object.keys(STATUS_CONFIG) as TaskStatus[]).filter((s) => statusAllowed(fields, s, task.status)).map((s) => <SelectItem key={s} value={s}>{STATUS_CONFIG[s].label}</SelectItem>)}
                       </SelectContent>
                     </Select>
                   )}
                 </Row>
-                <Row label="Type">
+                {on("type", !!task.type_id) && <Row label="Type">
                   <Select value={task.type_id ?? "__none__"} onValueChange={(v) => { if (v === "__manage__") setTypesOpen(true); else save({ type_id: v === "__none__" ? null : v }); }}>
                     <SelectTrigger className={trigger}>
                       {task.type ? <><span className="h-3.5 w-3.5 rounded" style={{ backgroundColor: task.type.color }} />{task.type.name}</> : <span className="text-muted-foreground">No type</span>}
@@ -346,15 +352,15 @@ export function TaskDetailModal(props: Props) {
                       {isLead && <><SelectSeparator /><SelectItem value="__manage__">Manage types…</SelectItem></>}
                     </SelectContent>
                   </Select>
-                </Row>
-                <Row label="Priority">
+                </Row>}
+                {on("priority", task.priority !== "none") && <Row label="Priority">
                   <Select value={task.priority} onValueChange={(v) => save({ priority: v as TaskPriority })}>
                     <SelectTrigger className={trigger}><PriorityLabel priority={task.priority} /></SelectTrigger>
                     <SelectContent>
                       {PRIORITIES.map((p) => <SelectItem key={p} value={p}><PriorityLabel priority={p} /></SelectItem>)}
                     </SelectContent>
                   </Select>
-                </Row>
+                </Row>}
                 <Row label="Assignee">
                   <div className="px-2">
                     <AssigneePicker emptyLabel="Unassigned" value={task.assignees} members={taskTeam ? members.filter((m) => taskTeam.member_ids.includes(m.id)) : members} teams={taskTeam ? [taskTeam] : teams}
@@ -368,14 +374,14 @@ export function TaskDetailModal(props: Props) {
                     {task.reporter ? <><AssigneeAvatar member={task.reporter} size="xs" />{task.reporter.id === currentUserId ? "Me" : task.reporter.full_name}</> : "—"}
                   </span>
                 </Row>
-                <Row label="Scheduled for">
+                {on("planned", !!task.planned_date) && <Row label="Scheduled for">
                   <label className="flex h-8 cursor-pointer items-center gap-2 rounded px-2 text-[13px] font-medium hover:bg-muted">
                     <FontAwesomeIcon icon={faCalendar} className="h-3.5 w-3.5 text-muted-foreground" />
                     <input type="date" className="bg-transparent focus:outline-none" value={task.planned_date ?? ""} onChange={(e) => save({ planned_date: e.target.value || null })} />
                     {!task.planned_date && <span className="font-normal text-muted-foreground">Waiting list</span>}
                   </label>
-                </Row>
-                <Row label="Deadline">
+                </Row>}
+                {on("deadline", !!task.due_date) && <Row label="Deadline">
                   <div className="min-w-0">
                     <label className="flex h-8 cursor-pointer items-center gap-2 rounded px-2 text-[13px] font-medium hover:bg-muted">
                       <FontAwesomeIcon icon={faBullseye} className={cn("h-3.5 w-3.5", overdue ? "text-red-500" : "text-muted-foreground")} />
@@ -383,8 +389,8 @@ export function TaskDetailModal(props: Props) {
                     </label>
                     {overdue && <p className="px-2 pb-1 text-xs capitalize text-red-500">{overdue}</p>}
                   </div>
-                </Row>
-                <Row label="Repeats">
+                </Row>}
+                {on("repeat", !!task.recurring_pattern) && <Row label="Repeats">
                   <Select value={task.recurring_pattern ?? "__none__"} onValueChange={(v) => save({ recurring_pattern: v === "__none__" ? null : (v as RecurringPattern) })}>
                     <SelectTrigger className={trigger}>
                       <FontAwesomeIcon icon={faArrowsRotate} className="h-3.5 w-3.5 text-muted-foreground" />
@@ -395,12 +401,23 @@ export function TaskDetailModal(props: Props) {
                       {RECURRING_OPTIONS.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
                     </SelectContent>
                   </Select>
-                </Row>
+                </Row>}
+                {fields.custom.map((f) => (
+                  <Row key={`${task.id}-${f.id}`} label={f.label}>
+                    {locked
+                      ? <span className="truncate px-2 text-[13px] font-medium">{customValueText(f, task.custom_fields?.[f.id]) || "—"}</span>
+                      : <CustomFieldInput field={f} value={task.custom_fields?.[f.id]} onChange={(v) => save({ custom_fields: { [f.id]: v } })}
+                          className={f.type === "select" || f.type === "checkbox" ? trigger : cn("h-8 rounded px-2 font-medium hover:bg-muted", f.type !== "date" && "w-full max-w-60")} />}
+                  </Row>
+                ))}
+                {(fields.show_changes || !!task.changes_count) && (
+                  <Row label="Client changes"><ChangesInput key={task.id} value={task.changes_count ?? 0} onChange={(n) => save({ changes_count: n })} className="font-medium" /></Row>
+                )}
               </fieldset>
             </div>
 
             {/* Description */}
-            <section className="border-t px-4 py-4 sm:px-6">
+            {on("description", !!task.description) && <section className="border-t px-4 py-4 sm:px-6">
               <p className="mb-2 flex items-center gap-2 text-sm font-medium"><FontAwesomeIcon icon={faAlignLeft} className="h-3.5 w-3.5 text-muted-foreground" />Description</p>
               <RichTextEditor
                 key={task.id}
@@ -412,9 +429,10 @@ export function TaskDetailModal(props: Props) {
                 minHeight={90}
                 className="border-transparent hover:border-border"
               />
-            </section>
+            </section>}
 
             <TaskFiles
+              hiddenKinds={(["brief", "reference"] as const).filter((k) => fields.hidden.includes(k))}
               taskId={task.id}
               readOnly={locked}
               version={`${task.attachment_count}-${task.has_main_file}`}
@@ -460,7 +478,7 @@ export function TaskDetailModal(props: Props) {
         <aside className={cn("min-h-0 w-full flex-1 flex-col bg-muted/20 md:flex-none md:shrink-0 md:border-l", layout === "sidebar" ? "md:w-[340px]" : "md:w-[400px]", pane === "chat" ? "flex" : "hidden md:flex")}>
           <TaskChat
             taskId={task.id} members={members} currentUserId={currentUserId} readOnly={task.can_chat === false || (held && !isCeo)}
-            refreshKey={[task.status, task.priority, task.due_date, task.type_id, task.planned_date, task.attachment_count, task.assignees.map((a) => a.id).join(",")].join("|")}
+            refreshKey={[task.status, task.changes_count, JSON.stringify(task.custom_fields ?? {}), task.priority, task.due_date, task.type_id, task.planned_date, task.attachment_count, task.assignees.map((a) => a.id).join(",")].join("|")}
           />
         </aside>
       </div>

@@ -14,6 +14,8 @@ import { RichTextEditor } from "./rich-text-editor";
 import { DropZone, FILE_SECTIONS, fileIcon } from "./task-files";
 import type { AddTaskInput } from "../hooks/use-tasks";
 import { addTaskLink, formatFileSize, uploadTaskFile } from "../lib/upload";
+import { CustomFieldInput } from "./custom-field-input";
+import { DEFAULT_TEAM_FIELDS, type CustomValues, type ToggleField } from "../lib/team-fields";
 import { initials } from "../lib/bordio";
 import { PriorityLabel } from "./task-icons";
 import { todayISO } from "../dates";
@@ -142,19 +144,21 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
   const [mainFiles, setMainFiles] = useState<File[]>([]);
   const [mainLinks, setMainLinks] = useState<string[]>([]);
   const showHints = useShowFileHints();
+  const [custom, setCustom] = useState<CustomValues>({});
   const [saving, setSaving] = useState<string | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
 
   // Reset everything whenever the dialog opens or closes, so nothing leaks into the next task.
   useEffect(() => {
     setAssignees([]); setBriefFiles([]); setRefFiles([]); setRefLinks([]); setBriefLinks([]); setMainFiles([]); setMainLinks([]);
+    setCustom({});
     if (!open) return;
     setTitle(""); setDescription(""); setRepeat(""); setBriefNote(""); setRefNote(""); setMainNote("");
     setProjectId(defaults.project_id ?? "");
     setTeamId(defaults.team_id ?? "");
     setTypeId(defaults.type_id ?? "");
     setColumnId(defaults.board_column_id ?? "");
-    setStatus(defaults.status && defaults.status !== "done" ? (defaults.status as TaskStatus) : "todo");
+    setStatus(defaults.status && STATUSES.includes(defaults.status as TaskStatus) ? (defaults.status as TaskStatus) : "todo");
     setPlanned(defaults.planned_date === undefined ? todayISO() : defaults.planned_date ?? "");
     setDue(defaults.due_date ?? "");
     setPriority((defaults.priority as TaskPriority) ?? "none");
@@ -169,8 +173,8 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
     setColumns([]);
     if (!projectId) return;
     fetch(`/api/tasks/projects/${projectId}`).then((r) => r.json()).then((j) => {
-      // A new task has no main file yet, so it cannot start in a "done" column.
-      const cols: BoardColumn[] = (j.columns ?? []).filter((c: BoardColumn) => c.status_key !== "done");
+      // A new task has no main file yet, so it cannot start in a "done" column (nor in "client changes").
+      const cols: BoardColumn[] = (j.columns ?? []).filter((c: BoardColumn) => c.status_key !== "done" && c.status_key !== "client_changes");
       setColumns(cols);
       setColumnId((cur) => (cols.some((c) => c.id === cur) ? cur : cols[0]?.id ?? ""));
     }).catch(() => {});
@@ -187,6 +191,9 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
   const chosenTeam = teams.find((t) => t.id === teamId);
   const pickable = chosenTeam ? members.filter((m) => chosenTeam.member_ids.includes(m.id)) : members;
   const pickableTeams = chosenTeam ? [chosenTeam] : teams;
+  // The chosen team decides which fields are shown.
+  const fields = chosenTeam?.task_fields ?? DEFAULT_TEAM_FIELDS;
+  const on = (f: ToggleField) => !fields.hidden.includes(f);
   const canSubmit = !!title.trim() && !brandMissing && !saving;
 
   async function submit() {
@@ -194,26 +201,28 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
     setSaving("Creating task…");
     const created = await onAdd({
       title: title.trim(),
-      description,
+      description: on("description") ? description : "",
       project_id: projectId || null,
       team_id: teamId || null,
       board_column_id: projectId ? columnId || null : null,
       status: projectId ? undefined : status,
-      type_id: typeId || null,
-      planned_date: planned || null,
-      due_date: due || null,
-      priority,
-      recurring_pattern: (repeat || null) as RecurringPattern,
-      brief_note: briefNote.trim() || null,
-      reference_note: refNote.trim() || null,
+      type_id: on("type") ? typeId || null : null,
+      // Without the field, a day comes only from where the task was added (a planner day).
+      planned_date: on("planned") ? planned || null : defaults.planned_date ?? null,
+      due_date: on("deadline") ? due || null : null,
+      priority: on("priority") ? priority : "none",
+      custom_fields: Object.fromEntries(fields.custom.filter((f) => (custom[f.id] ?? null) !== null).map((f) => [f.id, custom[f.id]])),
+      recurring_pattern: ((on("repeat") && repeat) || null) as RecurringPattern,
+      brief_note: on("brief") ? briefNote.trim() || null : null,
+      reference_note: on("reference") ? refNote.trim() || null : null,
       main_note: mainNote.trim() || null,
       assignee_ids: assignees.map((m) => m.id),
       assign_to_me: false,
     });
     if (created) {
       const uploads: { file: File; kind: "brief" | "reference" | "main" }[] = [
-        ...briefFiles.map((file) => ({ file, kind: "brief" as const })),
-        ...refFiles.map((file) => ({ file, kind: "reference" as const })),
+        ...(on("brief") ? briefFiles : []).map((file) => ({ file, kind: "brief" as const })),
+        ...(on("reference") ? refFiles : []).map((file) => ({ file, kind: "reference" as const })),
         ...mainFiles.map((file) => ({ file, kind: "main" as const })),
       ];
       let failed = 0;
@@ -222,7 +231,7 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
           await uploadTaskFile(created.id, u.file, u.kind, (pct) => setSaving(`Uploading file ${i + 1} of ${uploads.length} · ${pct}%`));
         } catch { failed++; }
       }
-      for (const [url, kind] of [...briefLinks.map((u) => [u, "brief"] as const), ...refLinks.map((u) => [u, "reference"] as const), ...mainLinks.map((u) => [u, "main"] as const)]) {
+      for (const [url, kind] of [...(on("brief") ? briefLinks : []).map((u) => [u, "brief"] as const), ...(on("reference") ? refLinks : []).map((u) => [u, "reference"] as const), ...mainLinks.map((u) => [u, "main"] as const)]) {
         try { await addTaskLink(created.id, url, kind); } catch { failed++; }
       }
       if (failed) toast.error(`Task created, but ${failed} file${failed === 1 ? "" : "s"} could not be uploaded. Open the task to try again.`);
@@ -255,11 +264,11 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
             onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submit(); }}
             className="mb-3 h-11 w-full rounded-md border border-input bg-background px-3 text-[15px] font-medium shadow-sm placeholder:font-normal placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           />
-          <RichTextEditor value={description} onChange={setDescription} placeholder="Add a description…" minHeight={110} />
+          {on("description") && <RichTextEditor value={description} onChange={setDescription} placeholder="Add a description…" minHeight={110} />}
 
           <div className="mt-4 space-y-3">
-            <PendingSection kind="brief" note={briefNote} onNote={setBriefNote} files={briefFiles} onFiles={setBriefFiles} links={briefLinks} onLinks={setBriefLinks} />
-            <PendingSection kind="reference" note={refNote} onNote={setRefNote} files={refFiles} onFiles={setRefFiles} links={refLinks} onLinks={setRefLinks} />
+            {on("brief") && <PendingSection kind="brief" note={briefNote} onNote={setBriefNote} files={briefFiles} onFiles={setBriefFiles} links={briefLinks} onLinks={setBriefLinks} />}
+            {on("reference") && <PendingSection kind="reference" note={refNote} onNote={setRefNote} files={refFiles} onFiles={setRefFiles} links={refLinks} onLinks={setRefLinks} />}
             <PendingSection kind="main" note={mainNote} onNote={setMainNote} files={mainFiles} onFiles={setMainFiles} links={mainLinks} onLinks={setMainLinks} />
           </div>
 
@@ -320,7 +329,7 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
             </Select>
             <p className="text-[11px] text-muted-foreground">{teamId ? "Only this team's members can see the task." : "Everyone can see the task."}</p>
           </Field>
-          <Field label="Type">
+          {on("type") && <Field label="Type">
             <Select value={typeId || NONE} onValueChange={(v) => setTypeId(v === NONE ? "" : v)}>
               <SelectTrigger className={trigger}><T>{type ? <><span className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: type.color }} />{type.name}</> : <span className="text-muted-foreground">No type</span>}</T></SelectTrigger>
               <SelectContent>
@@ -328,7 +337,7 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
                 {types.map((t) => <SelectItem key={t.id} value={t.id}><span className="flex items-center gap-2"><span className="h-3 w-3 rounded" style={{ backgroundColor: t.color }} />{t.name}</span></SelectItem>)}
               </SelectContent>
             </Select>
-          </Field>
+          </Field>}
           <Field label="Status">
             {columns.length > 0 ? (
               <Select value={columnId} onValueChange={setColumnId}>
@@ -350,7 +359,7 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
                 onRemove={(id) => setAssignees((p) => p.filter((m) => m.id !== id))} />
             </div>
           </Field>
-          <Field label="Schedule this task for">
+          {on("planned") && <Field label="Schedule this task for">
             <label className={cn(box, "cursor-pointer")}>
               <FontAwesomeIcon icon={faCalendar} className="h-3.5 w-3.5 text-muted-foreground" />
               <input type="date" value={planned} onChange={(e) => setPlanned(e.target.value)} className="flex-1 bg-transparent focus:outline-none" />
@@ -359,20 +368,20 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
               <span>{planned ? (planned === todayISO() ? "Today" : "Scheduled") : "In waiting list"}</span>
               {planned && <button type="button" className="underline-offset-2 hover:text-foreground hover:underline" onClick={() => setPlanned("")}>Move to waiting list</button>}
             </div>
-          </Field>
-          <Field label="Deadline">
+          </Field>}
+          {on("deadline") && <Field label="Deadline">
             <label className={cn(box, "cursor-pointer")}>
               <FontAwesomeIcon icon={faBullseye} className="h-3.5 w-3.5 text-muted-foreground" />
               <input type="date" value={due} onChange={(e) => setDue(e.target.value)} className="flex-1 bg-transparent focus:outline-none" />
             </label>
-          </Field>
-          <Field label="Priority">
+          </Field>}
+          {on("priority") && <Field label="Priority">
             <Select value={priority} onValueChange={(v) => setPriority(v as TaskPriority)}>
               <SelectTrigger className={trigger}><T>{priority === "none" ? <><FontAwesomeIcon icon={faFlag} className="h-3 w-3 text-muted-foreground" /><span className="text-muted-foreground">No priority</span></> : <PriorityLabel priority={priority} />}</T></SelectTrigger>
               <SelectContent>{PRIORITIES.map((p) => <SelectItem key={p} value={p}><PriorityLabel priority={p} /></SelectItem>)}</SelectContent>
             </Select>
-          </Field>
-          <Field label="Repeat">
+          </Field>}
+          {on("repeat") && <Field label="Repeat">
             <Select value={repeat || NONE} onValueChange={(v) => setRepeat(v === NONE ? "" : v)}>
               <SelectTrigger className={trigger}>
                 <T><FontAwesomeIcon icon={faArrowsRotate} className="h-3 w-3 text-muted-foreground" />{RECURRING_OPTIONS.find((o) => o.value === repeat)?.label ?? <span className="text-muted-foreground">Does not repeat</span>}</T>
@@ -382,7 +391,14 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
                 {RECURRING_OPTIONS.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
               </SelectContent>
             </Select>
-          </Field>
+          </Field>}
+          {fields.custom.map((f) => (
+            <Field key={f.id} label={f.label}>
+              {f.type === "select" || f.type === "checkbox"
+                ? <CustomFieldInput live field={f} value={custom[f.id]} onChange={(v) => setCustom((c) => ({ ...c, [f.id]: v }))} className={trigger} />
+                : <div className={box}><CustomFieldInput live field={f} value={custom[f.id]} onChange={(v) => setCustom((c) => ({ ...c, [f.id]: v }))} className="w-full flex-1" /></div>}
+            </Field>
+          ))}
           <Field label="Created by">
             <span className={cn(box, "bg-muted/40 text-muted-foreground")}>
               <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary text-[9px] font-semibold text-primary-foreground">{initials(members.find((m) => m.id === currentUserId)?.full_name)}</span>

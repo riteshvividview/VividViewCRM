@@ -213,6 +213,7 @@ export function useTasks() {
           assign_to_me: t.assign_to_me,
           team_id: t.team_id,
           label_ids: t.label_ids,
+          custom_fields: t.custom_fields,
         }),
       });
       setTasks((prev) => prev.map((existing) => existing.id === tempId ? task : existing));
@@ -231,6 +232,8 @@ export function useTasks() {
       return prev.map((t) => {
         if (t.id !== id) return t;
         const next = { ...t, ...updates, updated_at: new Date().toISOString() };
+        // Own fields are sent one at a time; keep the others.
+        if (updates.custom_fields) next.custom_fields = { ...(t.custom_fields ?? {}), ...updates.custom_fields };
         // The deadline never falls before the scheduled day: moving the task later moves the deadline too.
         if (updates.planned_date && next.due_date && next.due_date < updates.planned_date) next.due_date = updates.planned_date;
         return next;

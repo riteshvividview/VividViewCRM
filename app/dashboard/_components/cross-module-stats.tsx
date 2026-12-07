@@ -33,7 +33,7 @@ export function CrossModuleStats() {
             .select("status"),
           supabase.from("tasks")
             .select("id", { count: "exact", head: true })
-            .in("status", ["todo", "in_progress", "waiting"]),
+            .in("status", ["todo", "in_progress", "waiting", "client_changes"]),
           supabase.from("hr_leave_applications")
             .select("id", { count: "exact", head: true })
             .eq("status", "pending"),

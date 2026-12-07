@@ -9,7 +9,9 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { toast } from "sonner";
 import type { BoardColumn, Task, TaskPriority, TaskStatus } from "../types";
-import { STATUS_CONFIG } from "../types";
+import { RECURRING_OPTIONS, STATUS_CONFIG } from "../types";
+import { customValueText, statusAllowed, type CustomField, type ToggleField } from "../lib/team-fields";
+import { ChangesInput, CustomFieldInput } from "./custom-field-input";
 import { dueLabel, isOverdue } from "../lib/bordio";
 import { PriorityLabel, StatusIcon } from "./task-icons";
 import { AssigneeAvatar } from "./assignee-picker";
@@ -28,47 +30,66 @@ interface Props {
   selectedId?: string | null;
   /** A page with its own task list (Brand page) pages its own older completed tasks. */
   olderClosed?: OlderClosed;
+  /** Show this team's fields (its own ones included) instead of the common columns. */
+  teamId?: string;
 }
 interface OlderClosed { has: boolean; load: () => Promise<void> }
 
 // ── Columns: widths can be dragged, columns switched on and off; saved per browser ──
-type ColId = "title" | "status" | "type" | "assignee" | "planned" | "deadline" | "priority" | "brand" | "team";
-const COLUMNS: { id: ColId; label: string; width: number; min: number; fixed?: boolean }[] = [
+type BuiltIn = "title" | "status" | "changes" | "type" | "assignee" | "planned" | "deadline" | "priority" | "repeat" | "brand" | "team";
+/** A built-in column, or a team's own field ("f:<field id>"). */
+type ColId = BuiltIn | `f:${string}`;
+interface Col { id: ColId; label: string; width: number; min: number; fixed?: boolean; field?: CustomField }
+const COLUMNS: (Col & { id: BuiltIn })[] = [
   { id: "title",    label: "Task",          width: 280, min: 180, fixed: true },
-  { id: "status",   label: "Status",        width: 125, min: 100 },
+  { id: "status",   label: "Status",        width: 155, min: 100 },
+  { id: "changes",  label: "Changes",       width: 90,  min: 70 },
   { id: "type",     label: "Type",          width: 115, min: 80 },
   { id: "assignee", label: "Assignee",      width: 155, min: 80 },
   { id: "planned",  label: "Scheduled",     width: 125, min: 100 },
   { id: "deadline", label: "Deadline",      width: 125, min: 100 },
   { id: "priority", label: "Priority",      width: 105, min: 80 },
+  { id: "repeat",   label: "Repeat",        width: 130, min: 80 },
   { id: "brand",    label: "Brand",         width: 140, min: 80 },
   { id: "team",     label: "Team",          width: 130, min: 80 },
 ];
-const DEFAULT_HIDDEN: ColId[] = ["planned"];
 const STORE = "vividview-task-table";
+/** The common table starts without Scheduled; a team's table starts with everything the team uses. */
+const setupFor = (teamId?: string) => ({ store: teamId ? `${STORE}:${teamId}` : STORE, hidden: (teamId ? [] : ["planned"]) as ColId[] });
 interface Layout { widths: Partial<Record<ColId, number>>; hidden: ColId[] }
 
-function loadLayout(): Layout {
+function loadLayout(teamId?: string): Layout {
+  const { store, hidden } = setupFor(teamId);
   try {
-    const raw = JSON.parse(localStorage.getItem(STORE) ?? "null");
-    if (raw && typeof raw === "object") return { widths: raw.widths ?? {}, hidden: Array.isArray(raw.hidden) ? raw.hidden : DEFAULT_HIDDEN };
+    const raw = JSON.parse(localStorage.getItem(store) ?? "null");
+    if (raw && typeof raw === "object") return { widths: raw.widths ?? {}, hidden: Array.isArray(raw.hidden) ? raw.hidden : hidden };
   } catch {}
-  return { widths: {}, hidden: DEFAULT_HIDDEN };
+  return { widths: {}, hidden };
 }
-function saveLayout(l: Layout) { try { localStorage.setItem(STORE, JSON.stringify(l)); } catch {} }
+function saveLayout(l: Layout, teamId?: string) { try { localStorage.setItem(setupFor(teamId).store, JSON.stringify(l)); } catch {} }
 
 const PRIORITIES: TaskPriority[] = ["urgent", "high", "medium", "low", "none"];
 const NOT_YOURS = "Only the people working on this task can change it.";
 const fmtDay = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString(dateLocale(), { day: "numeric", month: "short" });
 
 /** Bordio table view: Open tasks / Closed tasks, every field editable in place. */
-export function BordioTable({ tasks, columns, onOpen, onCreate, selectedId, olderClosed }: Props) {
-  const [layout, setLayout] = useState<Layout>({ widths: {}, hidden: DEFAULT_HIDDEN });
-  useEffect(() => { setLayout(loadLayout()); }, []);
-  const update = useCallback((fn: (l: Layout) => Layout) => setLayout((l) => { const n = fn(l); saveLayout(n); return n; }), []);
+export function BordioTable({ tasks, columns, onOpen, onCreate, selectedId, olderClosed, teamId }: Props) {
+  const { fieldsOf } = useTasksContext();
+  const [layout, setLayout] = useState<Layout>({ widths: {}, hidden: setupFor(teamId).hidden });
+  useEffect(() => { setLayout(loadLayout(teamId)); }, [teamId]);
+  const update = useCallback((fn: (l: Layout) => Layout) => setLayout((l) => { const n = fn(l); saveLayout(n, teamId); return n; }), [teamId]);
 
-  const visibleCols = COLUMNS.filter((c) => c.fixed || !layout.hidden.includes(c.id));
-  const width = (id: ColId) => layout.widths[id] ?? COLUMNS.find((c) => c.id === id)!.width;
+  // With a team: its switched-on fields plus its own ones. Without: the columns every team shares.
+  const allCols = useMemo<Col[]>(() => {
+    if (!teamId) return COLUMNS.filter((c) => c.id !== "repeat");
+    const f = fieldsOf(teamId);
+    const base: Col[] = COLUMNS.filter((c) => !f.hidden.includes(c.id as ToggleField) && (c.id !== "changes" || f.show_changes));
+    const own: Col[] = f.custom.map((field) => ({ id: `f:${field.id}`, label: field.label, width: 140, min: 80, field }));
+    const at = base.findIndex((c) => c.id === "assignee") + 1;
+    return [...base.slice(0, at), ...own, ...base.slice(at)];
+  }, [teamId, fieldsOf]);
+  const visibleCols = allCols.filter((c) => c.fixed || !layout.hidden.includes(c.id));
+  const width = (id: ColId) => layout.widths[id] ?? allCols.find((c) => c.id === id)?.width ?? 120;
 
   const { open, closed } = useMemo(() => ({
     open: tasks.filter((t) => t.status !== "done").sort((a, b) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999")),
@@ -84,14 +105,14 @@ export function BordioTable({ tasks, columns, onOpen, onCreate, selectedId, olde
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-52">
         <DropdownMenuLabel className="text-[11px] uppercase tracking-wide text-muted-foreground">Columns</DropdownMenuLabel>
-        {COLUMNS.filter((c) => !c.fixed).map((c) => (
+        {allCols.filter((c) => !c.fixed).map((c) => (
           <DropdownMenuCheckboxItem key={c.id} checked={!layout.hidden.includes(c.id)} onSelect={(e) => e.preventDefault()}
             onCheckedChange={(on) => update((l) => ({ ...l, hidden: on ? l.hidden.filter((h) => h !== c.id) : [...l.hidden, c.id] }))}>
             {c.label}
           </DropdownMenuCheckboxItem>
         ))}
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => update(() => ({ widths: {}, hidden: DEFAULT_HIDDEN }))}>
+        <DropdownMenuItem onSelect={() => update(() => ({ widths: {}, hidden: setupFor(teamId).hidden }))}>
           <FontAwesomeIcon icon={faRotateLeft} className="mr-2 h-3 w-3" />Reset columns
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -130,7 +151,7 @@ function OlderClosedButton({ override }: { override?: OlderClosed }) {
 function Group({ title, tasks, columns, onOpen, onCreate, selectedId, defaultOpen = true, cols, width, onResize, settings, footer }: {
   footer?: React.ReactNode;
   title: string; tasks: Task[]; columns?: BoardColumn[]; onOpen: (t: Task) => void; onCreate?: () => void; selectedId?: string | null; defaultOpen?: boolean;
-  cols: typeof COLUMNS; width: (id: ColId) => number; onResize: (id: ColId, w: number | null) => void; settings: React.ReactNode;
+  cols: Col[]; width: (id: ColId) => number; onResize: (id: ColId, w: number | null) => void; settings: React.ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const total = cols.reduce((s, c) => s + width(c.id), 0) + 40;
@@ -213,8 +234,8 @@ const cellBtn = (editable: boolean) => cn(
 );
 const dash = <span className="text-muted-foreground">—</span>;
 
-function TaskRow({ task: t, cols, columns, onOpen, selected }: { task: Task; cols: typeof COLUMNS; columns?: BoardColumn[]; onOpen: (t: Task) => void; selected: boolean }) {
-  const { readOnly, types, projects, teams, members, isLead, currentUserId, updateTask, addAssignees, removeAssignee } = useTasksContext();
+function TaskRow({ task: t, cols, columns, onOpen, selected }: { task: Task; cols: Col[]; columns?: BoardColumn[]; onOpen: (t: Task) => void; selected: boolean }) {
+  const { readOnly, types, projects, teams, fieldsOf, members, isLead, currentUserId, updateTask, addAssignees, removeAssignee } = useTasksContext();
   const done = t.status === "done";
   const mayEdit = !readOnly && t.can_edit !== false;
   // Completed tasks are locked: only the status can change (to reopen).
@@ -239,7 +260,8 @@ function TaskRow({ task: t, cols, columns, onOpen, selected }: { task: Task; col
     save(next);
   }
 
-  const cell: Record<ColId, React.ReactNode> = {
+  const fields = fieldsOf(t.team_id);
+  const cell: Record<BuiltIn, React.ReactNode> = {
     title: <TitleCell task={t} editable={editable} lockedHint={lockedHint} onOpen={() => onOpen(t)} onRename={(title) => save({ title })} />,
 
     status: (
@@ -247,16 +269,27 @@ function TaskRow({ task: t, cols, columns, onOpen, selected }: { task: Task; col
         <><StatusIcon status={t.status} /><span className="truncate">{column?.name ?? STATUS_CONFIG[t.status].label}</span></>
       }>
         {columns?.length
-          ? columns.map((c) => (
+          ? columns.filter((c) => statusAllowed(fields, c.status_key, t.status)).map((c) => (
             <Item key={c.id} active={c.id === t.board_column_id} onSelect={() => setStatus({ board_column_id: c.id }, c.status_key as TaskStatus)}>
               <StatusIcon status={(c.status_key as TaskStatus) ?? "todo"} />{c.name}
             </Item>
           ))
-          : (Object.keys(STATUS_CONFIG) as TaskStatus[]).map((s) => (
+          : (Object.keys(STATUS_CONFIG) as TaskStatus[]).filter((s) => statusAllowed(fields, s, t.status)).map((s) => (
             <Item key={s} active={s === t.status} onSelect={() => setStatus({ status: s }, s)}>
               <StatusIcon status={s} />{STATUS_CONFIG[s].label}
             </Item>
           ))}
+      </Menu>
+    ),
+
+    changes: !fields.show_changes && !t.changes_count ? <div className={cellBtn(false)}>{dash}</div>
+      : editable ? <ChangesInput value={t.changes_count ?? 0} onChange={(n) => save({ changes_count: n })} className={cn("w-full", !t.changes_count && "text-muted-foreground")} />
+      : <div className={cn(cellBtn(false), "tabular-nums")} title={lockedHint}>{t.changes_count ?? 0}</div>,
+
+    repeat: (
+      <Menu editable={editable} hint={lockedHint} trigger={t.recurring_pattern ? <span className="truncate">{RECURRING_OPTIONS.find((o) => o.value === t.recurring_pattern)?.label}</span> : dash}>
+        <Item active={!t.recurring_pattern} onSelect={() => save({ recurring_pattern: null })}><span className="text-muted-foreground">Does not repeat</span></Item>
+        {RECURRING_OPTIONS.map((o) => <Item key={o.value} active={o.value === t.recurring_pattern} onSelect={() => save({ recurring_pattern: o.value })}>{o.label}</Item>)}
       </Menu>
     ),
 
@@ -341,9 +374,28 @@ function TaskRow({ task: t, cols, columns, onOpen, selected }: { task: Task; col
     ),
   };
 
+  /** A team's own field. Tasks outside that team don't have it. */
+  function ownCell(f: CustomField) {
+    const value = t.custom_fields?.[f.id] ?? null;
+    const set = (v: typeof value) => save({ custom_fields: { [f.id]: v } });
+    const text = customValueText(f, value, dateLocale());
+    if (!editable || !fields.custom.some((x) => x.id === f.id)) return <div className={cellBtn(false)} title={lockedHint}>{text ? <span className="truncate">{text}</span> : dash}</div>;
+    if (f.type === "date") return <DateCell value={value as string | null} editable icon={faCalendar} onChange={set} />;
+    if (f.type === "select" || f.type === "checkbox") {
+      const options = f.type === "checkbox" ? [{ label: "Yes", v: true }, { label: "No", v: false }] : (f.options ?? []).map((o) => ({ label: o, v: o }));
+      return (
+        <Menu editable trigger={text ? <span className="truncate">{text}</span> : dash}>
+          <Item active={value === null} onSelect={() => set(null)}><span className="text-muted-foreground">None</span></Item>
+          {options.map((o) => <Item key={o.label} active={o.v === value} onSelect={() => set(o.v)}>{o.label}</Item>)}
+        </Menu>
+      );
+    }
+    return <CustomFieldInput field={f} value={value} onChange={set} className="h-8 w-full rounded-md px-2 hover:bg-muted focus:bg-background focus:ring-2 focus:ring-ring" />;
+  }
+
   return (
     <tr className={cn("group/row border-b border-border/50 hover:bg-muted/30", selected && "bg-muted/60")}>
-      {cols.map((c) => <td key={c.id} className={cn("py-1", c.id === "title" ? "pl-7 pr-1" : "px-0.5")}>{cell[c.id]}</td>)}
+      {cols.map((c) => <td key={c.id} className={cn("py-1", c.id === "title" ? "pl-7 pr-1" : "px-0.5")}>{c.field ? ownCell(c.field) : cell[c.id as BuiltIn]}</td>)}
       <td />
     </tr>
   );

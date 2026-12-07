@@ -29,7 +29,7 @@ const VIZ_CSS = `
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .viz { --s1:#3987e5; --s2:#d95926; --s3:#199e70; } }
 .dark .viz, :root[data-theme="dark"] .viz { --s1:#3987e5; --s2:#d95926; --s3:#199e70; }
 `;
-const STATUS_LABEL: Record<string, string> = { todo: "To do", in_progress: "In progress", waiting: "Waiting" };
+const STATUS_LABEL: Record<string, string> = { todo: "To do", in_progress: "In progress", waiting: "In review", client_changes: "Client changes" };
 const short = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
 function Tile({ label, value, hint, tone }: { label: string; value: string | number; hint?: string; tone?: "warn" | "bad" | "good" }) {

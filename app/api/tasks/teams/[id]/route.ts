@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, isLead, readOnlyResponse, syncWorkspace } from "../../_lib/helpers";
 import { hideTrashed, trashReady } from "../../_lib/trash";
+import { readTeamFields, teamFieldsError } from "@/modules/tasks/lib/team-fields";
 import { TEAM_SELECT, serializeTeam, setTeamMembers, type TeamRow } from "../../_lib/teams";
 
 type Params = { params: Promise<{ id: string }> };
@@ -42,7 +43,7 @@ async function load(id: string) {
   return { ctx, admin, team };
 }
 
-/** PATCH { name?, color?, member_ids? } — member_ids replaces the whole member list. */
+/** PATCH { name?, color?, member_ids?, task_fields? } — member_ids replaces the whole member list. */
 export async function PATCH(request: NextRequest, { params }: Params) {
   const { id } = await params;
   const r = await load(id);
@@ -59,6 +60,11 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     patch.name = name;
   }
   if (typeof body.color === "string") patch.color = body.color;
+  if (body.task_fields) {
+    const fieldsError = teamFieldsError(body.task_fields);
+    if (fieldsError) return NextResponse.json({ error: fieldsError }, { status: 400 });
+    patch.task_fields = readTeamFields(body.task_fields);
+  }
   if (Object.keys(patch).length) {
     const { error } = await r.admin.from("teams").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id);
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });

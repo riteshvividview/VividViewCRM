@@ -8,10 +8,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TASK_COLORS, type TaskMember, type TaskTeam } from "../types";
+import { DEFAULT_TEAM_FIELDS, teamFieldsError, type TeamFields } from "../lib/team-fields";
+import { TeamFieldsEditor } from "./team-fields-editor";
 import { initials } from "../lib/bordio";
 import { cn } from "@/lib/utils";
 
-/** Create or edit a team: name, colour and who is in it. CEO and team leads only. */
+/** Create or edit a team: name, colour, who is in it and which fields its tasks have. CEO and team leads only. */
 export function TeamDialog({ open, team, members, onClose, onSaved, onDeleted }: {
   open: boolean;
   /** The team being edited, or null to create a new one. */
@@ -24,6 +26,7 @@ export function TeamDialog({ open, team, members, onClose, onSaved, onDeleted }:
   const [name, setName] = useState("");
   const [color, setColor] = useState(TASK_COLORS[6]);
   const [memberIds, setMemberIds] = useState<string[]>([]);
+  const [fields, setFields] = useState<TeamFields>(DEFAULT_TEAM_FIELDS);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -32,15 +35,20 @@ export function TeamDialog({ open, team, members, onClose, onSaved, onDeleted }:
     setName(team?.name ?? "");
     setColor(team?.color ?? TASK_COLORS[6]);
     setMemberIds(team?.member_ids ?? []);
+    setFields(team?.task_fields ?? DEFAULT_TEAM_FIELDS);
     setQuery("");
-  }, [open, team]);
+    // Only when opened (or another team is chosen): a live refresh must not wipe unsaved edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, team?.id]);
 
   async function save() {
     if (!name.trim() || busy) return;
+    const problem = teamFieldsError(fields);
+    if (problem) { toast.error(problem); return; }
     setBusy(true);
     const res = await fetch(team ? `/api/tasks/teams/${team.id}` : "/api/tasks/teams", {
       method: team ? "PATCH" : "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: name.trim(), color, member_ids: memberIds }),
+      body: JSON.stringify({ name: name.trim(), color, member_ids: memberIds, task_fields: fields }),
     });
     const json = await res.json().catch(() => ({}));
     setBusy(false);
@@ -66,8 +74,9 @@ export function TeamDialog({ open, team, members, onClose, onSaved, onDeleted }:
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-md md:max-w-4xl">
         <DialogHeader><DialogTitle>{team ? "Edit team" : "New team"}</DialogTitle></DialogHeader>
+        <div className="grid items-start gap-6 md:grid-cols-2">
         <div className="grid gap-4">
           <Input autoFocus placeholder="Team name, e.g. Design Team" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") save(); }} />
           <div className="flex gap-1.5">
@@ -102,6 +111,8 @@ export function TeamDialog({ open, team, members, onClose, onSaved, onDeleted }:
             </div>
             <p className="mt-1.5 text-xs text-muted-foreground">Tasks created in this team are only seen by these people, team leads and the CEO.</p>
           </div>
+        </div>
+        <TeamFieldsEditor value={fields} onChange={setFields} savedIds={(team?.task_fields?.custom ?? []).map((f) => f.id)} />
         </div>
         <DialogFooter className="gap-2 sm:justify-between">
           {team ? (

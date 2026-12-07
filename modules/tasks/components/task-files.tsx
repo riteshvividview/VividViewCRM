@@ -190,7 +190,9 @@ function Section({ taskId, kind, files, note, canUpload, readOnly, onNoteSave, o
 }
 
 /** Brief, References and Main file sections of a task. */
-export function TaskFiles({ taskId, version, readOnly, notes, onNoteSave, onFilesChanged }: {
+export function TaskFiles({ taskId, version, readOnly, notes, hiddenKinds = [], onNoteSave, onFilesChanged }: {
+  /** Sections the team switched off; still shown when they hold something. */
+  hiddenKinds?: SectionKind[];
   /** View only: files can be opened and downloaded but not added or removed. */
   readOnly?: boolean;
   taskId: string;
@@ -218,7 +220,7 @@ export function TaskFiles({ taskId, version, readOnly, notes, onNoteSave, onFile
   const changed = () => { load(); onFilesChanged(); };
   return (
     <section className="space-y-3 border-t px-4 py-4 sm:px-6">
-      {(["brief", "reference", "main"] as SectionKind[]).map((kind) => (
+      {(["brief", "reference", "main"] as SectionKind[]).filter((k) => !hiddenKinds.includes(k) || !!notes[k] || files.some((f) => f.kind === k)).map((kind) => (
         <Section key={kind} taskId={taskId} kind={kind} files={files.filter((f) => f.kind === kind)} note={notes[kind]}
           canUpload={kind !== "main" || canSubmitMain} readOnly={readOnly} onNoteSave={(n) => onNoteSave(kind, n)} onChanged={changed} />
       ))}

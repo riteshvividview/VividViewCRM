@@ -50,7 +50,7 @@ export function BordioKanban({ columns, columnOf, tasks, onMove, onOpen, onToggl
               const t = tasks.find((x) => x.id === e.dataTransfer.getData(TASK_DRAG_TYPE));
               if (t && columnOf(t) !== col.id) onMove(t, col);
             }}
-            className={cn("group/col flex w-[262px] shrink-0 flex-col border-r border-border/60 px-2.5 transition-colors last:border-r-0", over === col.id && "bg-primary/5")}
+            className={cn("group/col flex min-w-[188px] max-w-[300px] flex-1 flex-col border-r border-border/60 px-2.5 transition-colors last:border-r-0", over === col.id && "bg-primary/5")}
           >
             <header className="relative flex h-12 items-center justify-center gap-2 border-b border-border/60 text-[13px] font-semibold">
               <StatusIcon status={col.status_key} />
@@ -59,13 +59,14 @@ export function BordioKanban({ columns, columnOf, tasks, onMove, onOpen, onToggl
               {col.menu && <span className="absolute right-0 opacity-0 transition-opacity group-hover/col:opacity-100">{col.menu}</span>}
             </header>
             <div className="flex-1 space-y-2 overflow-y-auto py-2.5">
-              {list.map((t) => <TaskCard key={t.id} task={t} onOpen={onOpen} onToggleDone={onToggleDone} />)}
-              <button
+              {list.map((t) => <TaskCard key={t.id} task={t} onOpen={onOpen} onToggleDone={onToggleDone} showFields />)}
+              {/* New tasks can't start with client changes. */}
+              {col.status_key !== "client_changes" && <button
                 onClick={() => onAdd(col)}
                 className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-[13px] text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover/col:opacity-100"
               >
                 <FontAwesomeIcon icon={faPlus} className="h-3 w-3" />Add task
-              </button>
+              </button>}
             </div>
           </section>
         );

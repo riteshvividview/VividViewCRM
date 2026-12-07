@@ -5,7 +5,7 @@ import { loadProject } from "../../_lib";
 import { readOnlyResponse, syncWorkspace } from "../../../_lib/helpers";
 
 type Params = { params: Promise<{ id: string }> };
-const STATUS_KEYS: StatusKey[] = ["todo", "in_progress", "waiting", "done"];
+const STATUS_KEYS: StatusKey[] = ["todo", "in_progress", "waiting", "client_changes", "done"];
 
 /** Add a custom status column. */
 export async function POST(request: NextRequest, { params }: Params) {

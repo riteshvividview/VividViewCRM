@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { hideTrashed, trashReady } from "./trash";
+import { readTeamFields, type TeamFields } from "@/modules/tasks/lib/team-fields";
 import { isLead, type AuthContext } from "./helpers";
 
 /**
@@ -75,9 +76,16 @@ export async function canUseTeam(admin: SupabaseClient, ctx: AuthContext, teamId
 
 export const TEAMS_MIGRATION_HINT = "Teams are not set up in the database yet. Run RUN-ME-45-task-teams.sql in Supabase first.";
 
-export const TEAM_SELECT = "id, name, color, created_at, team_members(user_id)";
-export type TeamRow = { id: string; name: string; color: string | null; team_members: { user_id: string }[] | null };
-export const serializeTeam = (t: TeamRow) => ({ id: t.id, name: t.name, color: t.color, member_ids: (t.team_members ?? []).map((m) => m.user_id) });
+export const TEAM_SELECT = "id, name, color, created_at, task_fields, team_members(user_id)";
+export type TeamRow = { id: string; name: string; color: string | null; task_fields: unknown; team_members: { user_id: string }[] | null };
+export const serializeTeam = (t: TeamRow) => ({ id: t.id, name: t.name, color: t.color, member_ids: (t.team_members ?? []).map((m) => m.user_id), task_fields: readTeamFields(t.task_fields) });
+
+/** A team's task fields (the standard ones when there is no team). */
+export async function teamFieldsOf(admin: SupabaseClient, teamId: string | null | undefined): Promise<TeamFields> {
+  if (!teamId) return readTeamFields(null);
+  const { data } = await admin.from("teams").select("task_fields").eq("id", teamId).maybeSingle();
+  return readTeamFields(data?.task_fields);
+}
 
 /** Replaces a team's members with the given workspace users. */
 export async function setTeamMembers(admin: SupabaseClient, workspaceId: string, teamId: string, userIds: string[]) {

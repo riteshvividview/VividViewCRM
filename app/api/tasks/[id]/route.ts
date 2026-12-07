@@ -6,9 +6,10 @@ import { adminClient, getAuthContext, isLead, readOnlyResponse, syncWorkspace } 
 import { moveTaskFiles, removeFiles, type FileStore } from "../_lib/files";
 import { notifyUsers } from "../_lib/notify";
 import { getTaskSettings } from "../_lib/settings";
-import { NOT_YOURS_MESSAGE, TEAMS_MIGRATION_HINT, assigneesOutsideTeam, canAccessTask, canEditTask, canReadTask, canUseTeam } from "../_lib/teams";
+import { NOT_YOURS_MESSAGE, TEAMS_MIGRATION_HINT, assigneesOutsideTeam, canAccessTask, canEditTask, canReadTask, canUseTeam, teamFieldsOf } from "../_lib/teams";
 import { TASK_SELECT, attachRelations, type RawTask } from "../_lib/serialize";
-import { columnForStatus, ensureProjectBoard, type StatusKey } from "../_lib/board";
+import { cleanCustomValue, customValueText } from "@/modules/tasks/lib/team-fields";
+import { columnForStatus, ensureStatusColumn, ensureProjectBoard, type StatusKey } from "../_lib/board";
 import { hideTrashed, purgeTask, trashReady } from "../_lib/trash";
 import { RECURRING_PATTERNS, nextOccurrence, shiftBy, type RecurringPattern } from "../_lib/recurrence";
 
@@ -18,12 +19,12 @@ const PATCHABLE_FIELDS = [
   "parent_task_id", "sub_tasks", "recurring_pattern", "tags",
   "project_id", "board_column_id", "position", "story_points", "start_date",
   "estimated_hours", "actual_hours", "started_at", "completed_at",
-  "brief_note", "reference_note", "main_note",
+  "brief_note", "reference_note", "main_note", "changes_count",
 ];
 const DATE_FIELDS = ["due_date", "planned_date", "start_date"];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const STATUSES: StatusKey[] = ["todo", "in_progress", "waiting", "done"];
-const STATUS_LABELS: Record<StatusKey, string> = { todo: "To Do", in_progress: "In Progress", waiting: "Waiting", done: "Done" };
+const STATUSES: StatusKey[] = ["todo", "in_progress", "waiting", "client_changes", "done"];
+const STATUS_LABELS: Record<StatusKey, string> = { todo: "To Do", in_progress: "In Progress", waiting: "In Review", client_changes: "Client Changes", done: "Done" };
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await getAuthContext();
@@ -74,6 +75,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       if (outside) return NextResponse.json({ error: `${outside} Change the assignees first.` }, { status: 400 });
     }
   }
+  const customPatch = body.custom_fields && typeof body.custom_fields === "object" && !Array.isArray(body.custom_fields) ? (body.custom_fields as Record<string, unknown>) : null;
+  if (customPatch) updates.custom_fields = existing.custom_fields ?? {}; // filled in below, once checked
   if (Object.keys(updates).length === 0) return NextResponse.json({ error: "No valid fields to update" }, { status: 400 });
 
   // A completed task can only be reopened; everything else waits until it is.
@@ -114,7 +117,30 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     deadlineMoved = true;
   }
 
+  if ("changes_count" in updates) {
+    const n = Number(updates.changes_count ?? 0);
+    if (!Number.isInteger(n) || n < 0 || n > 999) return NextResponse.json({ error: "Changes must be a number from 0 to 999" }, { status: 400 });
+    updates.changes_count = n;
+  }
+
   const logMeta: Record<string, unknown> = {};
+  // The team's own fields: only the ones sent change, the rest stay as they are.
+  if (customPatch) {
+    const { custom } = await teamFieldsOf(admin, ("team_id" in updates ? updates.team_id : existing.team_id) as string | null);
+    const merged = { ...((existing.custom_fields ?? {}) as Record<string, unknown>) };
+    const said: string[] = [];
+    for (const [fieldId, raw] of Object.entries(customPatch)) {
+      const f = custom.find((x) => x.id === fieldId);
+      if (!f) return NextResponse.json({ error: "This field is no longer part of the team" }, { status: 400 });
+      const v = cleanCustomValue(f, raw);
+      if (v === undefined) return NextResponse.json({ error: `Check the value of "${f.label}"` }, { status: 400 });
+      if ((merged[fieldId] ?? null) === v) continue;
+      if (v === null) delete merged[fieldId]; else merged[fieldId] = v;
+      said.push(v === null ? `cleared ${f.label}` : `set ${f.label} to ${customValueText(f, v)}`);
+    }
+    updates.custom_fields = merged;
+    if (said.length) logMeta.custom_text = said.join(" and ");
+  }
   if (updates.type_id) {
     const { data: t } = await admin.from("task_types").select("name").eq("id", updates.type_id).maybeSingle();
     if (t) logMeta.type_name = t.name;
@@ -135,7 +161,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       const wanted = (updates.status ?? existing.status) as StatusKey;
       const current = columns.find((c) => c.id === existing.board_column_id);
       // Moving project or changing status: keep the current column if it still matches.
-      col = current && current.status_key === wanted && !("project_id" in updates) ? current : columnForStatus(columns, wanted);
+      col = current && current.status_key === wanted && !("project_id" in updates) ? current : await ensureStatusColumn(admin, ctx.workspaceId, boardId, columns, wanted);
     }
     updates.board_id = boardId;
     updates.board_column_id = col!.id;
@@ -154,6 +180,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (!count) return NextResponse.json({ error: "Upload the main file before completing this task", code: "main_file_required" }, { status: 400 });
   }
   if (newStatus !== existing.status) {
+    // Each time the client sends it back counts as one more change (the team can correct the number).
+    if (newStatus === "client_changes" && !("changes_count" in updates)) updates.changes_count = Math.min(999, Number(existing.changes_count ?? 0) + 1);
     if (newStatus === "done") { updates.completed_at = new Date().toISOString(); logMeta.completed = true; }
     else if (existing.status === "done") { updates.completed_at = null; logMeta.reopened = true; }
   }
@@ -200,6 +228,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if ("type_id" in updates && updates.type_id !== existing.type_id) changes.push(logMeta.type_name ? `set the type to ${logMeta.type_name}` : "removed the type");
     if ("project_id" in updates && updates.project_id !== existing.project_id) changes.push("changed the brand");
     if ("team_id" in updates && updates.team_id !== (existing.team_id ?? null)) changes.push("changed the team");
+    if ("changes_count" in body && updates.changes_count !== (existing.changes_count ?? 0)) changes.push(`set client changes to ${updates.changes_count}`);
+    if (logMeta.custom_text) changes.push(String(logMeta.custom_text));
     for (const k of ["brief_note", "reference_note", "main_note"] as const) {
       if (k in updates && updates[k] !== existing[k]) { changes.push("edited the file notes"); break; }
     }

@@ -2,10 +2,13 @@
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faComment } from "@fortawesome/free-regular-svg-icons";
-import { faPaperclip, faRepeat, faCheck } from "@fortawesome/free-solid-svg-icons";
+import { faPaperclip, faRepeat, faCheck, faPenToSquare } from "@fortawesome/free-solid-svg-icons";
 import type { Task } from "../types";
 import { cn } from "@/lib/utils";
 import { cardColor, dueLabel, initials } from "../lib/bordio";
+import { dateLocale } from "@/lib/user-prefs";
+import { useTasksContext } from "../context/tasks-context";
+import { customValueText } from "../lib/team-fields";
 import { PriorityChip } from "./task-icons";
 
 export const TASK_DRAG_TYPE = "application/x-vivid-task";
@@ -19,6 +22,8 @@ interface TaskCardProps {
   /** Smaller card (team grid). */
   compact?: boolean;
   draggable?: boolean;
+  /** Also list the team's own fields that are filled in (boards). */
+  showFields?: boolean;
 }
 
 /**
@@ -26,11 +31,16 @@ interface TaskCardProps {
  * an assignee initials badge, bold title, priority chip, due text and
  * comment / attachment counters.
  */
-export function TaskCard({ task, onOpen, onToggleDone, compact, draggable = true }: TaskCardProps) {
+export function TaskCard({ task, onOpen, onToggleDone, compact, draggable = true, showFields }: TaskCardProps) {
   const done = task.status === "done";
   const bg = cardColor(task);
   const due = dueLabel(task);
   const assignee = task.assignees[0];
+  const { fieldsOf } = useTasksContext();
+  const own = showFields
+    ? fieldsOf(task.team_id).custom.map((f) => ({ id: f.id, label: f.label, text: customValueText(f, task.custom_fields?.[f.id], dateLocale()) })).filter((f) => f.text)
+    : [];
+  const changes = task.changes_count ?? 0;
 
   return (
     <div
@@ -77,7 +87,18 @@ export function TaskCard({ task, onOpen, onToggleDone, compact, draggable = true
         )}
       </div>
 
-      {!compact && !done && task.priority !== "none" && <PriorityChip priority={task.priority} className="mt-2" />}
+      {!compact && !done && task.priority !== "none" && <PriorityChip priority={task.priority} className="mr-1.5 mt-2" />}
+
+      {!compact && changes > 0 && (
+        <span className="mt-2 inline-flex items-center gap-1 rounded bg-white/20 px-1.5 py-[1px] text-[11px] font-medium" title="Times the client asked for changes">
+          <FontAwesomeIcon icon={faPenToSquare} className="h-2.5 w-2.5" />{changes} change{changes === 1 ? "" : "s"}
+        </span>
+      )}
+      {own.length > 0 && (
+        <div className="mt-2 space-y-0.5 text-[11.5px] text-white/85">
+          {own.map((f) => <p key={f.id} className="truncate" title={`${f.label}: ${f.text}`}><span className="text-white/65">{f.label}:</span> {f.text}</p>)}
+        </div>
+      )}
 
       {(due || task.comment_count > 0 || task.attachment_count > 0 || task.recurring_pattern) && (
         <div className={cn("flex items-center gap-2.5 text-white/75", compact ? "mt-1.5 text-[10px]" : "mt-2 text-[11.5px]")}>

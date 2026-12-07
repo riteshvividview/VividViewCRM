@@ -3,7 +3,7 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faFlag,
-  faEnvelope, faScrewdriverWrench, faPause, faSquareCheck,
+  faEnvelope, faScrewdriverWrench, faEye, faPenToSquare, faSquareCheck,
 } from "@fortawesome/free-solid-svg-icons";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import type { TaskPriority, TaskStatus } from "../types";
@@ -20,7 +20,8 @@ export const PRIORITY_META: Record<TaskPriority, { label: string; icon: IconDefi
 export const STATUS_ICON: Record<TaskStatus, { icon: IconDefinition; color: string }> = {
   todo: { icon: faEnvelope, color: "text-slate-400" },
   in_progress: { icon: faScrewdriverWrench, color: "text-sky-500" },
-  waiting: { icon: faPause, color: "text-amber-500" },
+  waiting: { icon: faEye, color: "text-amber-500" },
+  client_changes: { icon: faPenToSquare, color: "text-violet-500" },
   done: { icon: faSquareCheck, color: "text-emerald-500" },
 };
 

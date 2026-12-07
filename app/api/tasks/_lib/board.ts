@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export type StatusKey = "todo" | "in_progress" | "waiting" | "done";
+export type StatusKey = "todo" | "in_progress" | "waiting" | "client_changes" | "done";
 
 export interface BoardColumn {
   id: string;
@@ -15,7 +15,8 @@ export interface BoardColumn {
 const DEFAULT_COLUMNS: { name: string; color: string; status_key: StatusKey }[] = [
   { name: "To do", color: "#94a3b8", status_key: "todo" },
   { name: "In progress", color: "#3b82f6", status_key: "in_progress" },
-  { name: "Waiting", color: "#f59e0b", status_key: "waiting" },
+  { name: "In review", color: "#f59e0b", status_key: "waiting" },
+  { name: "Client changes", color: "#8b5cf6", status_key: "client_changes" },
   { name: "Done", color: "#10b981", status_key: "done" },
 ];
 
@@ -23,7 +24,7 @@ export const COLUMN_SELECT = "id, board_id, name, color, position, status_key, i
 
 /**
  * Every project owns one kanban board with custom status columns (Bordio "statuses").
- * Creates the board and the four default columns the first time a project is used.
+ * Creates the board and the default columns the first time a project is used.
  */
 export async function ensureProjectBoard(
   admin: SupabaseClient,
@@ -56,6 +57,23 @@ export async function ensureProjectBoard(
     columns = inserted.data;
   }
   return { boardId: board!.id, columns: (columns ?? []) as BoardColumn[] };
+}
+
+/**
+ * The board's column for a status. A board whose "Client changes" column was removed gets it
+ * back when a task is moved there; otherwise the task would silently land in the first column.
+ */
+export async function ensureStatusColumn(
+  admin: SupabaseClient, workspaceId: string, boardId: string, columns: BoardColumn[], status: StatusKey,
+): Promise<BoardColumn | undefined> {
+  if (status !== "client_changes" || columns.some((c) => c.status_key === status)) return columnForStatus(columns, status);
+  const at = columns.find((c) => c.status_key === "done")?.position ?? Math.max(...columns.map((c) => c.position)) + 1;
+  await Promise.all(columns.filter((c) => c.position >= at).map((c) => admin.from("task_board_columns").update({ position: c.position + 1 }).eq("id", c.id)));
+  const { data, error } = await admin.from("task_board_columns").insert({
+    board_id: boardId, workspace_id: workspaceId, name: "Client changes", color: "#8b5cf6", position: at, status_key: status, is_done_column: false,
+  }).select(COLUMN_SELECT).single();
+  if (error) throw new Error(error.message);
+  return data as BoardColumn;
 }
 
 /** First column of a project board that represents the given base status. */

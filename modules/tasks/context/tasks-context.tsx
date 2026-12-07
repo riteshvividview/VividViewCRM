@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 import { TaskDetailModal } from "../components/task-detail-modal";
 import { QuickAddTask } from "../components/quick-add-task";
 import type { Task, TaskMember, TaskTeam, TaskProjectListItem, TaskType } from "../types";
+import { DEFAULT_TEAM_FIELDS, type TeamFields } from "../lib/team-fields";
 import { readCache, writeCache } from "../lib/cache";
 import { publishLists } from "../lib/shared-lists";
 
@@ -16,6 +17,7 @@ interface Bootstrap {
   members: TaskMember[]; teams: TaskTeam[]; projects: TaskProjectListItem[]; types: TaskType[];
   settings: { read_only: boolean; delete_rule: "creator" | "leads" };
   can_manage_teams?: boolean;
+  team_fields?: Record<string, TeamFields>;
 }
 
 /** An open task of the current user that is overdue or due today / tomorrow. */
@@ -28,6 +30,8 @@ interface TasksContextValue {
   teams: TaskTeam[];
   /** Reload the team list (after creating or editing a team). */
   refreshTeams: () => Promise<void>;
+  /** Which fields a team's tasks have (the standard ones without a team). */
+  fieldsOf: (teamId: string | null | undefined) => TeamFields;
   projects: TaskProjectListItem[];
   /** CEO and team leads: create and manage brands, delete any task. */
   isLead: boolean;
@@ -82,10 +86,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
 
   const [members, setMembers] = useState<TaskMember[]>([]);
   const [teams, setTeams] = useState<TaskTeam[]>([]);
+  const [teamFields, setTeamFields] = useState<Record<string, TeamFields>>({});
+  const fieldsOf = useCallback((teamId: string | null | undefined) => (teamId && teamFields[teamId]) || DEFAULT_TEAM_FIELDS, [teamFields]);
   const refreshTeams = useCallback(async () => {
     try {
       const r = await fetch("/api/tasks/teams");
-      if (r.ok) { const j = await r.json(); setTeams(j.teams ?? []); publishLists({ teams: j.teams ?? [], can_manage_teams: !!j.can_manage }); }
+      if (r.ok) { const j = await r.json(); setTeams(j.teams ?? []); setTeamFields(j.team_fields ?? {}); publishLists({ teams: j.teams ?? [], can_manage_teams: !!j.can_manage }); }
     } catch {}
   }, []);
   const [projects, setProjects] = useState<TaskProjectListItem[]>([]);
@@ -116,6 +122,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const applyBootstrap = useCallback((b: Bootstrap) => {
     setMembers(b.members ?? []);
     setTeams(b.teams ?? []);
+    setTeamFields(b.team_fields ?? {});
     setProjects(b.projects ?? []);
     setTypes(b.types ?? []);
     setReadOnly(!!b.settings?.read_only);
@@ -195,7 +202,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   }, [readOnly]);
 
   const value: TasksContextValue = {
-    tasks, loading, members, teams, refreshTeams, projects, types, refreshTypes, currentUserId, refreshProjects, isLead, readOnly,
+    tasks, loading, members, teams, refreshTeams, fieldsOf, projects, types, refreshTypes, currentUserId, refreshProjects, isLead, readOnly,
     canDelete: (task) => !readOnly && (isLead || (deleteRule === "creator" && task.created_by === currentUserId)),
     reminders: reminders.filter((r) => tasks.some((t) => t.id === r.id && t.status !== "done")),
     refreshTasks: () => fetchTasks(),
@@ -252,6 +259,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         onRefresh={(id) => { refreshTask(id); }}
         members={members}
         teams={teams}
+        fields={fieldsOf(selectedTask?.team_id)}
         types={types}
         projects={projects}
         currentUserId={currentUserId}
