@@ -69,7 +69,7 @@ export function TeamDialog({ open, team, members, onClose, onSaved, onDeleted }:
   }
 
   const q = query.trim().toLowerCase();
-  const shown = members.filter((m) => m.full_name.toLowerCase().includes(q));
+  const shown = members.filter((m) => (!m.disabled || memberIds.includes(m.id)) && m.full_name.toLowerCase().includes(q));
   const toggle = (id: string) => setMemberIds((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]));
 
   return (

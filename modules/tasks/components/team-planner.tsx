@@ -12,7 +12,9 @@ import { TASK_DRAG_TYPE } from "./task-card";
 import { AssigneeAvatar } from "./assignee-picker";
 import type { Task } from "../types";
 import { cardColor } from "../lib/bordio";
-import { addDays, formatWeekRange, startOfWeek, toISODate, todayISO, weekDays } from "../dates";
+import { addDays, formatWeekRange, thisWeek, toISODate, weekDays } from "../dates";
+import { useWeek } from "../hooks/use-today";
+import { canBeAssigned } from "../types";
 import { cn } from "@/lib/utils";
 
 /** One task inside a member's day: a single compact line, full title on hover. */
@@ -59,7 +61,7 @@ export function TeamPlanner({ teamId }: { teamId?: string }) {
     () => teams.filter((t) => isLead || (!!currentUserId && t.member_ids.includes(currentUserId))),
     [teams, isLead, currentUserId],
   );
-  const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()));
+  const { today, weekStart, setWeekStart } = useWeek();
   const [team, setTeam] = useState<string>(teamId ?? "");
   useEffect(() => {
     if (!myTeams.length) return;
@@ -71,10 +73,7 @@ export function TeamPlanner({ teamId }: { teamId?: string }) {
   const days = useMemo(() => weekDays(weekStart), [weekStart]);
   // An older week shows its completed tasks too (they load on demand).
   useEffect(() => { ensureClosedFrom(toISODate(weekStart)); }, [weekStart, ensureClosedFrom]);
-  const today = todayISO();
   const from = toISODate(weekStart), to = toISODate(addDays(weekStart, 6));
-
-  const rows = useMemo(() => (current ? members.filter((m) => current.member_ids.includes(m.id)) : []), [members, current]);
 
   const cell = useMemo(() => {
     const map = new Map<string, Task[]>();
@@ -91,6 +90,12 @@ export function TeamPlanner({ teamId }: { teamId?: string }) {
     return map;
   }, [tasks, from, to, current]);
 
+  // CEOs don't get tasks and switched-off people can't: they only have a row in a week with tasks of theirs.
+  const rows = useMemo(() => {
+    const busy = new Set([...cell.keys()].map((k) => k.split("|")[0]));
+    return current ? members.filter((m) => current.member_ids.includes(m.id) && (canBeAssigned(m) || busy.has(m.id))) : [];
+  }, [members, current, cell]);
+
   async function onDrop(e: React.DragEvent, memberId: string, day: string) {
     e.preventDefault();
     setDragOver(null);
@@ -100,8 +105,9 @@ export function TeamPlanner({ teamId }: { teamId?: string }) {
     if (!task) return;
     if (task.planned_date !== day) await updateTask(id, { planned_date: day });
     if (fromMember && fromMember !== memberId && !task.assignees.some((a) => a.id === memberId)) {
-      await addAssignees(id, { user_ids: [memberId] });
-      await removeAssignee(id, fromMember);
+      // Only take it from the first person once the other one really has it.
+      const saved = await addAssignees(id, { user_ids: [memberId] });
+      if (saved?.assignees.some((a) => a.id === memberId)) await removeAssignee(id, fromMember);
     }
   }
 
@@ -111,7 +117,7 @@ export function TeamPlanner({ teamId }: { teamId?: string }) {
     <div className="flex flex-col h-[calc(100vh-7.5rem)] min-h-[520px]">
       <div className="flex flex-wrap items-center gap-2 pb-3">
         <h1 className="mr-2 text-lg font-semibold">Team</h1>
-        <Button variant="outline" size="sm" className="h-8" onClick={() => setWeekStart(startOfWeek(new Date()))}>Today</Button>
+        <Button variant="outline" size="sm" className="h-8" onClick={() => setWeekStart(thisWeek())}>Today</Button>
         <div className="flex items-center rounded-lg border">
           <Button variant="ghost" size="icon" className="h-8 w-8 rounded-r-none" aria-label="Previous week" onClick={() => setWeekStart((w) => addDays(w, -7))}><ChevronLeft className="h-3.5 w-3.5" /></Button>
           <Button variant="ghost" size="icon" className="h-8 w-8 rounded-l-none border-l" aria-label="Next week" onClick={() => setWeekStart((w) => addDays(w, 7))}><ChevronRight className="h-3.5 w-3.5" /></Button>

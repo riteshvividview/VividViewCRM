@@ -79,7 +79,12 @@ export interface TaskMember {
   avatar_url: string | null;
   /** super_admin = CEO (never assignable), team_lead, hr, employee. */
   role?: string;
+  /** Switched-off account: the name stays on old work, but nobody can pick this person. */
+  disabled?: boolean;
 }
+
+/** People who do tasks: active accounts, except CEOs. */
+export const canBeAssigned = (m: TaskMember) => m.role !== "super_admin" && !m.disabled;
 
 /** A persisted comment from /api/tasks/[id]/comments. */
 export interface TaskComment {

@@ -134,7 +134,7 @@ export default function ProjectsPage() {
               <AssigneePicker
                 value={team} members={members.filter((m) => m.id !== currentUserId)} teams={teams}
                 onAddUsers={(ids) => setTeam((t) => [...t, ...members.filter((m) => ids.includes(m.id) && !t.some((x) => x.id === m.id))])}
-                onAddTeam={(tid) => { const tm = teams.find((x) => x.id === tid); if (tm) setTeam((t) => [...t, ...members.filter((m) => tm.member_ids.includes(m.id) && m.id !== currentUserId && !t.some((x) => x.id === m.id))]); }}
+                onAddTeam={(tid) => { const tm = teams.find((x) => x.id === tid); if (tm) setTeam((t) => [...t, ...members.filter((m) => !m.disabled && tm.member_ids.includes(m.id) && m.id !== currentUserId && !t.some((x) => x.id === m.id))]); }}
                 onRemove={(id) => setTeam((t) => t.filter((m) => m.id !== id))}
               />
             </div>

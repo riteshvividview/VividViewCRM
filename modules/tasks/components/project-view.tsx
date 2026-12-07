@@ -24,7 +24,7 @@ import { TaskFilters, applyTaskFilters, EMPTY_FILTERS, type TaskFilterState } fr
 import { AssigneePicker } from "./assignee-picker";
 import { StatusIcon } from "./task-icons";
 import type { BoardColumn, Task, TaskMember, TaskStatus } from "../types";
-import { STATUS_CONFIG, TASK_COLORS } from "../types";
+import { STATUS_CONFIG, TASK_COLORS, canBeAssigned } from "../types";
 import { initials } from "../lib/bordio";
 import { cn } from "@/lib/utils";
 
@@ -45,7 +45,7 @@ const ROLE_LABEL = { owner: "Brand owner", admin: "Brand admin", member: "Member
 export function ProjectView({ projectId }: { projectId: string }) {
   const router = useRouter();
   const search = useSearchParams();
-  const { tasks, projects, columnsOf, isLead, members, teams, types, refreshProjects, refreshTasks, openQuickAdd, openTask, updateTask } = useTasksContext();
+  const { tasks, projects, columnsOf, isLead, members, teams, types, refreshProjects, refreshTasks, openQuickAdd, openTask, openTaskById, updateTask } = useTasksContext();
   const [loaded, setProject] = useState<ProjectInfo | null>(null);
   // The brand and its columns are usually known already, so the board shows at once.
   const project = loaded ?? ((projects.find((p) => p.id === projectId) as ProjectInfo | undefined) ?? null);
@@ -85,6 +85,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const [teamFilter, setTeamFilter] = useState("all");
   // Open tasks plus the last 60 days of completed ones; older ones on request.
   const [olderFrom, setOlderFrom] = useState(() => new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10));
+  const showFrom = useCallback((d: string) => setOlderFrom((f) => (d < f ? d : f)), []);
   const [brandHasOlder, setBrandHasOlder] = useState(false);
   const base = `/api/tasks?project_id=${projectId}&scope=brand`;
   const loadBrandTasks = useCallback(async () => {
@@ -244,7 +245,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
               </SelectContent>
             </Select>
           )}
-          {tool === "tasks" && <TaskFilters value={filters} onChange={setFilters} members={projectMembers.length ? projectMembers : members} types={types} />}
+          {tool === "tasks" && <TaskFilters value={filters} onChange={setFilters} members={members.filter((m) => canBeAssigned(m) && (!projectMembers.length || projectMembers.some((p) => p.id === m.id)))} types={types} />}
 
           <div className="ml-auto flex items-center gap-3">
             <span className="hidden max-w-[220px] truncate text-sm font-semibold md:inline" title={project.name}>
@@ -295,8 +296,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
           {tool === "tasks" && view === "table" && (
             <BordioTable tasks={visible} columns={columns} olderClosed={{ has: brandHasOlder, load: loadOlderBrandClosed }} onOpen={openTask} onCreate={() => openQuickAdd({ project_id: projectId, board_column_id: firstCol?.id })} />
           )}
-          {tool === "files" && <BrandFiles projectId={projectId} onOpenTask={(id) => { const t = tasks.find((x) => x.id === id); if (t) openTask(t); }} />}
-          {tool === "calendar" && <WeeklyPlanner projectId={projectId} title={project.name} />}
+          {tool === "files" && <BrandFiles projectId={projectId} onOpenTask={openTaskById} />}
+          {tool === "calendar" && <WeeklyPlanner projectId={projectId} title={project.name} tasks={projectTasks} onWeek={showFrom} />}
           {tool === "notes" && <ProjectNotes projectId={projectId} />}
           {tool === "members" && (
             <MembersTool

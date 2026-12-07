@@ -7,14 +7,14 @@ import { faSquareCheck, faCalendar, faUser } from "@fortawesome/free-regular-svg
 import { faPlus, faTableList, faTableColumns, faChevronLeft, faChevronRight, faSpinner, faPen } from "@fortawesome/free-solid-svg-icons";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { BrandPicker } from "./brand-picker";
 import { useTasksContext } from "../context/tasks-context";
 import { BordioKanban, type KanbanColumn } from "./bordio-kanban";
 import { BordioTable } from "./bordio-table";
 import { WeeklyPlanner } from "./weekly-planner";
 import { TaskFilters, applyTaskFilters, EMPTY_FILTERS, type TaskFilterState } from "./task-filters";
 import { TeamDialog } from "./team-dialog";
-import { STATUS_CONFIG, type TaskStatus } from "../types";
+import { STATUS_CONFIG, canBeAssigned, type TaskStatus } from "../types";
 import { statusAllowed } from "../lib/team-fields";
 import { initials } from "../lib/bordio";
 import { cn } from "@/lib/utils";
@@ -68,22 +68,13 @@ export function TeamView({ teamId }: { teamId: string }) {
   if (!team) {
     return (
       <div className="flex flex-col items-center py-24 text-sm text-muted-foreground">
-        {teams.length ? "This team does not exist or you are not part of it." : <FontAwesomeIcon icon={faSpinner} spin />}
+        {members.length ? "This team does not exist or you are not part of it." : <FontAwesomeIcon icon={faSpinner} spin />}
       </div>
     );
   }
 
   const brandSelect = (
-    <Select value={brand} onValueChange={setBrand}>
-      <SelectTrigger className="h-9 w-[160px] rounded-full text-[13px]"><SelectValue /></SelectTrigger>
-      <SelectContent>
-        <SelectItem value="all">All brands</SelectItem>
-        {projects.map((p) => (
-          <SelectItem key={p.id} value={p.id}><span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: p.color ?? "#6366f1" }} />{p.name}</span></SelectItem>
-        ))}
-        <SelectItem value="none">No brand</SelectItem>
-      </SelectContent>
-    </Select>
+    <BrandPicker filter brands={projects} value={brand} onChange={setBrand} className="w-[160px] rounded-full" />
   );
 
   return (
@@ -129,7 +120,7 @@ export function TeamView({ teamId }: { teamId: string }) {
               </div>
             )}
             {tool === "tasks" && brandSelect}
-            {tool === "tasks" && <TaskFilters value={filters} onChange={setFilters} members={people} types={types} />}
+            {tool === "tasks" && <TaskFilters value={filters} onChange={setFilters} members={people.filter(canBeAssigned)} types={types} />}
 
             <div className="ml-auto flex items-center gap-3">
               <button onClick={() => setTool("members")} className="flex -space-x-2" title="Members">
@@ -178,7 +169,7 @@ export function TeamView({ teamId }: { teamId: string }) {
               <table className="w-full text-[13px]">
                 <thead>
                   <tr className="border-b text-left text-muted-foreground">
-                    <th className="py-2.5 font-semibold text-foreground">Active users <span className="ml-1 rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground">{teamMembers?.length ?? people.length}</span></th>
+                    <th className="py-2.5 font-semibold text-foreground">People <span className="ml-1 rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground">{teamMembers?.length ?? people.length}</span></th>
                     <th className="py-2.5 font-normal">Email</th>
                     <th className="py-2.5 font-normal">Role</th>
                     <th className="py-2.5 font-normal">Status</th>
@@ -199,7 +190,7 @@ export function TeamView({ teamId }: { teamId: string }) {
                       </td>
                       <td className="py-2.5 text-muted-foreground">{m.email ?? "—"}</td>
                       <td className="py-2.5">{ROLE_LABEL[m.role] ?? m.role}</td>
-                      <td className="py-2.5"><span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-emerald-500" />Active</span></td>
+                      <td className="py-2.5">{(() => { const off = members.some((x) => x.id === m.id && x.disabled); return <span className="inline-flex items-center gap-1.5"><span className={cn("h-2 w-2 rounded-full", off ? "bg-muted-foreground/50" : "bg-emerald-500")} />{off ? "Inactive" : "Active"}</span>; })()}</td>
                     </tr>
                   ))}
                 </tbody>

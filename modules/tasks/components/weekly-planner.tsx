@@ -8,8 +8,11 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useTasksContext } from "../context/tasks-context";
 import { TaskCard, TASK_DRAG_TYPE } from "./task-card";
-import type { Task } from "../types";
-import { addDays, formatWeekRange, startOfWeek, toISODate, todayISO, weekDays } from "../dates";
+import { canBeAssigned, type Task } from "../types";
+import { BrandPicker } from "./brand-picker";
+import { useWeek } from "../hooks/use-today";
+import { toast } from "sonner";
+import { addDays, formatWeekRange, thisWeek, toISODate, weekDays } from "../dates";
 import { cn } from "@/lib/utils";
 import { useShellProfile } from "@/lib/supabase/profile-context";
 
@@ -42,14 +45,26 @@ function InlineAdd({ onAdd, placeholder = "Add task" }: { onAdd: (title: string)
 }
 
 /** Weekly planner: 7 day columns, drag & drop, inline add and a waiting list. */
-export function WeeklyPlanner({ projectId, teamId, title = "Planner" }: { projectId?: string; teamId?: string; title?: string } = {}) {
-  const { tasks, loading, members, projects, currentUserId, addTask, updateTask, openTask, openQuickAdd, reminders, ensureClosedFrom } = useTasksContext();
+export function WeeklyPlanner({ projectId, teamId, title = "Planner", tasks: given, onWeek }: {
+  projectId?: string; teamId?: string; title?: string;
+  /** Tasks to show instead of the person's own list (a brand shows every team's tasks). */
+  tasks?: Task[];
+  /** Told the first day shown, to load older completed tasks for `tasks`. */
+  onWeek?: (from: string) => void;
+} = {}) {
+  const { tasks: own, loading, members, teams, isLead, projects, currentUserId, addTask, updateTask, openTask, openQuickAdd, reminders, ensureClosedFrom } = useTasksContext();
+  const tasks = given ?? own;
   const [hideReminders, setHideReminders] = useState(false);
   const [brand, setBrand] = useState<string>("all");
-  const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()));
+  const { today, weekStart, setWeekStart } = useWeek();
   const isCeo = useShellProfile()?.role === "super_admin";
   // The CEO doesn't do tasks: the planner opens on everyone.
   const [scope, setScope] = useState<Scope>(projectId || teamId || isCeo ? "all" : "me");
+  // Leads can look at anyone; others at the people in their own teams (they don't receive other teams' tasks).
+  const myTeams = teams.filter((t) => !!currentUserId && t.member_ids.includes(currentUserId));
+  const people = members.filter((m) => m.id !== currentUserId && canBeAssigned(m) && (teamId
+    ? teams.some((t) => t.id === teamId && t.member_ids.includes(m.id))
+    : isLead || myTeams.some((t) => t.member_ids.includes(m.id))));
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [showWaiting, setShowWaiting] = useState(false);
   const [colWidth, setColWidth] = useState(240);
@@ -76,8 +91,7 @@ export function WeeklyPlanner({ projectId, teamId, title = "Planner" }: { projec
 
   const days = useMemo(() => weekDays(weekStart), [weekStart]);
   // An older week shows its completed tasks too (they load on demand).
-  useEffect(() => { ensureClosedFrom(toISODate(weekStart)); }, [weekStart, ensureClosedFrom]);
-  const today = todayISO();
+  useEffect(() => { ensureClosedFrom(toISODate(weekStart)); onWeek?.(toISODate(weekStart)); }, [weekStart, ensureClosedFrom, onWeek]);
   const scopeUser = scope === "me" ? currentUserId : scope === "all" ? null : scope;
 
   const visible = useMemo(
@@ -105,7 +119,15 @@ export function WeeklyPlanner({ projectId, teamId, title = "Planner" }: { projec
   const waiting = useMemo(() => visible.filter((t) => !t.planned_date && t.status !== "done"), [visible]);
   const overdue = useMemo(() => visible.filter((t) => t.planned_date && t.planned_date < today && t.status !== "done"), [visible, today]);
 
+  /** Another team's task can only be looked at. */
+  function locked(t: Task) {
+    if (t.can_edit !== false) return false;
+    toast.info("Only the people working on this task can change it.");
+    return true;
+  }
+
   function toggleDone(t: Task) {
+    if (locked(t)) return;
     updateTask(t.id, { status: t.status === "done" ? "todo" : "done" });
   }
 
@@ -114,7 +136,7 @@ export function WeeklyPlanner({ projectId, teamId, title = "Planner" }: { projec
     setDragOver(null);
     const id = e.dataTransfer.getData(TASK_DRAG_TYPE) || e.dataTransfer.getData("text/plain");
     const task = tasks.find((t) => t.id === id);
-    if (task && task.planned_date !== plannedDate) updateTask(id, { planned_date: plannedDate });
+    if (task && task.planned_date !== plannedDate && !locked(task)) updateTask(id, { planned_date: plannedDate });
   }
 
   const dropProps = (key: string, plannedDate: string | null) => ({
@@ -124,7 +146,7 @@ export function WeeklyPlanner({ projectId, teamId, title = "Planner" }: { projec
   });
 
   const createFor = (plannedDate: string | null) => (title: string) =>
-    addTask({ title, planned_date: plannedDate, project_id: projectId ?? null, team_id: teamId ?? null, assignee_ids: scopeUser ? [scopeUser] : undefined });
+    addTask({ title, planned_date: plannedDate, project_id: projectId ?? (brand === "all" || brand === "none" ? null : brand), team_id: teamId ?? null, assignee_ids: scopeUser ? [scopeUser] : undefined });
 
   return (
     <div className="flex flex-col h-[calc(100vh-7.5rem)] min-h-[520px]">
@@ -132,28 +154,19 @@ export function WeeklyPlanner({ projectId, teamId, title = "Planner" }: { projec
       <div className="flex flex-wrap items-center gap-2 pb-3">
         <h1 className="text-lg font-semibold mr-2">{title}</h1>
         <div className="flex items-center gap-1">
-          <Button variant="outline" size="sm" className="h-8" onClick={() => setWeekStart(startOfWeek(new Date()))}>Today</Button>
+          <Button variant="outline" size="sm" className="h-8" onClick={() => setWeekStart(thisWeek())}>Today</Button>
           <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setWeekStart((w) => addDays(w, -7))}><ChevronLeft className="h-4 w-4" /></Button>
           <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setWeekStart((w) => addDays(w, 7))}><ChevronRight className="h-4 w-4" /></Button>
         </div>
         <span className="text-sm font-medium">{formatWeekRange(weekStart)}</span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          {!projectId && <Select value={brand} onValueChange={setBrand}>
-            <SelectTrigger className="h-8 w-[160px] text-xs"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All brands</SelectItem>
-              {projects.map((p) => (
-                <SelectItem key={p.id} value={p.id}><span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: p.color ?? "#6366f1" }} />{p.name}</span></SelectItem>
-              ))}
-              <SelectItem value="none">No brand</SelectItem>
-            </SelectContent>
-          </Select>}
+          {!projectId && <BrandPicker filter brands={projects} value={brand} onChange={setBrand} className="h-8 w-[160px] text-xs" />}
           {!projectId && <Select value={scope} onValueChange={setScope}>
             <SelectTrigger className="h-8 w-[170px] text-xs"><SelectValue /></SelectTrigger>
             <SelectContent>
               {!isCeo && <SelectItem value="me">My tasks</SelectItem>}
-              <SelectItem value="all">Everyone</SelectItem>
-              {members.filter((m) => m.id !== currentUserId).map((m) => <SelectItem key={m.id} value={m.id}>{m.full_name}</SelectItem>)}
+              {(isLead || teamId || myTeams.length > 0) && <SelectItem value="all">{isLead ? "Everyone" : "My team"}</SelectItem>}
+              {people.map((m) => <SelectItem key={m.id} value={m.id}>{m.full_name}</SelectItem>)}
             </SelectContent>
           </Select>}
           <label className="flex items-center gap-1.5 text-xs text-muted-foreground">

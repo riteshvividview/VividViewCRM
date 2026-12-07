@@ -8,6 +8,7 @@ import { notifyUsers } from "../_lib/notify";
 import { getTaskSettings } from "../_lib/settings";
 import { NOT_YOURS_MESSAGE, TEAMS_MIGRATION_HINT, assigneesOutsideTeam, canAccessTask, canEditTask, canReadTask, canUseTeam, teamFieldsOf } from "../_lib/teams";
 import { TASK_SELECT, attachRelations, type RawTask } from "../_lib/serialize";
+import { todayISO } from "@/modules/tasks/dates";
 import { cleanCustomValue, customValueText } from "@/modules/tasks/lib/team-fields";
 import { columnForStatus, ensureStatusColumn, ensureProjectBoard, type StatusKey } from "../_lib/board";
 import { hideTrashed, purgeTask, trashReady } from "../_lib/trash";
@@ -264,7 +265,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   nextTask = null;
   const pattern = (task.recurring_pattern ?? null) as RecurringPattern | null;
   if (newStatus === "done" && existing.status !== "done" && pattern) {
-    const anchor = (task.planned_date ?? task.due_date ?? new Date().toISOString().slice(0, 10)) as string;
+    const anchor = (task.planned_date ?? task.due_date ?? todayISO()) as string;
     const next = nextOccurrence(pattern, anchor);
     const { data: already } = await admin.from("tasks").select("id")
       .eq("recurrence_parent_id", id).limit(1).maybeSingle();

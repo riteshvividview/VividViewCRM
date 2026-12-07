@@ -30,8 +30,16 @@ export function weekDays(start: Date): Date[] {
   return Array.from({ length: 7 }, (_, i) => addDays(start, i));
 }
 
+const INDIA_MS = 330 * 60_000;
+
+/** Today in India, wherever the code runs (the server's own clock is UTC). */
 export function todayISO(): string {
-  return toISODate(new Date());
+  return new Date(Date.now() + INDIA_MS).toISOString().slice(0, 10);
+}
+
+/** First day of the current week, by India's date. */
+export function thisWeek(): Date {
+  return startOfWeek(fromISODate(todayISO()));
 }
 
 export function formatWeekRange(start: Date): string {

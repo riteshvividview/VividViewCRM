@@ -5,6 +5,7 @@ import { useShellProfile } from "@/lib/supabase/profile-context";
 import type { Task } from "../types";
 import { TASKS_CHANGED_EVENT, countPending } from "./use-pending-task-count";
 import { readCache, writeCache } from "../lib/cache";
+import { useToday } from "./use-today";
 import { TAB_HEADER, TAB_ID } from "../lib/tab";
 
 /** The answer holds the whole change, so this tab can ignore the live ping about it. */
@@ -84,6 +85,8 @@ export function useTasks() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const currentUserId = profile?.user_id ?? null;
+  // A new day changes what is overdue, so everything that shows tasks is drawn again.
+  const today = useToday();
 
   // Completed tasks are loaded from this date on; earlier ones on request.
   const [closedFrom, setClosedFrom] = useState(windowStart);
@@ -172,7 +175,7 @@ export function useTasks() {
       window.dispatchEvent(new CustomEvent(TASKS_CHANGED_EVENT, { detail: { count: countPending(tasks, currentUserId) } }));
     }, 500);
     return () => clearTimeout(t);
-  }, [tasks, loading, currentUserId]);
+  }, [tasks, loading, currentUserId, today]);
 
   const addTask = useCallback(async (t: AddTaskInput): Promise<Task> => {
     const tempId = `temp-${crypto.randomUUID()}`;
@@ -328,7 +331,7 @@ export function useTasks() {
   }, []);
 
   return {
-    tasks, refreshTaskIds, hasOlderClosed, loadOlderClosed, ensureClosedFrom, loading, fetchTasks, addTask, updateTask, deleteTask, refreshTask,
+    tasks, today, refreshTaskIds, hasOlderClosed, loadOlderClosed, ensureClosedFrom, loading, fetchTasks, addTask, updateTask, deleteTask, refreshTask,
     addAssignees, removeAssignee, addLabel, removeLabel, setTasks, currentUserId,
   };
 }

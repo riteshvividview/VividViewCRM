@@ -21,6 +21,7 @@ import { DEFAULT_TEAM_FIELDS, type CustomValues, type ToggleField } from "../lib
 import { initials } from "../lib/bordio";
 import { PriorityLabel } from "./task-icons";
 import { todayISO } from "../dates";
+import { canBeAssigned } from "../types";
 import { cn } from "@/lib/utils";
 import { useShellProfile } from "@/lib/supabase/profile-context";
 
@@ -167,7 +168,7 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
     setPriority((defaults.priority as TaskPriority) ?? "none");
     // Every new task starts unassigned unless the caller pre-selects someone (e.g. a Team row).
     const defaultTeam = teams.find((t) => t.id === defaults.team_id);
-    setAssignees(defaults.assignee_ids?.length ? members.filter((m) => defaults.assignee_ids!.includes(m.id) && (!defaultTeam || defaultTeam.member_ids.includes(m.id))) : []);
+    setAssignees(defaults.assignee_ids?.length ? members.filter((m) => canBeAssigned(m) && defaults.assignee_ids!.includes(m.id) && (!defaultTeam || defaultTeam.member_ids.includes(m.id))) : []);
     setTimeout(() => titleRef.current?.focus(), 50);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -346,7 +347,7 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
             <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-md border border-input bg-background px-2 py-1 shadow-sm">
               <AssigneePicker emptyLabel="Unassigned" value={assignees} members={pickable} teams={pickableTeams}
                 onAddUsers={(ids) => setAssignees((p) => [...p, ...members.filter((m) => ids.includes(m.id) && !p.some((x) => x.id === m.id))])}
-                onAddTeam={(tid) => { const t = teams.find((x) => x.id === tid); if (t) setAssignees((p) => [...p, ...members.filter((m) => t.member_ids.includes(m.id) && !p.some((x) => x.id === m.id))]); }}
+                onAddTeam={(tid) => { const t = teams.find((x) => x.id === tid); if (t) setAssignees((p) => [...p, ...members.filter((m) => canBeAssigned(m) && t.member_ids.includes(m.id) && !p.some((x) => x.id === m.id))]); }}
                 onRemove={(id) => setAssignees((p) => p.filter((m) => m.id !== id))} />
             </div>
           </Field>

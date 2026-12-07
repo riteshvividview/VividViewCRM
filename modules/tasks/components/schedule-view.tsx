@@ -10,7 +10,8 @@ import { Input } from "@/components/ui/input";
 import { useTasksContext } from "../context/tasks-context";
 import { TASK_DRAG_TYPE } from "./task-card";
 import type { TimeBlock } from "../types";
-import { addDays, formatMinutes, formatWeekRange, startOfWeek, toISODate, todayISO, weekDays } from "../dates";
+import { addDays, formatMinutes, formatWeekRange, thisWeek, toISODate, weekDays } from "../dates";
+import { useWeek } from "../hooks/use-today";
 import { cn } from "@/lib/utils";
 
 const HOUR_PX = 56;
@@ -48,7 +49,7 @@ type Hover = { iso: string; minutes: number };
 /** Hourly week schedule with time blocks (task work time). */
 export function ScheduleView() {
   const { tasks, currentUserId, openTask } = useTasksContext();
-  const [weekStart, setWeekStart] = useState(() => startOfWeek(new Date()));
+  const { today, weekStart, setWeekStart } = useWeek();
   const [blocks, setBlocks] = useState<TimeBlock[]>([]);
   const [slot, setSlot] = useState<Slot | null>(null);
   const [dragging, setDragging] = useState<Dragging | null>(null);
@@ -80,7 +81,6 @@ export function ScheduleView() {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const days = useMemo(() => weekDays(weekStart), [weekStart]);
-  const today = todayISO();
 
   const load = useCallback(async () => {
     const from = encodeURIComponent(weekStart.toISOString());
@@ -165,7 +165,7 @@ export function ScheduleView() {
     <div className="flex flex-col h-[calc(100vh-7.5rem)] min-h-[520px]">
       <div className="flex flex-wrap items-center gap-2 pb-3">
         <h1 className="mr-2 text-lg font-semibold">Schedule</h1>
-        <Button variant="outline" size="sm" className="h-8" onClick={() => setWeekStart(startOfWeek(new Date()))}>Today</Button>
+        <Button variant="outline" size="sm" className="h-8" onClick={() => setWeekStart(thisWeek())}>Today</Button>
         <div className="flex items-center rounded-lg border">
           <Button variant="ghost" size="icon" className="h-8 w-8 rounded-r-none" aria-label="Previous week" onClick={() => setWeekStart((w) => addDays(w, -7))}><ChevronLeft className="h-3.5 w-3.5" /></Button>
           <Button variant="ghost" size="icon" className="h-8 w-8 rounded-l-none border-l" aria-label="Next week" onClick={() => setWeekStart((w) => addDays(w, 7))}><ChevronRight className="h-3.5 w-3.5" /></Button>

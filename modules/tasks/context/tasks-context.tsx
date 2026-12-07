@@ -54,6 +54,8 @@ interface TasksContextValue {
   addAssignees: (id: string, payload: { user_ids?: string[]; team_id?: string }) => Promise<Task | null>;
   removeAssignee: (id: string, userId: string) => Promise<Task | null>;
   openTask: (task: Task) => void;
+  /** Opens a task by id, also one that is not in the person's own list (another team's, or an old one). */
+  openTaskById: (id: string) => Promise<void>;
   /** Opens the quick-add dialog, optionally pre-filled (e.g. planned date / project). */
   openQuickAdd: (defaults?: Partial<AddTaskInput>) => void;
   refreshProjects: () => Promise<void>;
@@ -80,7 +82,7 @@ const errMsg = (e: unknown) => (e instanceof Error ? e.message : "Something went
 
 export function TasksProvider({ children }: { children: ReactNode }) {
   const {
-    tasks, loading, fetchTasks, refreshTaskIds, hasOlderClosed, loadOlderClosed, ensureClosedFrom, addTask, updateTask, deleteTask, refreshTask, currentUserId,
+    tasks, today, loading, fetchTasks, refreshTaskIds, hasOlderClosed, loadOlderClosed, ensureClosedFrom, addTask, updateTask, deleteTask, refreshTask, currentUserId,
     addAssignees, removeAssignee,
   } = useTasks();
   const shellProfile = useShellProfile();
@@ -156,9 +158,12 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     const cached = readCache<Bootstrap>(currentUserId, "bootstrap");
     if (cached) applyBootstrap(cached);
     loadBootstrap();
-    // Deadline reminders (also saved to the notification bell, once per task per day).
-    fetch("/api/tasks/reminders", { method: "POST" }).then((r) => r.json()).then((json) => setReminders(json.reminders ?? [])).catch(() => {});
   }, [applyBootstrap, loadBootstrap, currentUserId]);
+
+  // Deadline reminders (also saved to the notification bell, once per task per day).
+  useEffect(() => {
+    fetch("/api/tasks/reminders", { method: "POST" }).then((r) => r.json()).then((json) => setReminders(json.reminders ?? [])).catch(() => {});
+  }, [currentUserId, today]);
 
   // Live sync: the server pings this channel after every change anyone makes.
   // - A ping that names tasks re-reads only those; one without details re-reads everything.
@@ -200,11 +205,22 @@ export function TasksProvider({ children }: { children: ReactNode }) {
     return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", run); supabase.removeChannel(channel); };
   }, [workspaceId, fetchTasks, refreshTaskIds, loadBootstrap]);
 
+  const openTaskById = async (id: string) => {
+    // One this person may work on joins their list (so changes show at once); another team's is only shown.
+    const known = tasks.find((t) => t.id === id) ?? (await refreshTaskIds([id]))?.find((t) => t.id === id);
+    if (known) { setOutsideTask(known); setSelectedId(id); setPanelOpen(true); return; }
+    try {
+      const res = await fetch(`/api/tasks/${encodeURIComponent(id)}`);
+      if (!res.ok) { toast.error(res.status === 404 ? "This task was deleted or you can't open it." : "Could not open the task"); return; }
+      setOutsideTask((await res.json()).task); setSelectedId(id); setPanelOpen(true);
+    } catch { toast.error("Could not open the task"); }
+  };
+
   // Deep link: /dashboard/actions/...?task=<id> opens that task once tasks are loaded.
   useEffect(() => {
     if (loading) return;
     const id = new URLSearchParams(window.location.search).get("task");
-    if (id && tasks.some((t) => t.id === id)) { setSelectedId(id); setPanelOpen(true); }
+    if (id) openTaskById(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading]);
 
@@ -258,6 +274,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       try { return await removeAssignee(id, userId); } catch (e) { toast.error(errMsg(e)); return null; }
     },
     openTask: (task) => { setOutsideTask(task); setSelectedId(task.id); setPanelOpen(true); },
+    openTaskById,
     openQuickAdd: (defaults) => { if (readOnly) { viewOnly(); return; } setQuickAddDefaults(defaults ?? {}); setQuickAddOpen(true); },
   };
 

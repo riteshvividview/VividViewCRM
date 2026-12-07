@@ -49,8 +49,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const { data: existingAssignees } = await admin.from("task_assignees").select("user_id").eq("task_id", id);
   const existingIds = new Set((existingAssignees ?? []).map((a) => a.user_id));
-  // A CEO is never assigned (they hand out work, they don't get tasks).
-  const { data: people } = await admin.from("profiles").select("user_id").eq("workspace_id", ctx.workspaceId).neq("role", "super_admin");
+  // A switched-off account or a CEO is never assigned (CEOs hand out work, they don't get tasks).
+  const { data: people } = await admin.from("profiles").select("user_id").eq("workspace_id", ctx.workspaceId).neq("role", "super_admin").eq("disabled", false);
   const assignable = new Set((people ?? []).map((c) => c.user_id));
   const newIds = Array.from(userIds).filter((uid) => !existingIds.has(uid) && assignable.has(uid));
 

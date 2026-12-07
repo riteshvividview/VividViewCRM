@@ -14,10 +14,12 @@ const plain = (s: string) => s.normalize("NFKD").replace(/[^\p{L}\p{N}]/gu, "").
 const NO_BRAND = { id: "", name: "No brand", color: "#94a3b8" };
 
 /** Brand list with a search box: type a few letters, then Enter or click. */
-export function BrandPicker({ brands: all, value, onChange, className, allowNone, current }: {
+export function BrandPicker({ brands: all, value, onChange, className, allowNone, filter, current }: {
   brands: TaskProjectListItem[]; value: string; onChange: (id: string) => void; className?: string;
   /** Lists "No brand" first. */
   allowNone?: boolean;
+  /** For filtering a list: adds "All brands" (value "all") first and "No brand" (value "none") last. */
+  filter?: boolean;
   /** Inline look (open task): what to show on the button instead of the field look. */
   current?: React.ReactNode;
 }) {
@@ -26,7 +28,8 @@ export function BrandPicker({ brands: all, value, onChange, className, allowNone
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
   const listId = useId();
-  const brands: { id: string; name: string; color: string | null }[] = allowNone ? [NO_BRAND, ...all] : all;
+  const brands: { id: string; name: string; color: string | null }[] =
+    filter ? [{ id: "all", name: "All brands", color: "transparent" }, ...all, { ...NO_BRAND, id: "none" }] : allowNone ? [NO_BRAND, ...all] : all;
   const brand = all.find((b) => b.id === value);
 
   const q = plain(query);
@@ -52,7 +55,7 @@ export function BrandPicker({ brands: all, value, onChange, className, allowNone
         <button type="button" aria-label="Brand" disabled={!brands.length}
           className={cn("flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 text-[13px] shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50", className)}>
           <span className="flex min-w-0 items-center gap-2">
-            {current ?? (brand
+            {current ?? (filter && !brand ? <span className="truncate">{value === "none" ? "No brand" : "All brands"}</span> : brand
               ? <><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[9px] font-semibold text-white" style={{ backgroundColor: brand.color ?? "#6366f1" }}>{initials(brand.name)}</span><span className="truncate">{brand.name}</span></>
               : <span className="text-muted-foreground">{brands.length ? "Select a brand" : "No brands yet"}</span>)}
           </span>

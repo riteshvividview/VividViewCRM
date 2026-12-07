@@ -8,7 +8,7 @@ import { useTasksContext } from "@/modules/tasks/context/tasks-context";
 import { BordioKanban, type KanbanColumn } from "@/modules/tasks/components/bordio-kanban";
 import { BordioTable } from "@/modules/tasks/components/bordio-table";
 import { TaskFilters, applyTaskFilters, EMPTY_FILTERS, type TaskFilterState } from "@/modules/tasks/components/task-filters";
-import { STATUS_CONFIG, type TaskStatus } from "@/modules/tasks/types";
+import { STATUS_CONFIG, canBeAssigned, type TaskStatus } from "@/modules/tasks/types";
 import { cn } from "@/lib/utils";
 import { MentionsInbox } from "@/modules/tasks/components/mentions-inbox";
 import { useShellProfile } from "@/lib/supabase/profile-context";
@@ -17,9 +17,9 @@ const COLUMNS: KanbanColumn[] = (Object.keys(STATUS_CONFIG) as TaskStatus[]).map
 
 /** My work across all brands — table / kanban with filters. */
 export default function AllTasksPage() {
-  const { tasks, members, types, projects, teams, isLead, currentUserId, openQuickAdd, openTask, updateTask } = useTasksContext();
+  const { tasks, members, types, projects, teams, isLead, currentUserId, openQuickAdd, openTask, openTaskById, updateTask } = useTasksContext();
   // People outside every team only see tasks without a team and their own: say so, instead of an unexplained empty list.
-  const inNoTeam = !isLead && !!currentUserId && teams.length > 0 && !teams.some((t) => t.member_ids.includes(currentUserId));
+  const inNoTeam = !isLead && !!currentUserId && members.length > 0 && !teams.some((t) => t.member_ids.includes(currentUserId));
   // People in just one team see that team's fields here too; otherwise the common columns.
   const onlyTeam = !isLead && teams.length === 1 ? teams[0].id : undefined;
   // Remembers Table or Kanban on this browser.
@@ -30,11 +30,13 @@ export default function AllTasksPage() {
   const isCeo = useShellProfile()?.role === "super_admin";
   const [mineOnly, setMineOnly] = useState(!isCeo);
   const [mentions, setMentions] = useState(false);
-  const openById = (id: string) => {
-    const t = tasks.find((x) => x.id === id);
-    if (t) openTask(t); else window.location.assign(`/dashboard/actions/tasks?task=${id}`);
-  };
   const [filters, setFilters] = useState<TaskFilterState>(EMPTY_FILTERS);
+
+  // Leads filter by anyone; others by their teammates and the people on tasks they can see.
+  const people = useMemo(() => {
+    const near = new Set([...teams.flatMap((t) => t.member_ids), ...tasks.flatMap((t) => t.assignees.map((a) => a.id))]);
+    return members.filter((m) => canBeAssigned(m) && (isLead || m.id === currentUserId || near.has(m.id)));
+  }, [members, teams, tasks, isLead, currentUserId]);
 
   const visible = useMemo(() => {
     const scoped = mineOnly ? tasks.filter((t) => t.assignees.some((a) => a.id === currentUserId) || (!t.assignees.length && t.created_by === currentUserId)) : tasks;
@@ -62,12 +64,12 @@ export default function AllTasksPage() {
           </div>
         ) : (
           <div className="flex rounded-full bg-muted p-1">
-            {([[true, "My work"], [false, "Everyone"]] as const).map(([v, label]) => (
+            {([[true, "My work"], [false, isLead || inNoTeam || !teams.length ? "Everyone" : "My team"]] as const).map(([v, label]) => (
               <button key={label} onClick={() => setMineOnly(v)} className={cn("rounded-full px-3.5 py-1.5 text-[13px] font-medium", mineOnly === v ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>{label}</button>
             ))}
           </div>
         )}
-        <div className={cn("ml-auto", mentions && "pointer-events-none opacity-40")}><TaskFilters value={filters} onChange={setFilters} members={members} types={types} brands={projects} /></div>
+        <div className={cn("ml-auto", mentions && "pointer-events-none opacity-40")}><TaskFilters value={filters} onChange={setFilters} members={people} types={types} brands={projects} /></div>
       </div>
       <div className="min-h-0 flex-1 overflow-auto p-4">
         {inNoTeam && (
@@ -77,7 +79,7 @@ export default function AllTasksPage() {
           </p>
         )}
         {mentions ? (
-          <MentionsInbox onOpen={openById} />
+          <MentionsInbox onOpen={openTaskById} />
         ) : view === "kanban" ? (
           <BordioKanban
             columns={COLUMNS}

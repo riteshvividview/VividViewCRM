@@ -1,4 +1,5 @@
 import { heldResponse } from "../../_lib/hold";
+import { todayISO } from "@/modules/tasks/dates";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, readOnlyResponse, syncWorkspace } from "../../_lib/helpers";
@@ -79,7 +80,7 @@ export async function POST(request: NextRequest, { params }: Params) {
   if (body.action === "log") {
     const minutes = Math.round(Number(body.minutes));
     if (!Number.isFinite(minutes) || minutes < 1 || minutes > 24 * 60) return NextResponse.json({ error: "Enter between 1 minute and 24 hours" }, { status: 400 });
-    const day = typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : now.toISOString().slice(0, 10);
+    const day = typeof body.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : todayISO();
     const start = new Date(`${day}T09:00:00`);
     const { data, error } = await admin.from("task_time_entries").insert({
       task_id: id, workspace_id: ctx.workspaceId, user_id: ctx.userId, is_manual: true,

@@ -9,7 +9,7 @@ export async function GET() {
 
   const admin = adminClient();
   const [profilesRes, teamsRes] = await Promise.all([
-    admin.from("profiles").select("user_id, full_name, avatar_url, role").eq("workspace_id", ctx.workspaceId).order("full_name"),
+    admin.from("profiles").select("user_id, full_name, avatar_url, role, disabled").eq("workspace_id", ctx.workspaceId).order("full_name"),
     admin.from("teams").select("id, name, team_members(user_id)").eq("workspace_id", ctx.workspaceId).order("name"),
   ]);
 
@@ -23,6 +23,7 @@ export async function GET() {
     full_name: p.full_name,
     avatar_url: p.avatar_url,
     role: p.role,
+    disabled: !!p.disabled,
   }));
 
   const teams = (teamsRes.data ?? []).map((t) => ({

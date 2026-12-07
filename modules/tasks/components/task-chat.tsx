@@ -287,7 +287,7 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly 
     inputRef.current?.focus();
   }
 
-  const suggestions = mentionQuery === null ? [] : members.filter((m) => m.full_name.toLowerCase().includes(mentionQuery)).slice(0, 6);
+  const suggestions = mentionQuery === null ? [] : members.filter((m) => !m.disabled && m.full_name.toLowerCase().includes(mentionQuery)).slice(0, 6);
 
   let lastDay = "";
   return (

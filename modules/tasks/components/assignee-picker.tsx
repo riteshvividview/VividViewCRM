@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { TaskMember, TaskTeam } from "../types";
+import { canBeAssigned, type TaskMember, type TaskTeam } from "../types";
 
 function initials(name: string): string {
   return name.split(" ").map((p) => p[0]).filter(Boolean).slice(0, 2).join("").toUpperCase();
@@ -62,9 +62,9 @@ interface AssigneePickerProps {
 /** Multi-assignee picker — pick individual members, a group of members, or expand an entire team. */
 export function AssigneePicker({ value, members: allMembers, teams = [], onAddUsers, onAddTeam, onRemove, emptyLabel }: AssigneePickerProps) {
   const [open, setOpen] = useState(false);
-  // CEOs are never assigned, and nobody assigns a task to themselves.
+  // CEOs and switched-off accounts are never assigned, and nobody assigns a task to themselves.
   const me = useShellProfile()?.user_id;
-  const members = allMembers.filter((m) => m.role !== "super_admin" && m.id !== me);
+  const members = allMembers.filter((m) => canBeAssigned(m) && m.id !== me);
   const selectedIds = new Set(value.map((v) => v.id));
 
   return (

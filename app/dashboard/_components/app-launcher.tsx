@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import { ArrowUpRight, Users, CircleCheck, Handshake, Receipt, ShieldCheck, Sparkles } from "@/components/shared/fa-icons";
 import { useShellProfile, useAllowedModuleIds, useFeature } from "@/lib/supabase/profile-context";
 import { getAllowedApps, getComingSoonApps, getAppHome, type AppId, type ModuleId } from "@/lib/rbac/modules";
+import { useToday } from "@/modules/tasks/hooks/use-today";
 import { cn } from "@/lib/utils";
 import { GameTile } from "@/components/game/game-tile";
 
@@ -20,11 +21,13 @@ const STYLE: Record<AppId, { glow: string; ring: string; chips: string[] }> = {
 };
 
 function greeting() {
-  const h = new Date().getHours();
+  // India's hour, also when the server (UTC) draws the page.
+  const h = new Date(Date.now() + 330 * 60_000).getUTCHours();
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 }
 
 export function AppLauncher() {
+  useToday(); // draws the date again at midnight
   const profile = useShellProfile();
   const allowedModuleIds = useAllowedModuleIds();
   const allowed = useMemo(() => new Set<ModuleId>(allowedModuleIds), [allowedModuleIds]);
@@ -46,7 +49,7 @@ export function AppLauncher() {
         <div className="relative">
           <p className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium backdrop-blur" suppressHydrationWarning>
             <Sparkles className="h-3.5 w-3.5" />
-            {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
+            {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Kolkata" })}
           </p>
           <h1 className="mt-4 text-3xl sm:text-4xl font-semibold tracking-tight" suppressHydrationWarning>
             {greeting()}, {firstName}
