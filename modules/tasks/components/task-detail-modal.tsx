@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { Task, TaskStatus, TaskPriority, TaskMember, TaskTeam, TaskProjectListItem, BoardColumn, RecurringPattern, TaskType } from "../types";
 import { STATUS_CONFIG, RECURRING_OPTIONS } from "../types";
+import { DateInput } from "./date-input";
 import { AssigneePicker, AssigneeAvatar } from "./assignee-picker";
 import { BrandPicker } from "./brand-picker";
 import { RichTextEditor } from "./rich-text-editor";
@@ -119,7 +120,14 @@ export function TaskDetailModal(props: Props) {
   }, [projectId, hasColumns]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && open && !typesOpen) onClose(); };
+    const onKey = (e: KeyboardEvent) => {
+      // (The description editor marks every Escape as handled, though it does nothing with it.)
+      const handled = e.defaultPrevented && !(e.target as HTMLElement).isContentEditable;
+      if (e.key !== "Escape" || handled || !open || typesOpen) return;
+      // Fields save when left: leave the current one first, so typed text is never lost.
+      (document.activeElement as HTMLElement | null)?.blur();
+      onClose();
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose, typesOpen]);
@@ -376,7 +384,7 @@ export function TaskDetailModal(props: Props) {
                 {on("planned", !!task.planned_date) && <Row label="Scheduled for">
                   <label className="flex h-8 cursor-pointer items-center gap-2 rounded px-2 text-[13px] font-medium hover:bg-muted">
                     <FontAwesomeIcon icon={faCalendar} className="h-3.5 w-3.5 text-muted-foreground" />
-                    <input type="date" className="bg-transparent focus:outline-none" value={task.planned_date ?? ""} onChange={(e) => save({ planned_date: e.target.value || null })} />
+                    <DateInput label="Scheduled for" className="bg-transparent focus:outline-none" value={task.planned_date} onCommit={(v) => save({ planned_date: v })} />
                     {!task.planned_date && <span className="font-normal text-muted-foreground">Waiting list</span>}
                   </label>
                 </Row>}
@@ -384,7 +392,7 @@ export function TaskDetailModal(props: Props) {
                   <div className="min-w-0">
                     <label className="flex h-8 cursor-pointer items-center gap-2 rounded px-2 text-[13px] font-medium hover:bg-muted">
                       <FontAwesomeIcon icon={faBullseye} className={cn("h-3.5 w-3.5", overdue ? "text-red-500" : "text-muted-foreground")} />
-                      <input type="date" className="bg-transparent focus:outline-none" value={task.due_date ?? ""} onChange={(e) => save({ due_date: e.target.value || null })} />
+                      <DateInput label="Deadline" min={task.planned_date ?? undefined} className="bg-transparent focus:outline-none" value={task.due_date} onCommit={(v) => save({ due_date: v })} />
                     </label>
                     {overdue && <p className="px-2 pb-1 text-xs capitalize text-red-500">{overdue}</p>}
                   </div>

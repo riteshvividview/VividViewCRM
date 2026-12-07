@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { DateInput } from "./date-input";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import type { CustomField, CustomValue } from "../lib/team-fields";
 import { cn } from "@/lib/utils";
@@ -30,7 +31,7 @@ export function CustomFieldInput({ field, value, onChange, className, live }: {
     );
   }
   if (field.type === "date") {
-    return <input type="date" aria-label={field.label} value={String(value ?? "")} onChange={(e) => onChange(e.target.value || null)} className={cn("bg-transparent text-[13px] focus:outline-none", className)} />;
+    return <DateInput label={field.label} value={String(value ?? "")} onCommit={onChange} className={cn("bg-transparent text-[13px] focus:outline-none", className)} />;
   }
   const parse = (s: string): CustomValue => (!s.trim() ? null : field.type === "number" ? Number(s) : s);
   return (

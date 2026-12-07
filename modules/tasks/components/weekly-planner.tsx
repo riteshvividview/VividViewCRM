@@ -4,7 +4,6 @@ import { dateLocale } from "@/lib/user-prefs";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Plus, Inbox, PanelRightClose, PanelRightOpen, AlertCircle, X } from "@/components/shared/fa-icons";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useTasksContext } from "../context/tasks-context";
 import { TaskCard, TASK_DRAG_TYPE } from "./task-card";
@@ -18,29 +17,12 @@ import { useShellProfile } from "@/lib/supabase/profile-context";
 
 type Scope = "me" | "all" | string; // string = a member's user id
 
-function InlineAdd({ onAdd, placeholder = "Add task" }: { onAdd: (title: string) => void; placeholder?: string }) {
-  const [open, setOpen] = useState(false);
-  const [value, setValue] = useState("");
-  if (!open) {
-    return (
-      <button onClick={() => setOpen(true)} className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground">
-        <Plus className="h-3.5 w-3.5" />{placeholder}
-      </button>
-    );
-  }
+/** Opens Create task with this day, person, brand and team already filled in. */
+function AddHere({ onClick, label = "Add task" }: { onClick: () => void; label?: string }) {
   return (
-    <Input
-      autoFocus
-      className="h-8 text-sm"
-      placeholder="Task name, Enter to add"
-      value={value}
-      onChange={(e) => setValue(e.target.value)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && value.trim()) { onAdd(value.trim()); setValue(""); }
-        if (e.key === "Escape") { setOpen(false); setValue(""); }
-      }}
-      onBlur={() => { if (value.trim()) onAdd(value.trim()); setOpen(false); setValue(""); }}
-    />
+    <button onClick={onClick} className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground">
+      <Plus className="h-3.5 w-3.5" />{label}
+    </button>
   );
 }
 
@@ -52,7 +34,7 @@ export function WeeklyPlanner({ projectId, teamId, title = "Planner", tasks: giv
   /** Told the first day shown, to load older completed tasks for `tasks`. */
   onWeek?: (from: string) => void;
 } = {}) {
-  const { tasks: own, loading, members, teams, isLead, projects, currentUserId, addTask, updateTask, openTask, openQuickAdd, reminders, ensureClosedFrom } = useTasksContext();
+  const { tasks: own, loading, members, teams, isLead, projects, currentUserId, taskTeams, updateTask, openTask, openQuickAdd, reminders, ensureClosedFrom } = useTasksContext();
   const tasks = given ?? own;
   const [hideReminders, setHideReminders] = useState(false);
   const [brand, setBrand] = useState<string>("all");
@@ -145,8 +127,14 @@ export function WeeklyPlanner({ projectId, teamId, title = "Planner", tasks: giv
     onDrop: (e: React.DragEvent) => handleDrop(e, plannedDate),
   });
 
-  const createFor = (plannedDate: string | null) => (title: string) =>
-    addTask({ title, planned_date: plannedDate, project_id: projectId ?? (brand === "all" || brand === "none" ? null : brand), team_id: teamId ?? null, assignee_ids: scopeUser ? [scopeUser] : undefined });
+  // Someone who can only use one team gets it filled in, so the task stays within that team.
+  const onlyTeam = taskTeams.length === 1 && (!scopeUser || taskTeams[0].member_ids.includes(scopeUser)) ? taskTeams[0].id : undefined;
+  const createFor = (plannedDate: string | null) => () => openQuickAdd({
+    planned_date: plannedDate,
+    project_id: projectId ?? (brand === "all" || brand === "none" ? undefined : brand),
+    team_id: teamId ?? onlyTeam,
+    assignee_ids: scopeUser ? [scopeUser] : undefined,
+  });
 
   return (
     <div className="flex flex-col h-[calc(100vh-7.5rem)] min-h-[520px]">
@@ -172,7 +160,7 @@ export function WeeklyPlanner({ projectId, teamId, title = "Planner", tasks: giv
           <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />Show done
           </label>
-          <Button size="sm" className="h-8" onClick={() => openQuickAdd({ planned_date: today, project_id: projectId, team_id: teamId })}><Plus className="h-4 w-4 mr-1.5" />Task</Button>
+          <Button size="sm" className="h-8" onClick={createFor(today)}><Plus className="h-4 w-4 mr-1.5" />Task</Button>
           <Button variant="ghost" size="icon" className="hidden h-8 w-8 md:inline-flex" title={showWaiting ? "Hide waiting list" : "Show waiting list"} onClick={() => setShowWaiting((v) => !v)}>
             {showWaiting ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
           </Button>
@@ -245,7 +233,7 @@ export function WeeklyPlanner({ projectId, teamId, title = "Planner", tasks: giv
                   <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-2 space-y-1.5">
                     {loading && list.length === 0 && [0, 1].map((i) => <div key={i} className="h-14 rounded-lg bg-muted/60 animate-pulse" />)}
                     {list.map((t) => <TaskCard key={t.id} task={t} onOpen={openTask} onToggleDone={toggleDone} />)}
-                    <InlineAdd onAdd={createFor(iso)} />
+                    <AddHere onClick={createFor(iso)} />
                   </div>
                 </section>
               );
@@ -270,7 +258,7 @@ export function WeeklyPlanner({ projectId, teamId, title = "Planner", tasks: giv
                   <div className="space-y-1.5">{overdue.map((t) => <TaskCard key={t.id} task={t} onOpen={openTask} onToggleDone={toggleDone} />)}</div>
                 </div>
               )}
-              <InlineAdd onAdd={createFor(null)} placeholder="Add to waiting list" />
+              <AddHere onClick={createFor(null)} label="Add to waiting list" />
               {waiting.map((t) => <TaskCard key={t.id} task={t} onOpen={openTask} onToggleDone={toggleDone} />)}
               {waiting.length === 0 && overdue.length === 0 && (
                 <p className="px-2 py-6 text-center text-xs text-muted-foreground">Unscheduled tasks land here. Drag one onto a day to plan it.</p>

@@ -178,7 +178,7 @@ function Section({ taskId, kind, files, note, canUpload, readOnly, onNoteSave, o
               </button>
             ) : (
               <input autoFocus value={link} placeholder="https://… then press Enter" onChange={(e) => setLink(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") saveLink(); if (e.key === "Escape") setLink(null); }} onBlur={saveLink}
+                onKeyDown={(e) => { if (e.key === "Enter") saveLink(); if (e.key === "Escape") { e.preventDefault(); setLink(null); } }} onBlur={saveLink}
                 className="mt-2 h-9 w-full rounded-md border border-input bg-background px-3 text-[13px] shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring" />
             )
           )}

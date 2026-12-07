@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import type { TaskPriority, TaskMember, TaskTeam, TaskProjectListItem, TaskType, BoardColumn, RecurringPattern, TaskStatus, Task } from "../types";
 import { RECURRING_OPTIONS, STATUS_CONFIG } from "../types";
+import { DateInput } from "./date-input";
 import { AssigneePicker } from "./assignee-picker";
 import { BrandPicker } from "./brand-picker";
 import { RichTextEditor } from "./rich-text-editor";
@@ -183,7 +184,9 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
       // A new task has no main file yet, so it cannot start in a "done" column (nor in "client changes").
       const cols: BoardColumn[] = (j.columns ?? []).filter((c: BoardColumn) => c.status_key !== "done" && c.status_key !== "client_changes");
       setColumns(cols);
-      setColumnId((cur) => (cols.some((c) => c.id === cur) ? cur : cols[0]?.id ?? ""));
+      setColumnId((cur) => (cols.some((c) => c.id === cur) ? cur
+        // Added from e.g. the In Progress column: keep that status when a brand is picked.
+        : (cols.find((c) => c.status_key === (defaults.status ?? "todo")) ?? cols[0])?.id ?? ""));
     };
     if (known) show({ columns: known });
     else fetch(`/api/tasks/projects/${projectId}?columns=1`).then((r) => r.json()).then(show).catch(() => {});
@@ -319,7 +322,7 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
                 ))}
               </SelectContent>
             </Select>
-            <p className="text-[11px] text-muted-foreground">{teamId ? "Only this team's members can see the task." : "Everyone can see the task."}</p>
+            <p className="text-[11px] text-muted-foreground">{teamId ? "Goes to this team. Others can only view it under the brand." : "Everyone can see and work with the task."}</p>
           </Field>
           {on("type") && <Field label="Type">
             <Select value={typeId || NONE} onValueChange={(v) => setTypeId(v === NONE ? "" : v)}>
@@ -354,7 +357,7 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
           {on("planned") && <Field label="Schedule this task for">
             <label className={cn(box, "cursor-pointer")}>
               <FontAwesomeIcon icon={faCalendar} className="h-3.5 w-3.5 text-muted-foreground" />
-              <input type="date" value={planned} onChange={(e) => setPlanned(e.target.value)} className="flex-1 bg-transparent focus:outline-none" />
+              <DateInput label="Schedule this task for" value={planned} onCommit={(v) => setPlanned(v ?? "")} className="flex-1 bg-transparent focus:outline-none" />
             </label>
             <div className="flex items-center justify-between text-[11px] text-muted-foreground">
               <span>{planned ? (planned === todayISO() ? "Today" : "Scheduled") : "In waiting list"}</span>
@@ -364,7 +367,7 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
           {on("deadline") && <Field label="Deadline">
             <label className={cn(box, "cursor-pointer")}>
               <FontAwesomeIcon icon={faBullseye} className="h-3.5 w-3.5 text-muted-foreground" />
-              <input type="date" value={due} onChange={(e) => setDue(e.target.value)} className="flex-1 bg-transparent focus:outline-none" />
+              <DateInput label="Deadline" min={planned} value={due} onCommit={(v) => setDue(v ?? "")} className="flex-1 bg-transparent focus:outline-none" />
             </label>
           </Field>}
           {on("priority") && <Field label="Priority">
