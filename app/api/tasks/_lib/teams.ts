@@ -67,11 +67,19 @@ export async function canAccessTask(admin: SupabaseClient, ctx: AuthContext, tas
   return !t.teamId || mine.has(t.teamId) || t.isMine(ctx.userId);
 }
 
-/** A team the caller may put a task in: any team for leads, otherwise one they belong to. */
+/** Leads, and members of a team with "Create tasks for any team" switched on. */
+export async function canUseAnyTeam(admin: SupabaseClient, ctx: AuthContext): Promise<boolean> {
+  if (isLead(ctx.role)) return true;
+  const { data } = await admin.from("teams").select("task_fields, team_members!inner(user_id)")
+    .eq("workspace_id", ctx.workspaceId).eq("team_members.user_id", ctx.userId);
+  return (data ?? []).some((t) => readTeamFields(t.task_fields).any_team);
+}
+
+/** A team the caller may put a task in: one they belong to, or any team when canUseAnyTeam. */
 export async function canUseTeam(admin: SupabaseClient, ctx: AuthContext, teamId: string): Promise<boolean> {
   const { data: team } = await admin.from("teams").select("id").eq("id", teamId).eq("workspace_id", ctx.workspaceId).maybeSingle();
   if (!team) return false;
-  return isLead(ctx.role) || (await myTeamIds(admin, ctx.userId)).has(teamId);
+  return (await canUseAnyTeam(admin, ctx)) || (await myTeamIds(admin, ctx.userId)).has(teamId);
 }
 
 export const TEAMS_MIGRATION_HINT = "Teams are not set up in the database yet. Run RUN-ME-45-task-teams.sql in Supabase first.";

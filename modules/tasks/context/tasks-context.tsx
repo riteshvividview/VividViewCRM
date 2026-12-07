@@ -14,7 +14,7 @@ import { publishLists } from "../lib/shared-lists";
 
 /** Everything besides the tasks, loaded in one request (/api/tasks/bootstrap). */
 interface Bootstrap {
-  members: TaskMember[]; teams: TaskTeam[]; projects: TaskProjectListItem[]; types: TaskType[];
+  members: TaskMember[]; teams: TaskTeam[]; task_teams?: TaskTeam[]; projects: TaskProjectListItem[]; types: TaskType[];
   settings: { read_only: boolean; delete_rule: "creator" | "leads" };
   can_manage_teams?: boolean;
   team_fields?: Record<string, TeamFields>;
@@ -28,6 +28,8 @@ interface TasksContextValue {
   loading: boolean;
   members: TaskMember[];
   teams: TaskTeam[];
+  /** Teams the user may put a task in (every team for leads and e.g. brand managers). */
+  taskTeams: TaskTeam[];
   /** Reload the team list (after creating or editing a team). */
   refreshTeams: () => Promise<void>;
   /** Which fields a team's tasks have (the standard ones without a team). */
@@ -86,12 +88,13 @@ export function TasksProvider({ children }: { children: ReactNode }) {
 
   const [members, setMembers] = useState<TaskMember[]>([]);
   const [teams, setTeams] = useState<TaskTeam[]>([]);
+  const [taskTeams, setTaskTeams] = useState<TaskTeam[]>([]);
   const [teamFields, setTeamFields] = useState<Record<string, TeamFields>>({});
   const fieldsOf = useCallback((teamId: string | null | undefined) => (teamId && teamFields[teamId]) || DEFAULT_TEAM_FIELDS, [teamFields]);
   const refreshTeams = useCallback(async () => {
     try {
       const r = await fetch("/api/tasks/teams");
-      if (r.ok) { const j = await r.json(); setTeams(j.teams ?? []); setTeamFields(j.team_fields ?? {}); publishLists({ teams: j.teams ?? [], can_manage_teams: !!j.can_manage }); }
+      if (r.ok) { const j = await r.json(); setTeams(j.teams ?? []); setTaskTeams(j.task_teams ?? j.teams ?? []); setTeamFields(j.team_fields ?? {}); publishLists({ teams: j.teams ?? [], can_manage_teams: !!j.can_manage }); }
     } catch {}
   }, []);
   const [projects, setProjects] = useState<TaskProjectListItem[]>([]);
@@ -122,6 +125,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   const applyBootstrap = useCallback((b: Bootstrap) => {
     setMembers(b.members ?? []);
     setTeams(b.teams ?? []);
+    setTaskTeams(b.task_teams ?? b.teams ?? []);
     setTeamFields(b.team_fields ?? {});
     setProjects(b.projects ?? []);
     setTypes(b.types ?? []);
@@ -202,7 +206,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   }, [readOnly]);
 
   const value: TasksContextValue = {
-    tasks, loading, members, teams, refreshTeams, fieldsOf, projects, types, refreshTypes, currentUserId, refreshProjects, isLead, readOnly,
+    tasks, loading, members, teams, taskTeams, refreshTeams, fieldsOf, projects, types, refreshTypes, currentUserId, refreshProjects, isLead, readOnly,
     canDelete: (task) => !readOnly && (isLead || (deleteRule === "creator" && task.created_by === currentUserId)),
     reminders: reminders.filter((r) => tasks.some((t) => t.id === r.id && t.status !== "done")),
     refreshTasks: () => fetchTasks(),
@@ -258,7 +262,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         }}
         onRefresh={(id) => { refreshTask(id); }}
         members={members}
-        teams={teams}
+        teams={taskTeams}
         fields={fieldsOf(selectedTask?.team_id)}
         types={types}
         projects={projects}
@@ -275,7 +279,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         onClose={() => setQuickAddOpen(false)}
         onAdd={(input) => value.addTask({ ...quickAddDefaults, ...input })}
         members={members}
-        teams={teams}
+        teams={taskTeams}
         projects={projects}
         types={types}
         currentUserId={currentUserId}

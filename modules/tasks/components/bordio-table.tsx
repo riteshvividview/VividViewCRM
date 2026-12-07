@@ -235,7 +235,7 @@ const cellBtn = (editable: boolean) => cn(
 const dash = <span className="text-muted-foreground">—</span>;
 
 function TaskRow({ task: t, cols, columns, onOpen, selected }: { task: Task; cols: Col[]; columns?: BoardColumn[]; onOpen: (t: Task) => void; selected: boolean }) {
-  const { readOnly, types, projects, teams, fieldsOf, members, isLead, currentUserId, updateTask, addAssignees, removeAssignee } = useTasksContext();
+  const { readOnly, types, projects, taskTeams: teams, fieldsOf, members, currentUserId, updateTask, addAssignees, removeAssignee } = useTasksContext();
   const done = t.status === "done";
   const mayEdit = !readOnly && t.can_edit !== false;
   // Completed tasks are locked: only the status can change (to reopen).
@@ -249,7 +249,7 @@ function TaskRow({ task: t, cols, columns, onOpen, selected }: { task: Task; col
   const team = teams.find((x) => x.id === t.team_id) ?? null;
   const column = columns?.find((c) => c.id === t.board_column_id);
   const needsMain = (s?: TaskStatus) => s === "done" && !t.has_main_file;
-  const myTeams = teams.filter((x) => isLead || (!!currentUserId && x.member_ids.includes(currentUserId)));
+  const myTeams = teams;
   const pickable = team ? members.filter((m) => team.member_ids.includes(m.id)) : members;
 
   function setStatus(next: { status?: TaskStatus; board_column_id?: string }, key?: TaskStatus) {

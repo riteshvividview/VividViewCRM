@@ -14,11 +14,14 @@ export async function GET() {
   let rows = (data ?? []) as TeamRow[];
   // Every team's task fields: people also open tasks of teams they are not in (brands, assigned work).
   const team_fields = Object.fromEntries(rows.map((t) => [t.id, readTeamFields(t.task_fields)]));
+  // Teams the caller may put a task in; wider than their own teams for e.g. brand managers.
+  let usable = rows;
   if (!isLead(ctx.role)) {
     const mine = await myTeamIds(admin, ctx.userId);
     rows = rows.filter((t) => mine.has(t.id));
+    if (!rows.some((t) => team_fields[t.id].any_team)) usable = rows;
   }
-  return NextResponse.json({ teams: rows.map(serializeTeam), team_fields, can_manage: isLead(ctx.role) && !ctx.readOnly });
+  return NextResponse.json({ teams: rows.map(serializeTeam), task_teams: usable.map(serializeTeam), team_fields, can_manage: isLead(ctx.role) && !ctx.readOnly });
 }
 
 export async function POST(request: NextRequest) {

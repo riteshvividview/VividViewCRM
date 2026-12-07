@@ -8,7 +8,9 @@ import type { TaskStatus } from "../types";
 export type ToggleField = "description" | "brief" | "reference" | "type" | "priority" | "planned" | "deadline" | "repeat";
 export type CustomFieldType = "text" | "number" | "date" | "select" | "checkbox";
 export interface CustomField { id: string; label: string; type: CustomFieldType; options?: string[] }
-export interface TeamFields { hidden: ToggleField[]; custom: CustomField[]; show_changes: boolean }
+export interface TeamFields { hidden: ToggleField[]; custom: CustomField[]; show_changes: boolean;
+  /** Members may create tasks for every team (e.g. brand managers handing out work). */
+  any_team?: boolean }
 export type CustomValue = string | number | boolean | null;
 export type CustomValues = Record<string, CustomValue>;
 
@@ -54,6 +56,7 @@ export function readTeamFields(raw: unknown): TeamFields {
     hidden: TOGGLE_FIELDS.map((t) => t.id).filter((id) => Array.isArray(r.hidden) && r.hidden.includes(id)),
     custom,
     show_changes: r.show_changes !== false,
+    ...(r.any_team === true ? { any_team: true } : {}),
   };
 }
 

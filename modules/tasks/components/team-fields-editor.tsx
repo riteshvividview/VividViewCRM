@@ -84,6 +84,14 @@ export function TeamFieldsEditor({ value, onChange, savedIds }: {
         </span>
         <Switch aria-label="Client changes" checked={value.show_changes} onCheckedChange={(on) => onChange({ ...value, show_changes: on })} />
       </label>
+
+      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2">
+        <span>
+          <span className="block text-[13px] font-medium">Create tasks for any team</span>
+          <span className="block text-xs text-muted-foreground">Members can give work to every team, not only this one.</span>
+        </span>
+        <Switch aria-label="Create tasks for any team" checked={!!value.any_team} onCheckedChange={(on) => onChange({ ...value, any_team: on })} />
+      </label>
     </div>
   );
 }

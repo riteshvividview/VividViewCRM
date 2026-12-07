@@ -164,8 +164,8 @@ export function TaskDetailModal(props: Props) {
   // A team task can only be assigned to that team's members.
   const taskTeam = teams.find((t) => t.id === task.team_id) ?? null;
   const canDelete = canDeleteProp && !locked;
-  // "Move to": the teams the user is part of (team leads and the CEO can use any team).
-  const moveTargets = teams.filter((t) => isLead || (!!currentUserId && t.member_ids.includes(currentUserId)));
+  // "Move to": the teams the user may put a task in.
+  const moveTargets = teams;
   const doneColumn = columns.find((c) => c.status_key === "done");
   const openColumn = columns.find((c) => c.status_key === "todo") ?? columns.find((c) => c.status_key !== "done");
   const needsMain = (s: TaskStatus | undefined) => s === "done" && !task.has_main_file;
