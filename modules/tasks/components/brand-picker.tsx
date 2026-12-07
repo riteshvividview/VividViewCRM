@@ -11,16 +11,23 @@ import { cn } from "@/lib/utils";
 
 const plain = (s: string) => s.normalize("NFKD").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
 
+const NO_BRAND = { id: "", name: "No brand", color: "#94a3b8" };
+
 /** Brand list with a search box: type a few letters, then Enter or click. */
-export function BrandPicker({ brands, value, onChange, className }: {
+export function BrandPicker({ brands: all, value, onChange, className, allowNone, current }: {
   brands: TaskProjectListItem[]; value: string; onChange: (id: string) => void; className?: string;
+  /** Lists "No brand" first. */
+  allowNone?: boolean;
+  /** Inline look (open task): what to show on the button instead of the field look. */
+  current?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
   const listId = useId();
-  const brand = brands.find((b) => b.id === value);
+  const brands: { id: string; name: string; color: string | null }[] = allowNone ? [NO_BRAND, ...all] : all;
+  const brand = all.find((b) => b.id === value);
 
   const q = plain(query);
   // Names that start with the typed letters come first.
@@ -45,11 +52,11 @@ export function BrandPicker({ brands, value, onChange, className }: {
         <button type="button" aria-label="Brand" disabled={!brands.length}
           className={cn("flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 text-[13px] shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50", className)}>
           <span className="flex min-w-0 items-center gap-2">
-            {brand
+            {current ?? (brand
               ? <><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[9px] font-semibold text-white" style={{ backgroundColor: brand.color ?? "#6366f1" }}>{initials(brand.name)}</span><span className="truncate">{brand.name}</span></>
-              : <span className="text-muted-foreground">{brands.length ? "Select a brand" : "No brands yet"}</span>}
+              : <span className="text-muted-foreground">{brands.length ? "Select a brand" : "No brands yet"}</span>)}
           </span>
-          <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
+          {!current && <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />}
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] min-w-[220px] p-0"

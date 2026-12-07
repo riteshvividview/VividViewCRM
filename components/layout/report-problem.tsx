@@ -7,6 +7,8 @@ import { Bug, X } from "@/components/shared/fa-icons";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useFeature } from "@/lib/supabase/profile-context";
+import { saveAccountMeta } from "@/lib/user-prefs";
+import { ACCOUNT_META_EVENT } from "./account-sync";
 import { cn } from "@/lib/utils";
 
 /** A readable name for the page someone is on: its main heading, else the last part of the address. */
@@ -25,6 +27,7 @@ const MARGIN = 12;    // the form never comes closer than this to any edge
 const GAP = 10;       // between the button and the form
 const PANEL_W = 360;
 const KEY = "report-problem-corner";
+const TIP_W = 270;
 
 type Corner = "br" | "bl" | "tr" | "tl";
 const CORNERS: Corner[] = ["br", "bl", "tr", "tl"];
@@ -55,6 +58,7 @@ export function ReportProblem() {
   const [ready, setReady] = useState(false);
   const [layout, setLayout] = useState<React.CSSProperties | null>(null);
   const [textMax, setTextMax] = useState(240);
+  const [tip, setTip] = useState(false);
   const drag = useRef<{ px: number; py: number; x: number; y: number; moved: boolean } | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -74,6 +78,27 @@ export function ReportProblem() {
     setCorner(c);
     setReady(true);
   }, []);
+
+  // First visit only: point out the button. Remembered on the account, so it shows once per person, on any device.
+  useEffect(() => {
+    if (!on) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let waiting = false;
+    const show = () => {
+      if (!waiting || document.visibilityState === "hidden") return;
+      waiting = false;
+      setTip(true);
+      void saveAccountMeta({ report_tip_seen: true });
+    };
+    const onMeta = (e: Event) => {
+      if ((e as CustomEvent<{ report_tip_seen?: boolean }>).detail?.report_tip_seen) return;
+      waiting = true;
+      timer = setTimeout(show, 1200);
+    };
+    window.addEventListener(ACCOUNT_META_EVENT, onMeta);
+    document.addEventListener("visibilitychange", show);
+    return () => { clearTimeout(timer); window.removeEventListener(ACCOUNT_META_EVENT, onMeta); document.removeEventListener("visibilitychange", show); };
+  }, [on]);
 
   // Keep the button in its corner (also when the window changes size).
   useLayoutEffect(() => {
@@ -142,6 +167,7 @@ export function ReportProblem() {
   if (!on) return null;
 
   function toggle() {
+    setTip(false);
     if (open) { close(); return; }
     const qs = search.toString();
     setPage({ path: pathname + (qs ? `?${qs}` : ""), title: pageName(pathname) });
@@ -162,6 +188,7 @@ export function ReportProblem() {
     if (!d.moved) {
       if (Math.hypot(dx, dy) < 5) return;
       d.moved = true;
+      setTip(false);
       if (open) { setShown(false); setOpen(false); }
       btnRef.current?.classList.add("scale-110", "shadow-xl", "cursor-grabbing");
     }
@@ -228,10 +255,28 @@ export function ReportProblem() {
         className={cn(
           "fixed z-40 flex cursor-pointer select-none items-center justify-center rounded-full border border-slate-300 bg-slate-100 text-slate-500 shadow-md hover:bg-slate-200 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700",
           open && "bg-slate-200 text-slate-700 dark:bg-slate-700",
+          tip && "border-primary bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground dark:border-primary dark:bg-primary dark:text-primary-foreground",
         )}
       >
+        {tip && <span aria-hidden className="pointer-events-none absolute inset-0 animate-ping rounded-full bg-primary/50 [animation-iteration-count:8] [animation-fill-mode:forwards] motion-reduce:hidden" />}
         <Bug className="pointer-events-none h-4 w-4" />
       </button>
+
+      {tip && !open && (
+        <div
+          role="status"
+          style={{
+            width: TIP_W,
+            [corner.startsWith("b") ? "bottom" : "top"]: (corner.startsWith("b") ? BOTTOM : TOP) + SIZE + GAP + 4,
+            [corner.endsWith("r") ? "right" : "left"]: SIDE,
+          }}
+          className="fixed z-40 rounded-xl border bg-background p-4 shadow-2xl animate-in fade-in-0 zoom-in-95 duration-300 motion-reduce:animate-none"
+        >
+          <p className="text-sm font-semibold">Found an issue or have an idea?</p>
+          <p className="mt-1 text-xs text-muted-foreground">Click this button anytime to report a problem or suggest a feature.</p>
+          <div className="mt-3 flex justify-end"><Button size="sm" className="h-8" onClick={() => setTip(false)}>Got it</Button></div>
+        </div>
+      )}
 
       {open && (
         <div
@@ -246,7 +291,7 @@ export function ReportProblem() {
         >
           <div className="flex items-start justify-between gap-2">
             <div>
-              <p className="text-sm font-semibold">Report a problem</p>
+              <p className="text-sm font-semibold">Report a problem or suggest a feature</p>
               <p className="text-xs text-muted-foreground">The page you're on is added for you.</p>
             </div>
             <button type="button" onClick={close} aria-label="Close" className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
@@ -265,7 +310,7 @@ export function ReportProblem() {
             rows={4}
             style={{ maxHeight: textMax, minHeight: 80 }}
             className="resize-y"
-            placeholder="What happened, and what did you expect?"
+            placeholder="What went wrong, or what would you like to see?"
             onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) send(); }}
           />
           <div className="flex shrink-0 justify-end gap-2">

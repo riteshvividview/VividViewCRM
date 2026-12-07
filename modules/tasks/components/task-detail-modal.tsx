@@ -18,6 +18,7 @@ import {
 import type { Task, TaskStatus, TaskPriority, TaskMember, TaskTeam, TaskProjectListItem, BoardColumn, RecurringPattern, TaskType } from "../types";
 import { STATUS_CONFIG, RECURRING_OPTIONS } from "../types";
 import { AssigneePicker, AssigneeAvatar } from "./assignee-picker";
+import { BrandPicker } from "./brand-picker";
 import { RichTextEditor } from "./rich-text-editor";
 import { TaskFiles } from "./task-files";
 import { TaskChat } from "./task-chat";
@@ -118,7 +119,7 @@ export function TaskDetailModal(props: Props) {
   }, [projectId, hasColumns]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && open && !typesOpen) onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && open && !typesOpen) onClose(); };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose, typesOpen]);
@@ -299,15 +300,9 @@ export function TaskDetailModal(props: Props) {
               )}
               <fieldset disabled={locked} className={cn("m-0 mt-4 grid min-w-0 gap-x-8 gap-y-0.5 border-0 p-0", layout !== "sidebar" && "lg:grid-cols-2")}>
                 <Row label="Brand">
-                  <Select value={task.project_id ?? "__none__"} onValueChange={(v) => save({ project_id: v === "__none__" ? null : v })}>
-                    <SelectTrigger className={trigger}>
-                      <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: task.project?.color ?? "#94a3b8" }} />{task.project?.name ?? <span className="text-muted-foreground">No brand</span>}
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__none__">No brand</SelectItem>
-                      {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
+                  <BrandPicker brands={projects} allowNone value={task.project_id ?? ""} onChange={(id) => { if (id !== (task.project_id ?? "")) save({ project_id: id || null }); }}
+                    className="h-8 w-auto max-w-full border-0 bg-transparent px-2 font-medium shadow-none hover:bg-muted"
+                    current={<><span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: task.project?.color ?? "#94a3b8" }} />{task.project ? <span className="truncate">{task.project.name}</span> : <span className="text-muted-foreground">No brand</span>}</>} />
                 </Row>
                 <Row label="Team">
                   <Select value={task.team_id ?? "__none__"} onValueChange={(v) => save({ team_id: v === "__none__" ? null : v })}>
