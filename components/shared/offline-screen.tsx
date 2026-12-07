@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { WifiOff, RefreshCw } from "@/components/shared/fa-icons";
 import { Button } from "@/components/ui/button";
+import { isUploading } from "@/modules/tasks/lib/background-uploads";
 
 export function OfflineScreen() {
   const [isOnline, setIsOnline] = useState(true);
@@ -13,7 +14,8 @@ export function OfflineScreen() {
 
     const handleOnline = () => {
       setIsOnline(true);
-      if (wasOffline) window.location.reload();
+      // Files still uploading carry on by themselves; a reload would lose them.
+      if (wasOffline && !isUploading()) window.location.reload();
     };
     const handleOffline = () => {
       setIsOnline(false);

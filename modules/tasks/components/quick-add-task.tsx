@@ -13,7 +13,8 @@ import { AssigneePicker } from "./assignee-picker";
 import { RichTextEditor } from "./rich-text-editor";
 import { DropZone, FILE_SECTIONS, fileIcon } from "./task-files";
 import type { AddTaskInput } from "../hooks/use-tasks";
-import { addTaskLink, formatFileSize, uploadTaskFile } from "../lib/upload";
+import { formatFileSize } from "../lib/upload";
+import { uploadInBackground } from "../lib/background-uploads";
 import { CustomFieldInput } from "./custom-field-input";
 import { DEFAULT_TEAM_FIELDS, type CustomValues, type ToggleField } from "../lib/team-fields";
 import { initials } from "../lib/bordio";
@@ -220,22 +221,16 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
       assign_to_me: false,
     });
     if (created) {
-      const uploads: { file: File; kind: "brief" | "reference" | "main" }[] = [
-        ...(on("brief") ? briefFiles : []).map((file) => ({ file, kind: "brief" as const })),
-        ...(on("reference") ? refFiles : []).map((file) => ({ file, kind: "reference" as const })),
-        ...mainFiles.map((file) => ({ file, kind: "main" as const })),
-      ];
-      let failed = 0;
-      for (const [i, u] of uploads.entries()) {
-        try {
-          await uploadTaskFile(created.id, u.file, u.kind, (pct) => setSaving(`Uploading file ${i + 1} of ${uploads.length} · ${pct}%`));
-        } catch { failed++; }
-      }
-      for (const [url, kind] of [...(on("brief") ? briefLinks : []).map((u) => [u, "brief"] as const), ...(on("reference") ? refLinks : []).map((u) => [u, "reference"] as const), ...mainLinks.map((u) => [u, "main"] as const)]) {
-        try { await addTaskLink(created.id, url, kind); } catch { failed++; }
-      }
-      if (failed) toast.error(`Task created, but ${failed} file${failed === 1 ? "" : "s"} could not be uploaded. Open the task to try again.`);
-      if (uploads.length || refLinks.length || briefLinks.length || mainLinks.length) onUploaded?.(created.id);
+      // Links first (instant), then the files. The window doesn't wait for them.
+      const jobs = ([
+        ["brief", on("brief") ? briefLinks : [], on("brief") ? briefFiles : []],
+        ["reference", on("reference") ? refLinks : [], on("reference") ? refFiles : []],
+        ["main", mainLinks, mainFiles],
+      ] as ["brief" | "reference" | "main", string[], File[]][]);
+      void uploadInBackground(created.id, title.trim(), [
+        ...jobs.flatMap(([kind, links]) => links.map((url) => ({ kind, url }))),
+        ...jobs.flatMap(([kind, , files]) => files.map((file) => ({ kind, file }))),
+      ], () => onUploaded?.(created.id));
     }
     setSaving(null);
     if (created) onClose();
@@ -256,7 +251,7 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
               <h2 className="text-xl font-semibold tracking-tight">Create task</h2>
               <p className="text-sm text-muted-foreground">Pick the brand, add the brief and references, then assign it.</p>
             </div>
-            <button type="button" onClick={onClose} aria-label="Close" className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground"><FontAwesomeIcon icon={faXmark} className="h-4 w-4" /></button>
+            <button type="button" onClick={onClose} disabled={!!saving} aria-label="Close" className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground"><FontAwesomeIcon icon={faXmark} className="h-4 w-4" /></button>
           </div>
           <input
             ref={titleRef} value={title} maxLength={500} placeholder="Task name"
