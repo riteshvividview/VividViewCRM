@@ -12,18 +12,36 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { PageHeader } from "@/components/shared/page-header";
 import { useTasksContext } from "@/modules/tasks/context/tasks-context";
 import { AssigneePicker } from "@/modules/tasks/components/assignee-picker";
-import { TASK_COLORS, type TaskMember } from "@/modules/tasks/types";
+import { TASK_COLORS, type TaskMember, type TaskProjectListItem } from "@/modules/tasks/types";
 import { cn } from "@/lib/utils";
 
 export default function ProjectsPage() {
   const router = useRouter();
-  const { tasks, projects, members, teams, refreshProjects, currentUserId, isLead } = useTasksContext();
+  const { projects, members, teams, refreshProjects, currentUserId, isLead } = useTasksContext();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [color, setColor] = useState(TASK_COLORS[6]);
   const [team, setTeam] = useState<TaskMember[]>([]);
   const [saving, setSaving] = useState(false);
+
+  // Full numbers of every brand, the same for everyone; read again when a task changes.
+  const [stats, setStats] = useState<Map<string, TaskProjectListItem>>(new Map());
+  useEffect(() => {
+    let latest = 0;
+    const load = async () => {
+      const mine = ++latest;
+      try {
+        const r = await fetch("/api/tasks/projects?people=1");
+        if (!r.ok) return;
+        const { projects: list } = (await r.json()) as { projects: TaskProjectListItem[] };
+        if (mine === latest) setStats(new Map(list.map((p) => [p.id, p])));
+      } catch {}
+    };
+    load();
+    window.addEventListener("tasks:sync", load);
+    return () => { latest = -1; window.removeEventListener("tasks:sync", load); };
+  }, []);
 
   // Sidebar "+" links here with ?new=1
   useEffect(() => {
@@ -69,10 +87,11 @@ export default function ProjectsPage() {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {projects.map((p) => {
-            const list = tasks.filter((t) => t.project_id === p.id);
-            const done = list.filter((t) => t.status === "done").length;
-            const people = new Map(list.flatMap((t) => t.assignees).map((a) => [a.id, a]));
-            const pct = list.length ? Math.round((done / list.length) * 100) : 0;
+            const s = stats.get(p.id);
+            const total = s?.task_count ?? p.task_count ?? 0;
+            const openCount = s?.open_count ?? p.open_count ?? 0;
+            const done = total - openCount;
+            const pct = total ? Math.round((done / total) * 100) : 0;
             return (
               <Link key={p.id} href={`/dashboard/actions/brands/${p.id}`}
                 className="group rounded-2xl border bg-card p-5 transition-all hover:-translate-y-0.5 hover:shadow-md">
@@ -82,7 +101,7 @@ export default function ProjectsPage() {
                   </span>
                   <div className="min-w-0">
                     <h3 className="truncate font-semibold">{p.name}</h3>
-                    <p className="text-xs text-muted-foreground">{list.length - done} open · {done} done</p>
+                    <p className="text-xs text-muted-foreground">{openCount} open · {done} done</p>
                   </div>
                 </div>
                 {p.description && <p className="mt-3 line-clamp-2 text-sm text-muted-foreground">{p.description}</p>}
@@ -92,7 +111,7 @@ export default function ProjectsPage() {
                   </div>
                   <span className="text-xs text-muted-foreground">{pct}%</span>
                 </div>
-                <p className="mt-3 text-xs text-muted-foreground">{people.size} people working on it</p>
+                <p className="mt-3 text-xs text-muted-foreground">{s ? `${s.people_count ?? 0} ${s.people_count === 1 ? "person" : "people"} working on it` : " "}</p>
               </Link>
             );
           })}

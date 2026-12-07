@@ -142,6 +142,7 @@ export interface TaskProjectListItem {
   key?: string | null;
   task_count?: number;
   open_count?: number;
+  people_count?: number;
 }
 
 /** A workspace team, used for "assign to a team" pickers. */
