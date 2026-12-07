@@ -30,14 +30,14 @@ export function countPending(tasks: Countable[], userId: string | null): number 
  * Number for the sidebar badge. Inside the Tasks app it comes from the task list
  * that is already loaded (no request of its own); elsewhere it asks the server once.
  */
-export function usePendingTaskCount(): number {
+export function usePendingTaskCount(hasTasks = true): number {
   const userId = useShellProfile()?.user_id;
   const [count, setCount] = useState(0);
   // Read after the first paint, so the page matches what the server sent.
   useEffect(() => { try { setCount(Number(sessionStorage.getItem("vv-badge") ?? 0) || 0); } catch {} }, []);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || !hasTasks) return;
     let cancelled = false;
     let heard = false;
     const save = (n: number) => {
@@ -62,7 +62,7 @@ export function usePendingTaskCount(): number {
     }, window.location.pathname.startsWith("/dashboard/actions") ? 15000 : 1500);
 
     return () => { cancelled = true; clearTimeout(t); window.removeEventListener(TASKS_CHANGED_EVENT, onChange); };
-  }, [userId]);
+  }, [userId, hasTasks]);
 
   return count;
 }

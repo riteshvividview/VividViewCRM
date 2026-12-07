@@ -98,10 +98,10 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const pathname = usePathname();
   const profile = useShellProfile();
   const allowedModuleIds = useAllowedModuleIds();
-  const pendingTaskCount = usePendingTaskCount();
 
   const role = (profile?.role ?? "employee") as UserRole;
   const hasTasks = allowedModuleIds.includes("tasks" as ModuleId);
+  const pendingTaskCount = usePendingTaskCount(hasTasks);
 
   const allowedSet = useMemo(
     () => new Set<ModuleId>(allowedModuleIds),
