@@ -51,7 +51,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   syncWorkspace(ctx.workspaceId, () => ({ tasks: [id, ...(nextTask ? [nextTask.id as string] : [])] }));
 
   const { id } = await params;
-  { const held = await heldResponse(id); if (held) return held; } // on hold: no changes until a CEO resumes it
+  { const held = await heldResponse(id); if (held) return held; } // on hold: no changes until it is resumed
   const body = await request.json().catch(() => ({}));
   const admin = adminClient();
 
@@ -313,7 +313,7 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
   syncWorkspace(ctx.workspaceId, () => ({ tasks: [id] }));
 
   const { id } = await params;
-  { const held = await heldResponse(id); if (held) return held; } // on hold: no changes until a CEO resumes it
+  { const held = await heldResponse(id); if (held) return held; } // on hold: no changes until it is resumed
   const admin = adminClient();
   const { data: existing } = await hideTrashed(admin.from("tasks").select("id, title, created_by, assignee_id"), await trashReady(admin))
     .eq("id", id).eq("workspace_id", ctx.workspaceId).maybeSingle();

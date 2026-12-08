@@ -78,12 +78,20 @@ function describeUpdate(newValue: Record<string, unknown>, metadata?: Record<str
   return parts;
 }
 
+/** Whether this entry put the task on hold or resumed it. */
+export function holdChange(entry: TaskActivityEntry): "held" | "resumed" | null {
+  if (entry.action !== "updated") return null;
+  return entry.new_value?.on_hold ? "held" : entry.new_value?.resumed ? "resumed" : null;
+}
+
 export function formatActivity(entry: TaskActivityEntry, profiles: Record<string, TaskMember>): string {
   const actor = profiles[entry.actor_id]?.full_name ?? "Someone";
   switch (entry.action) {
     case "created":
       return `${actor} created this task`;
     case "updated": {
+      const hold = holdChange(entry);
+      if (hold) return hold === "held" ? `${actor} put this task on hold` : `${actor} resumed this task`;
       if (entry.metadata?.reopened) return `${actor} reopened the task`;
       if (entry.metadata?.completed) return `${actor} completed the task`;
       const parts = describeUpdate((entry.new_value ?? {}) as Record<string, unknown>, entry.metadata as Record<string, unknown> | null);

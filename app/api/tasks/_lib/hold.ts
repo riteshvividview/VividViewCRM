@@ -3,7 +3,7 @@ import { notifyUsers } from "./notify";
 
 /**
  * Tasks on hold: a flag inside the task (hold_at / hold_by / hold_reason), not a status.
- * Anyone linked to the task can put it on hold with a reason; only a CEO can resume it.
+ * The CEO and team leads put a task on hold with a reason; anyone in its team can resume it.
  * Nothing in a held task is removed: files, chat and media stay; edits wait until it's resumed.
  */
 
@@ -70,7 +70,7 @@ export async function maybeSendHoldDigest(admin: SupabaseClient, workspaceId: st
 
 /**
  * Every route that changes a task calls this first: while a task is on hold nothing about it can change
- * (details, people, labels, files, chat, time, trash) until a CEO resumes it. Returns the refusal, or null.
+ * (details, people, labels, files, chat, time, trash) until it is resumed. Returns the refusal, or null.
  */
 export async function heldResponse(taskId: string): Promise<Response | null> {
   if (!taskId) return null;

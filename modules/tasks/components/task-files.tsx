@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import type { TaskAttachment, TaskFileKind } from "../types";
 import { TAB_HEADER, TAB_ID } from "../lib/tab";
 import { addTaskLink, formatFileSize, uploadTaskFile } from "../lib/upload";
+import { Linkify, findLinks } from "../lib/links";
 import { cn } from "@/lib/utils";
 import { useShellProfile } from "@/lib/supabase/profile-context";
 
@@ -126,6 +127,9 @@ function Section({ taskId, kind, files, note, canUpload, readOnly, onNoteSave, o
     if (ok) { toast.success(kind === "main" ? "Main file submitted" : ok > 1 ? `${ok} files added` : "File added"); onChanged(); }
   }
 
+  const [editing, setEditing] = useState(false);
+  useEffect(() => { setEditing(false); }, [taskId]);
+
   async function saveLink() {
     if (!link?.trim()) { setLink(null); return; }
     try { await addTaskLink(taskId, link.trim(), kind); setLink(null); onChanged(); }
@@ -153,11 +157,19 @@ function Section({ taskId, kind, files, note, canUpload, readOnly, onNoteSave, o
         </div>
       </div>
 
-      <textarea
-        key={`${taskId}-${kind}-${note ?? ""}`} rows={1} defaultValue={note ?? ""} placeholder={readOnly ? "No note" : meta.notePlaceholder} maxLength={2000} readOnly={readOnly}
-        onBlur={(e) => { const v = e.target.value.trim() || null; if (v !== (note ?? null)) onNoteSave(v); }}
+      {/* A note with links shows them clickable; click beside a link to edit the note. */}
+      {note && !editing && findLinks(note).length > 0 ? (
+        <div tabIndex={readOnly ? undefined : 0} title={readOnly ? undefined : "Click the text to edit"}
+          onClick={(e) => { if (!readOnly && !(e.target as HTMLElement).closest("a") && (window.getSelection()?.isCollapsed ?? true)) setEditing(true); }}
+          onKeyDown={(e) => { if (!readOnly && e.key === "Enter" && e.target === e.currentTarget) { e.preventDefault(); setEditing(true); } }}
+          className={cn("mb-2.5 min-h-[34px] whitespace-pre-wrap break-words rounded-md border border-transparent bg-muted/40 px-2.5 py-1.5 text-[13px]", !readOnly && "cursor-text hover:border-border")}>
+          <Linkify text={note} />
+        </div>
+      ) : <textarea
+        key={`${taskId}-${kind}-${note ?? ""}`} rows={editing ? Math.min(8, (note ?? "").split("\n").length + 1) : 1} autoFocus={editing} defaultValue={note ?? ""} placeholder={readOnly ? "No note" : meta.notePlaceholder} maxLength={2000} readOnly={readOnly}
+        onBlur={(e) => { setEditing(false); const v = e.target.value.trim() || null; if (v !== (note ?? null)) onNoteSave(v); }}
         className="mb-2.5 block min-h-[34px] w-full resize-y rounded-md border border-transparent bg-muted/40 px-2.5 py-1.5 text-[13px] placeholder:text-muted-foreground hover:border-border focus:border-input focus:bg-background focus:outline-none"
-      />
+      />}
 
       {files.length > 0 && (
         <div className="mb-2.5 space-y-1.5">

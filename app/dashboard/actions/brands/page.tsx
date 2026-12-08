@@ -13,9 +13,12 @@ import { PageHeader } from "@/components/shared/page-header";
 import { useTasksContext } from "@/modules/tasks/context/tasks-context";
 import { AssigneePicker } from "@/modules/tasks/components/assignee-picker";
 import { TASK_COLORS, type TaskMember, type TaskProjectListItem } from "@/modules/tasks/types";
+import { FavoriteStar } from "@/modules/tasks/components/favorite-star";
+import { useFavoriteBrands } from "@/modules/tasks/lib/favorite-brands";
 import { cn } from "@/lib/utils";
 
 export default function ProjectsPage() {
+  const { isFavorite } = useFavoriteBrands();
   const router = useRouter();
   const { projects, members, teams, refreshProjects, currentUserId, isLead } = useTasksContext();
   const [open, setOpen] = useState(false);
@@ -86,7 +89,8 @@ export default function ProjectsPage() {
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {projects.map((p) => {
+          {/* My favorites first. */}
+          {[...projects].sort((a, b) => Number(isFavorite(b.id)) - Number(isFavorite(a.id))).map((p) => {
             const s = stats.get(p.id);
             const total = s?.task_count ?? p.task_count ?? 0;
             const openCount = s?.open_count ?? p.open_count ?? 0;
@@ -99,10 +103,11 @@ export default function ProjectsPage() {
                   <span className="flex h-10 w-10 items-center justify-center rounded-xl text-white" style={{ backgroundColor: p.color ?? "#6366f1" }}>
                     <Tag className="h-5 w-5" />
                   </span>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <h3 className="truncate font-semibold">{p.name}</h3>
                     <p className="text-xs text-muted-foreground">{openCount} open · {done} done</p>
                   </div>
+                  <FavoriteStar id={p.id} name={p.name} className="-mr-1 self-start" />
                 </div>
                 {p.description && <p className="mt-3 line-clamp-2 text-sm text-muted-foreground">{p.description}</p>}
                 <div className="mt-4 flex items-center gap-3">

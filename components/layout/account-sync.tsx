@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { cacheFavoriteBrands } from "@/modules/tasks/lib/favorite-brands";
 import { cacheUserPrefs } from "@/lib/user-prefs";
 import { cacheNotificationPrefs } from "@/modules/notifications/preferences";
 
@@ -18,6 +19,7 @@ export function AccountSync() {
       const meta = data.user?.user_metadata ?? {};
       if (meta.prefs && typeof meta.prefs === "object") cacheUserPrefs(meta.prefs);
       if (meta.notification_prefs && typeof meta.notification_prefs === "object") cacheNotificationPrefs(meta.notification_prefs);
+      if (data.user) cacheFavoriteBrands(data.user.id, meta.favorite_brands);
       if (data.user) window.dispatchEvent(new CustomEvent(ACCOUNT_META_EVENT, { detail: meta }));
     }).catch(() => {});
   }, []);

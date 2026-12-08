@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { Task, TaskStatus, TaskPriority, TaskMember, TaskTeam, TaskProjectListItem, BoardColumn, RecurringPattern, TaskType } from "../types";
 import { STATUS_CONFIG, RECURRING_OPTIONS } from "../types";
+import { Linkify } from "../lib/links";
 import { DateInput } from "./date-input";
 import { AssigneePicker, AssigneeAvatar } from "./assignee-picker";
 import { BrandPicker } from "./brand-picker";
@@ -144,11 +145,13 @@ export function TaskDetailModal(props: Props) {
   // Another team's task opened from the Brands tab: view only.
   // Another team's task (from the Brands tab) is view only for good; a completed task until it is reopened.
   const viewOnly = task.can_edit === false;
-  // On hold: nothing can change (files and chat are kept) until a CEO resumes it.
+  // On hold: nothing can change (files and chat are kept) until it is resumed.
   const held = !!task.hold_at;
   const locked = viewOnly || done || (held && !isCeo);
   const heldBy = held ? members.find((m) => m.id === task.hold_by)?.full_name ?? "Someone" : "";
-  const canHold = !done && !held && !viewOnly && task.can_chat !== false;
+  // The CEO and team leads put tasks on hold; anyone in the task's team (or working on it) can resume.
+  const canHold = isLead && !done && !held && !viewOnly && task.can_chat !== false;
+  const canResume = held && (isLead || (task.can_chat !== false && (!!task.team_id || task.created_by === currentUserId || task.assignees.some((a) => a.id === currentUserId))));
   async function hold() {
     if (!task) return;
     const reason = holdReason.trim();
@@ -253,7 +256,7 @@ export function TaskDetailModal(props: Props) {
                   {canHold && (
                     <DropdownMenuItem onSelect={() => setHoldOpen(true)}><FontAwesomeIcon icon={faCirclePause} className="mr-2 h-3.5 w-3.5 text-amber-500" />Put on hold</DropdownMenuItem>
                   )}
-                  {held && isCeo && (
+                  {canResume && (
                     <DropdownMenuItem onSelect={resume}><FontAwesomeIcon icon={faCirclePlay} className="mr-2 h-3.5 w-3.5 text-emerald-600" />Resume task</DropdownMenuItem>
                   )}
                   <DropdownMenuItem onSelect={() => onDuplicate(task)}><FontAwesomeIcon icon={faCopy} className="mr-2 h-3.5 w-3.5" />Duplicate</DropdownMenuItem>
@@ -291,10 +294,10 @@ export function TaskDetailModal(props: Props) {
                   <FontAwesomeIcon icon={faCirclePause} className="mt-0.5 h-4 w-4 text-amber-500" />
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold text-amber-800 dark:text-amber-300">On hold{task.hold_at ? ` since ${new Date(task.hold_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}` : ""} · put on hold by {heldBy}</p>
-                    <p className="mt-0.5 whitespace-pre-wrap text-amber-900/90 dark:text-amber-200/90">{task.hold_reason}</p>
+                    <p className="mt-0.5 whitespace-pre-wrap text-amber-900/90 dark:text-amber-200/90"><Linkify text={task.hold_reason ?? ""} className="" /></p>
                     {!isCeo && <p className="mt-1 text-xs text-amber-800/70 dark:text-amber-300/70">Locked until it's resumed.</p>}
                   </div>
-                  {isCeo && (
+                  {canResume && (
                     <Button size="sm" className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700" disabled={holdBusy} onClick={resume}>
                       <FontAwesomeIcon icon={holdBusy ? faSpinner : faCirclePlay} spin={holdBusy} className="h-3.5 w-3.5" />Resume
                     </Button>
@@ -484,8 +487,8 @@ export function TaskDetailModal(props: Props) {
         {/* ── Chat ────────────────────────────────────────────────────────── */}
         <aside className={cn("min-h-0 w-full flex-1 flex-col bg-muted/20 md:flex-none md:shrink-0 md:border-l", layout === "sidebar" ? "md:w-[340px]" : "md:w-[400px]", pane === "chat" ? "flex" : "hidden md:flex")}>
           <TaskChat
-            taskId={task.id} members={members} currentUserId={currentUserId} readOnly={task.can_chat === false || (held && !isCeo)}
-            refreshKey={[task.status, task.changes_count, JSON.stringify(task.custom_fields ?? {}), task.priority, task.due_date, task.type_id, task.planned_date, task.attachment_count, task.assignees.map((a) => a.id).join(",")].join("|")}
+            taskId={task.id} members={members} currentUserId={currentUserId} readOnly={task.can_chat === false || (held && !isCeo)} held={held && task.can_chat !== false}
+            refreshKey={[task.status, task.hold_at, task.changes_count, JSON.stringify(task.custom_fields ?? {}), task.priority, task.due_date, task.type_id, task.planned_date, task.attachment_count, task.assignees.map((a) => a.id).join(",")].join("|")}
           />
         </aside>
       </div>

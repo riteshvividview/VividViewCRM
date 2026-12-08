@@ -157,6 +157,9 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
           {navGroups.map((group, gi) => (
             <div key={group.id}>
               {gi > 0 && <Separator className="my-2 mx-1" />}
+              {/* Teams first, then the person's favorite brands, above everything else. */}
+              {group.id === "tasks" && currentApp === "tasks" && <TaskTeamsNav collapsed={collapsed} />}
+              {group.id === "tasks" && currentApp === "tasks" && <TaskProjectsNav collapsed={collapsed} favorites />}
               {!collapsed && (
                 <p className="px-3 mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
                   {group.label}
@@ -176,7 +179,6 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                 />
               ))}
               {group.id === "tasks" && currentApp === "tasks" && <TaskProjectsNav collapsed={collapsed} />}
-              {group.id === "tasks" && currentApp === "tasks" && <TaskTeamsNav collapsed={collapsed} />}
             </div>
           ))}
         </nav>

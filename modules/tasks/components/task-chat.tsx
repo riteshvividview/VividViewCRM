@@ -2,17 +2,18 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faFile, faComments } from "@fortawesome/free-regular-svg-icons";
+import { faCirclePause, faCirclePlay, faFile, faComments } from "@fortawesome/free-regular-svg-icons";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { faDownload, faPaperclip, faAt, faPaperPlane, faXmark, faSpinner, faCircle } from "@fortawesome/free-solid-svg-icons";
 import { toast } from "sonner";
 import type { TaskActivityEntry, TaskMember } from "../types";
-import { formatActivity } from "../lib/activity";
+import { formatActivity, holdChange } from "../lib/activity";
 import { initials } from "../lib/bordio";
 import { formatFileSize, uploadTaskFile } from "../lib/upload";
 import { fileIcon } from "./task-files";
 import { createClient } from "@/lib/supabase/client";
 import { formatMomentDay, formatTime } from "@/lib/user-prefs";
+import { Linkify } from "../lib/links";
 import { cn } from "@/lib/utils";
 
 interface ChatFile { id: string; file_name: string; mime_type: string | null; size_bytes: number | null; url: string | null; download_url?: string | null; purged?: boolean }
@@ -114,8 +115,10 @@ function renderBody(body: string, members: TaskMember[]) {
 }
 
 /** Task chat: live messages + activity, composer with files and @mentions. */
-export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly }: {
+export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly, held }: {
   taskId: string; members: TaskMember[]; currentUserId: string | null; refreshKey?: string;
+  /** The task is on hold: says so instead of the usual view-only line. */
+  held?: boolean;
   /** View only: the conversation is shown but nothing can be sent. */
   readOnly?: boolean;
 }) {
@@ -323,6 +326,17 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly 
           const day = d.toDateString();
           const sep = day !== lastDay ? (lastDay = day, <div className="flex justify-center py-1"><span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] text-muted-foreground">{dayLabel(d)}</span></div>) : null;
           if (it.kind === "activity") {
+            // Hold and resume stand out, so everyone sees who did it.
+            const hold = holdChange(it.entry);
+            if (hold) return (
+              <Fragment key={`a-${it.entry.id}`}>
+                {sep}
+                <div className={cn("mx-auto w-fit max-w-[92%] rounded-lg px-3 py-1.5 text-center text-xs", hold === "held" ? "bg-amber-500/15 text-amber-800 dark:text-amber-300" : "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300")}>
+                  <p className="font-medium"><FontAwesomeIcon icon={hold === "held" ? faCirclePause : faCirclePlay} className="mr-1.5 h-3 w-3" />{formatActivity(it.entry, profiles)} <span className="font-normal opacity-70">{timeLabel(d)}</span></p>
+                  {hold === "held" && <p className="mt-0.5 whitespace-pre-wrap break-words"><Linkify text={String(it.entry.new_value?.on_hold)} className="" /></p>}
+                </div>
+              </Fragment>
+            );
             return (
               <Fragment key={`a-${it.entry.id}`}>
                 {sep}
@@ -340,7 +354,7 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly 
                   <p className="mb-0.5 text-[11px] text-muted-foreground">{mine ? "You" : it.msg.author?.full_name ?? "Unknown"}</p>
                   <div className={cn("inline-block rounded-xl px-3 py-2 text-left text-[13px] leading-snug", mine ? "bg-sky-600 text-white" : "bg-muted")}>
                     {(it.msg.attachments ?? []).map((f) => <ChatAttachment key={f.id} f={f} mine={mine} />)}
-                    {it.msg.body && <span className="whitespace-pre-wrap break-words">{renderBody(it.msg.body, members)}</span>}
+                    {it.msg.body && <span className="whitespace-pre-wrap break-words"><Linkify text={it.msg.body} rest={(t) => renderBody(t, members)} className={mine ? "text-white" : "text-primary"} /></span>}
                     <span className={cn("ml-2 align-bottom text-[10px]", mine ? "text-white/70" : "text-muted-foreground")}>{timeLabel(d)}</span>
                   </div>
                 </div>
@@ -352,7 +366,7 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly 
         <div ref={bottomRef} />
       </div>
 
-      {readOnly && <p className="border-t px-4 py-3 text-center text-xs text-muted-foreground">You can read this chat. Only the people working on this task can reply.</p>}
+      {readOnly && <p className="border-t px-4 py-3 text-center text-xs text-muted-foreground">{held ? "This task is on hold. Resume it to continue the chat." : "You can read this chat. Only the people working on this task can reply."}</p>}
       {/* Composer */}
       {!readOnly && <div className="relative border-t p-3">
         {suggestions.length > 0 && (

@@ -1,7 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
-import { useEditor, EditorContent, type Editor } from "@tiptap/react";
+import { useEffect, useRef } from "react";
+import { useEditor, EditorContent, Extension, type Editor } from "@tiptap/react";
+import { Plugin } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { findLinks } from "../lib/links";
 import StarterKit from "@tiptap/starter-kit";
 import { TaskList } from "@tiptap/extension-task-list";
 import { TaskItem } from "@tiptap/extension-task-item";
@@ -99,8 +102,29 @@ interface Props {
   editable?: boolean;
 }
 
-/** Bordio-style rich text editor (HTML). */
+/** Shows web addresses that were saved as plain text as links too. Only how they look: the text itself isn't changed. */
+const PlainLinks = Extension.create({
+  name: "plainLinks",
+  addProseMirrorPlugins: () => [new Plugin({
+    props: {
+      decorations(state) {
+        const found: Decoration[] = [];
+        state.doc.descendants((node, pos) => {
+          if (!node.isText || node.marks.some((m) => m.type.name === "link" || m.type.name === "code")) return;
+          for (const l of findLinks(node.text ?? "")) found.push(Decoration.inline(pos + l.from, pos + l.to, { nodeName: "a", href: l.href, target: "_blank", rel: "noopener noreferrer" }));
+        });
+        return DecorationSet.create(state.doc, found);
+      },
+    },
+  })],
+});
+
+const linkAt = (target: EventTarget | null) => (target as HTMLElement | null)?.closest?.<HTMLAnchorElement>(".rich-text a[href]") ?? null;
+
+/** Bordio-style rich text editor (HTML). Clicking a link opens it in a new tab. */
 export function RichTextEditor({ value, onChange, onBlur, placeholder = "Write your text here…", className, toolbar = "bottom", minHeight = 120, autoFocus, editable = true }: Props) {
+  // Only report on leaving when something was typed, so just clicking a link never counts as an edit.
+  const typed = useRef(false);
   const editor = useEditor({
     immediatelyRender: false,
     editable,
@@ -110,12 +134,25 @@ export function RichTextEditor({ value, onChange, onBlur, placeholder = "Write y
       TaskList, TaskItem.configure({ nested: true }),
       TextAlign.configure({ types: ["heading", "paragraph"] }),
       TextStyle, Color,
+      PlainLinks,
       Placeholder.configure({ placeholder }),
     ],
     content: toHtml(value),
-    editorProps: { attributes: { class: "rich-text focus:outline-none px-3 py-2.5 text-sm leading-relaxed" } },
-    onUpdate: ({ editor }) => onChange(editor.isEmpty ? "" : editor.getHTML()),
-    onBlur: ({ editor }) => onBlur?.(editor.isEmpty ? "" : editor.getHTML()),
+    editorProps: {
+      handleDOMEvents: {
+        click: (_view, e) => {
+          const a = linkAt(e.target);
+          if (!a) return false;
+          e.preventDefault();
+          // Selecting part of an address to copy it is not a click on it.
+          if (e.button === 0 && /^(https?|mailto|tel):/i.test(a.href) && (window.getSelection()?.isCollapsed ?? true)) window.open(a.href, "_blank", "noopener,noreferrer");
+          return true;
+        },
+      },
+      attributes: { class: "rich-text focus:outline-none px-3 py-2.5 text-sm leading-relaxed" },
+    },
+    onUpdate: ({ editor, transaction }) => { if (transaction.docChanged && editor.isFocused) typed.current = true; onChange(editor.isEmpty ? "" : editor.getHTML()); },
+    onBlur: ({ editor }) => { if (typed.current) { typed.current = false; onBlur?.(editor.isEmpty ? "" : editor.getHTML()); } },
   });
 
   // Follow external value changes (e.g. switching notes / tasks) without clobbering typing.
@@ -130,7 +167,7 @@ export function RichTextEditor({ value, onChange, onBlur, placeholder = "Write y
   return (
     <div className={cn("flex flex-col rounded-lg border bg-background focus-within:border-primary/60", className)}>
       {editor && toolbar === "top" && <div className="order-first border-b [&>div]:border-t-0"><Toolbar editor={editor} /></div>}
-      <div className="flex-1 overflow-y-auto" style={{ minHeight }} onClick={() => editor?.commands.focus()}>
+      <div className="flex-1 overflow-y-auto" style={{ minHeight }} onClick={(e) => { if (!linkAt(e.target)) editor?.commands.focus(); }}>
         <EditorContent editor={editor} />
       </div>
       {editor && toolbar === "bottom" && <Toolbar editor={editor} />}

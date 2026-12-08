@@ -76,7 +76,7 @@ export async function GET(request: NextRequest, { params }: Params) {
  */
 export async function POST(request: NextRequest, { params }: Params) {
   const { id } = await params;
-  { const held = await heldResponse(id); if (held) return held; } // on hold: no changes until a CEO resumes it
+  { const held = await heldResponse(id); if (held) return held; } // on hold: no changes until it is resumed
   const r = await loadTask(id);
   if ("error" in r) return r.error;
   if (r.ctx.readOnly) return readOnlyResponse();
@@ -170,7 +170,7 @@ export async function POST(request: NextRequest, { params }: Params) {
 /** DELETE ?attachment_id= — the uploader, the task creator or a lead. */
 export async function DELETE(request: NextRequest, { params }: Params) {
   const { id } = await params;
-  { const held = await heldResponse(id); if (held) return held; } // on hold: no changes until a CEO resumes it
+  { const held = await heldResponse(id); if (held) return held; } // on hold: no changes until it is resumed
   const r = await loadTask(id);
   if ("error" in r) return r.error;
   if (r.ctx.readOnly) return readOnlyResponse();

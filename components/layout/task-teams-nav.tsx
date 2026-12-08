@@ -34,9 +34,10 @@ export function TaskTeamsNav({ collapsed }: { collapsed: boolean }) {
     return () => { clearTimeout(t); window.removeEventListener(LISTS_EVENT, on); };
   }, []);
 
-  if (collapsed) return null;
+  // People without a team don't see the block at all.
+  if (collapsed || (!teams.length && !canManage)) return null;
   return (
-    <div className="mt-2">
+    <div className="mb-3">
       <div className="flex items-center justify-between px-3 py-1">
         <button onClick={() => setOpen((v) => !v)} className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70 hover:text-foreground">
           <ChevronDown className={cn("h-3 w-3 transition-transform", !open && "-rotate-90")} />Teams
@@ -58,7 +59,7 @@ export function TaskTeamsNav({ collapsed }: { collapsed: boolean }) {
               </Link>
             );
           })}
-          {teams.length === 0 && <p className="px-3 py-1 text-xs text-muted-foreground">{canManage ? "No teams yet" : "You are not in a team yet"}</p>}
+          {teams.length === 0 && <p className="px-3 py-1 text-xs text-muted-foreground">No teams yet</p>}
         </div>
       )}
     </div>

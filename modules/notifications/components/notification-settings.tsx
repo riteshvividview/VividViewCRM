@@ -21,6 +21,7 @@ const ROWS: { key: NotificationCategory; label: string; desc: string; icon: Icon
   { key: "task_status", label: "Task updated", desc: "Status, dates, deadline or details change on your tasks", icon: faArrowRightArrowLeft },
   { key: "task_completed", label: "Task completed", desc: "When one of your tasks is marked as done", icon: faCircleCheck },
   { key: "task_deleted", label: "Task deleted", desc: "When one of your tasks is deleted", icon: faTrashCan },
+  { key: "task_on_hold", label: "Task put on hold", desc: "When one of your tasks is put on hold, with the reason", icon: faCirclePause },
   { key: "task_deadlines", label: "Task is overdue", desc: "Tasks that are overdue or due today or tomorrow", icon: faTriangleExclamation },
   { key: "task_messages", label: "New chat message", desc: "Messages in the chat of your tasks", icon: faComment },
   { key: "task_mentions", label: "Mentions", desc: "When someone @mentions you in a task chat", icon: faAt },

@@ -3,6 +3,7 @@
 import { useMemo, useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faPlus, faTableList, faTableColumns, faCircleInfo } from "@fortawesome/free-solid-svg-icons";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { useTasksContext } from "@/modules/tasks/context/tasks-context";
 import { BordioKanban, type KanbanColumn } from "@/modules/tasks/components/bordio-kanban";
@@ -17,7 +18,7 @@ const COLUMNS: KanbanColumn[] = (Object.keys(STATUS_CONFIG) as TaskStatus[]).map
 
 /** My work across all brands — table / kanban with filters. */
 export default function AllTasksPage() {
-  const { tasks, members, types, projects, teams, isLead, currentUserId, openQuickAdd, openTask, openTaskById, updateTask } = useTasksContext();
+  const { tasks, members, types, projects, teams, taskTeams, isLead, currentUserId, openQuickAdd, openTask, openTaskById, updateTask } = useTasksContext();
   // People outside every team only see tasks without a team and their own: say so, instead of an unexplained empty list.
   const inNoTeam = !isLead && !!currentUserId && members.length > 0 && !teams.some((t) => t.member_ids.includes(currentUserId));
   // People in just one team see that team's fields here too; otherwise the common columns.
@@ -30,6 +31,7 @@ export default function AllTasksPage() {
   const isCeo = useShellProfile()?.role === "super_admin";
   const [mineOnly, setMineOnly] = useState(!isCeo);
   const [mentions, setMentions] = useState(false);
+  const [team, setTeam] = useState("all");
   const [filters, setFilters] = useState<TaskFilterState>(EMPTY_FILTERS);
 
   // Leads filter by anyone; others by their teammates and the people on tasks they can see.
@@ -38,15 +40,26 @@ export default function AllTasksPage() {
     return members.filter((m) => canBeAssigned(m) && (isLead || m.id === currentUserId || near.has(m.id)));
   }, [members, teams, tasks, isLead, currentUserId]);
 
+  // Team filter: the person's teams, plus any other team whose tasks they can see.
+  const teamOptions = useMemo(() => {
+    const m = new Map<string, { id: string; name: string; color: string | null }>();
+    for (const t of teams) m.set(t.id, { id: t.id, name: t.name, color: t.color ?? null });
+    for (const t of tasks) if (t.team && !m.has(t.team.id)) m.set(t.team.id, t.team);
+    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [teams, tasks]);
+  const pickedTeam = team === "all" || team === "none" ? undefined : team;
+  // New tasks go to the chosen team when the person may use it.
+  const newIn = taskTeams.some((t) => t.id === pickedTeam) ? { team_id: pickedTeam } : {};
+
   const visible = useMemo(() => {
     const scoped = mineOnly ? tasks.filter((t) => t.assignees.some((a) => a.id === currentUserId) || (!t.assignees.length && t.created_by === currentUserId)) : tasks;
-    return applyTaskFilters(scoped, filters);
-  }, [tasks, mineOnly, currentUserId, filters]);
+    return applyTaskFilters(scoped.filter((t) => team === "all" || (team === "none" ? !t.team_id : t.team_id === team)), filters);
+  }, [tasks, mineOnly, currentUserId, filters, team]);
 
   return (
     <div className="-m-3 flex h-[calc(100vh-3.5rem)] flex-col sm:-m-6">
       <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3">
-        <Button className="h-9 rounded-full px-4" onClick={() => openQuickAdd()}>
+        <Button className="h-9 rounded-full px-4" onClick={() => openQuickAdd(newIn)}>
           <FontAwesomeIcon icon={faPlus} className="mr-1.5 h-3.5 w-3.5" />New task
         </Button>
         <div className={cn("flex rounded-full bg-muted p-1", mentions && "pointer-events-none opacity-40")}>
@@ -69,6 +82,18 @@ export default function AllTasksPage() {
             ))}
           </div>
         )}
+        {teamOptions.length > 0 && (
+          <Select value={team} onValueChange={(v) => { setTeam(v); if (v !== "all") setMineOnly(false); }} disabled={mentions}>
+            <SelectTrigger aria-label="Team" className="h-9 w-[170px] rounded-full text-[13px]"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All teams</SelectItem>
+              {teamOptions.map((t) => (
+                <SelectItem key={t.id} value={t.id}><span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: t.color ?? "#6366f1" }} />{t.name}</span></SelectItem>
+              ))}
+              <SelectItem value="none">No team</SelectItem>
+            </SelectContent>
+          </Select>
+        )}
         <div className={cn("ml-auto", mentions && "pointer-events-none opacity-40")}><TaskFilters value={filters} onChange={setFilters} members={people} types={types} brands={projects} /></div>
       </div>
       <div className="min-h-0 flex-1 overflow-auto p-4">
@@ -88,10 +113,10 @@ export default function AllTasksPage() {
             onMove={(t, col) => updateTask(t.id, { status: col.status_key })}
             onOpen={openTask}
             onToggleDone={(t) => updateTask(t.id, { status: t.status === "done" ? "todo" : "done" })}
-            onAdd={(col) => openQuickAdd({ status: col.status_key })}
+            onAdd={(col) => openQuickAdd({ status: col.status_key, ...newIn })}
           />
         ) : (
-          <BordioTable key={onlyTeam ?? "all"} teamId={onlyTeam} tasks={visible} onOpen={openTask} onCreate={() => openQuickAdd()} />
+          <BordioTable key={pickedTeam ?? onlyTeam ?? "all"} teamId={pickedTeam ?? onlyTeam} tasks={visible} onOpen={openTask} onCreate={() => openQuickAdd(newIn)} />
         )}
       </div>
     </div>

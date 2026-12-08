@@ -206,7 +206,7 @@ export interface Task {
   brief_note: string | null;
   reference_note: string | null;
   main_note: string | null;
-  /** On hold: when, by whom and why (null = not on hold). Only a CEO can resume it. */
+  /** On hold: when, by whom and why (null = not on hold). Leads hold it; its team can resume it. */
   hold_at?: string | null;
   hold_by?: string | null;
   hold_reason?: string | null;

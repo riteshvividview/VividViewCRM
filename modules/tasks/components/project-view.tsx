@@ -18,6 +18,7 @@ import { useTasksContext, type TasksSync } from "../context/tasks-context";
 import { BordioKanban, type KanbanColumn } from "./bordio-kanban";
 import { BordioTable } from "./bordio-table";
 import { ProjectNotes } from "./project-notes";
+import { FavoriteStar } from "./favorite-star";
 import { BrandFiles } from "./brand-files";
 import { WeeklyPlanner } from "./weekly-planner";
 import { TaskFilters, applyTaskFilters, EMPTY_FILTERS, type TaskFilterState } from "./task-filters";
@@ -251,6 +252,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
             <span className="hidden max-w-[220px] truncate text-sm font-semibold md:inline" title={project.name}>
               <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: project.color ?? "#6366f1" }} />{project.name}
             </span>
+            <FavoriteStar id={projectId} name={project.name} className="-ml-2" />
             <button onClick={() => setTool("members")} className="flex -space-x-2" title="Members">
               {projectMembers.slice(0, 5).map((m) => (
                 <span key={m.id} className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-background bg-muted text-[10px] font-semibold">{initials(m.full_name)}</span>
