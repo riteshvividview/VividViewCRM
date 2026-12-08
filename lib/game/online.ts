@@ -2,6 +2,7 @@
 
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
+import { hideGame, isGameHidden } from "./off";
 
 /**
  * The live side of the game outside the game page, through Supabase Realtime (memory only, no database):
@@ -61,6 +62,7 @@ export function joinOnline(workspaceId: string, person: { id: string; name: stri
   channel
     .on("presence", { event: "sync" }, read)
     .on("broadcast", { event: "ping" }, ({ payload }) => { const p = payload as Ping; if (p.from !== me?.id) pingListeners.forEach((l) => l(p)); })
+    .on("broadcast", { event: "off" }, () => hideGame())
     .subscribe((status) => { if (status === "SUBSCRIBED") void track(); });
 }
 
@@ -71,6 +73,12 @@ export function leaveOnline() {
   void c.untrack().finally(() => createClient().removeChannel(c));
   people = NONE;
   emit();
+}
+
+/** The developer switches the game off: every open game hears it straight from this browser, before the server has even saved it. */
+export function switchOffNow() {
+  void channel?.send({ type: "broadcast", event: "off", payload: {} });
+  hideGame();
 }
 
 export function setInGame(v: boolean) {
@@ -97,6 +105,7 @@ export function wave(to: string) {
 }
 
 function sendPing(p: Ping) {
+  if (isGameHidden()) return;
   void channel?.send({ type: "broadcast", event: "ping", payload: p });
 }
 

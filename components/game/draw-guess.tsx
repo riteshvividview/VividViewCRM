@@ -14,7 +14,8 @@ import {
 } from "@/components/shared/fa-icons";
 import { cn } from "@/lib/utils";
 import Confetti from "react-confetti";
-import { toast } from "sonner";
+import { gameToast } from "@/lib/game/off";
+import { ticker } from "@/lib/game/ticker";
 
 /*
  * Draw and Guess. Nothing is stored on a server:
@@ -31,6 +32,7 @@ const CHOOSE_MS = 12_000;
 const DRAW_MS = 60_000;
 const REVEAL_MS = 5_000;
 const PODIUM_MS = 15_000;
+const GONE_MS = 5_000; // a drawer whose connection drops for a moment keeps their turn
 const STORE_KEY = "dg-session";
 const ART = "/games/draw-guess";
 
@@ -42,17 +44,18 @@ interface GameState {
   rounds: number;
   order: string[];
   turn: number;
+  drawn: Record<string, number>; // turns each person has had
   drawerId: string | null;
   endsAt: number;
   total: number;
   scores: Record<string, number>;
   names: Record<string, string>;
   guessed: string[];
-  len: number;
+  blank: string[]; // the word as blanks, with its spaces
   word: string | null; // only set in the reveal
   rev: number;
 }
-const EMPTY: GameState = { id: "", phase: "lobby", round: 0, rounds: 0, order: [], turn: 0, drawerId: null, endsAt: 0, total: 0, scores: {}, names: {}, guessed: [], len: 0, word: null, rev: 0 };
+const EMPTY: GameState = { id: "", phase: "lobby", round: 0, rounds: 0, order: [], turn: 0, drawn: {}, drawerId: null, endsAt: 0, total: 0, scores: {}, names: {}, guessed: [], blank: [], word: null, rev: 0 };
 
 interface Player { id: string; name: string; joinedAt: number; pic: string | null }
 interface Stroke { id: string; color: string; size: number; pts: number[] }
@@ -61,6 +64,10 @@ interface ChatLine { id: string; kind: "chat" | "correct" | "close" | "system" |
 const COLORS = ["#111827", "#ffffff", "#ef4444", "#f97316", "#facc15", "#22c55e", "#14b8a6", "#3b82f6", "#6d28d9", "#ec4899", "#92400e", "#9ca3af"];
 const SIZES = [4, 10, 22];
 const uid = () => Math.random().toString(36).slice(2, 10);
+/** "play ground" is 4 + 6 letters: spaces don't count. */
+const wordLengths = (blank: string[]) => blank.join("").split(" ").filter(Boolean).map((w) => w.length).join(" + ");
+/** Words stay blurred until the mouse is on them, so people sitting next to you can't read them. */
+const SECRET = "inline-block select-none blur-[9px] transition-[filter] duration-100";
 const roundsFor = (n: number) => (n <= 4 ? 3 : n <= 8 ? 2 : 1);
 
 /** Their own profile photo; the first letter on a colour of their own when they haven't added one. */
@@ -161,12 +168,15 @@ export function DrawGuess() {
   }, []);
   const addLine = useCallback((l: Omit<ChatLine, "id">) => setChat((c) => [...c.slice(-80), { ...l, id: uid() }]), []);
 
+  // Computers' clocks differ, so the time left travels along and everyone counts down on their own clock.
+  const sendState = useCallback((s: GameState) => send("state", { state: s, left: s.endsAt - Date.now() }), [send]);
+
   /* ---------------- host: publish state ---------------- */
   const publish = useCallback((next: GameState) => {
     const s = { ...next, rev: gameRef.current.rev + 1 };
-    send("state", { state: s });
+    sendState(s);
     onStateRef.current(s); // the host reacts to its own changes like everyone else
-  }, [send]);
+  }, [sendState]);
   const onStateRef = useRef<(s: GameState) => void>(() => {});
 
   /* ---------------- canvas ---------------- */
@@ -214,7 +224,9 @@ export function DrawGuess() {
     // A refresh mid-game keeps your place; anything older than an hour is thrown away.
     try {
       const saved = JSON.parse(sessionStorage.getItem(STORE_KEY) ?? "null");
-      if (saved?.state && Date.now() - saved.at < 3_600_000) { setGame(saved.state); joinedAt.current = saved.joinedAt ?? joinedAt.current; }
+      if (saved?.state && Date.now() - saved.at < 3_600_000) { setGame(saved.state); joinedAt.current = saved.joinedAt ?? joinedAt.current;
+        if (saved.word && saved.state.drawerId === me) { setMyWord(saved.word); setMask(saved.mask ?? []); }
+      }
     } catch {}
 
     const supabase = createClient();
@@ -234,13 +246,15 @@ export function DrawGuess() {
       if (Date.now() - readyAt.current > 2500) {
         const who = (newPresences?.[0] as { name?: string } | undefined)?.name ?? "Someone";
         addLine({ kind: "join", text: `${who} joined the game` });
-        toast(`${who} joined the game`, { duration: 2500, position: "bottom-left" });
+        gameToast(`${who} joined the game`, { duration: 2500, position: "bottom-left" });
         sfx.pop();
       }
       // Bring the newcomer up to date: the host sends the state, the drawer sends the drawing so far.
       setTimeout(() => {
         const g = gameRef.current;
-        if (hostRef.current === me && g.id) send("state", { state: g });
+        // Whoever runs the game apart from the newcomer (a newcomer can become the host before knowing the game).
+        const lead = [...playersRef.current].filter((p) => p.id !== key).sort((a, b) => a.joinedAt - b.joinedAt || a.id.localeCompare(b.id))[0]?.id;
+        if (lead === me && g.id) sendState(g);
         if (g.drawerId === me && g.phase === "drawing") send("strokes", { to: key, strokes: strokes.current.slice(-400), mask: maskRef.current });
       }, 400);
     });
@@ -249,12 +263,12 @@ export function DrawGuess() {
       if (key === me) return;
       const who = (leftPresences?.[0] as { name?: string } | undefined)?.name ?? "Someone";
       addLine({ kind: "leave", text: `${who} left the game` });
-      toast(`${who} left the game`, { duration: 2500, position: "bottom-left" });
+      gameToast(`${who} left the game`, { duration: 2500, position: "bottom-left" });
     });
     ch.on("broadcast", { event: "state" }, ({ payload }) => {
       const s = payload.state as GameState;
       if (!s || s.rev < gameRef.current.rev && s.id === gameRef.current.id) return;
-      onState(s);
+      onState(typeof payload.left === "number" ? { ...s, endsAt: Date.now() + payload.left } : s);
     });
     ch.on("broadcast", { event: "stroke" }, ({ payload }) => {
       const p = payload as { id: string; color: string; size: number; pts: number[] };
@@ -273,13 +287,13 @@ export function DrawGuess() {
     });
     ch.on("broadcast", { event: "mask" }, ({ payload }) => setMask(payload.mask as string[]));
     ch.on("broadcast", { event: "chat" }, ({ payload }) => addLine({ kind: "chat", name: payload.name as string, text: payload.text as string }));
-    ch.on("broadcast", { event: "close" }, ({ payload }) => { if (payload.to === me) { addLine({ kind: "close", text: `"${payload.text}": you're very close! Keep going` }); sfx.close(); toast("You're very close!", { duration: 1800, position: "top-center" }); } });
+    ch.on("broadcast", { event: "close" }, ({ payload }) => { if (payload.to === me) { addLine({ kind: "close", text: `"${payload.text}": you're very close! Keep going` }); sfx.close(); gameToast("You're very close!", { duration: 1800, position: "top-center" }); } });
     ch.on("broadcast", { event: "reveal" }, ({ payload }) => setGame((g) => ({ ...g, word: payload.word as string })));
     // Only the drawer reads guesses (only they know the word).
     ch.on("broadcast", { event: "guess" }, ({ payload }) => onGuess(payload as { from: string; name: string; text: string }));
     // The host scores correct guesses reported by the drawer, and starts games on request.
     ch.on("broadcast", { event: "correct" }, ({ payload }) => onCorrect(payload as { userId: string; name: string }));
-    ch.on("broadcast", { event: "pick" }, ({ payload }) => onPick(payload as { by: string; len: number; mask: string[] }));
+    ch.on("broadcast", { event: "pick" }, ({ payload }) => onPick(payload as { by: string; mask: string[] }));
     ch.on("broadcast", { event: "start" }, () => { if (hostRef.current === me) startGame(); });
 
     ch.subscribe((status) => {
@@ -304,24 +318,26 @@ export function DrawGuess() {
   // Keep this tab's copy in step; drop it when the game ends.
   useEffect(() => {
     try {
-      if (game.id && game.phase !== "lobby") sessionStorage.setItem(STORE_KEY, JSON.stringify({ at: Date.now(), state: game, joinedAt: joinedAt.current }));
+      if (game.id && game.phase !== "lobby") sessionStorage.setItem(STORE_KEY, JSON.stringify({ at: Date.now(), state: game, joinedAt: joinedAt.current, word: myWord, mask }));
       else sessionStorage.removeItem(STORE_KEY);
     } catch {}
-  }, [game]);
+  }, [game, myWord, mask]);
 
   /* ---------------- everyone: new state ---------------- */
   function onState(s: GameState) {
     const prev = gameRef.current;
+    // The word shown after a turn comes from the drawer; a repeated state doesn't have it.
+    if (s.phase === "reveal" && !s.word && s.id === prev.id && s.turn === prev.turn) s = { ...s, word: prev.word };
     gameRef.current = s;
     setGame(s);
     const newTurn = s.id !== prev.id || s.turn !== prev.turn || (s.phase === "choosing" && prev.phase !== "choosing");
     if (newTurn && (s.phase === "choosing")) {
       clearBoard(); setMask([]); setMyWord(null); setChoices([]);
       if (s.drawerId === me) { setChoices(pickWords(3, usedWords.current)); showFlash(`${ART}/your-turn.webp`); sfx.turn(); }
-      else if (s.turn % Math.max(1, s.order.length) === 0) { showFlash(`${ART}/round-start.webp`); sfx.turn(); }
+      else if (s.id !== prev.id || s.round !== prev.round) { showFlash(`${ART}/round-start.webp`); sfx.turn(); }
       addLine({ kind: "system", text: `${s.names[s.drawerId ?? ""] ?? "Someone"} is choosing a word` });
     }
-    if (s.phase === "drawing" && prev.phase !== "drawing") setMask(Array(s.len).fill("_"));
+    if (s.phase === "drawing" && prev.phase !== "drawing") setMask(s.blank);
     if (s.phase === "reveal" && prev.phase !== "reveal") {
       sfx.timeUp();
       if (s.drawerId === me && myWordRef.current) send("reveal", { word: myWordRef.current }), setGame((g) => ({ ...g, word: myWordRef.current }));
@@ -341,7 +357,7 @@ export function DrawGuess() {
     usedWords.current.add(word);
     setMyWord(word); myWordRef.current = word; setChoices([]);
     const m = maskWord(word); setMask(m);
-    const msg = { by: me, len: word.length, mask: m };
+    const msg = { by: me, mask: m };
     send("pick", msg);
     onPick(msg); // the host may be me
   }
@@ -385,6 +401,11 @@ export function DrawGuess() {
     setMask(next); send("mask", { mask: next });
   }, [now, canDraw, myWord, game, send]);
 
+  // Came back (a refresh) while it's my turn to pick: new words to choose from.
+  useEffect(() => {
+    if (game.phase === "choosing" && game.drawerId === me && !myWord && !choices.length) setChoices(pickWords(3, usedWords.current));
+  }, [game, me, myWord, choices]);
+
   // The drawer picks for you when time runs out.
   useEffect(() => {
     if (game.phase === "choosing" && game.drawerId === me && !myWord && choices.length && game.endsAt - now < 600) choose(choices[0]);
@@ -392,11 +413,11 @@ export function DrawGuess() {
   }, [now]);
 
   /* ---------------- host ---------------- */
-  function onPick(p: { by: string; len: number; mask: string[] }) {
+  function onPick(p: { by: string; mask: string[] }) {
     if (hostRef.current !== me) return;
     const g = gameRef.current;
     if (g.phase !== "choosing" || g.drawerId !== p.by) return;
-    publish({ ...g, phase: "drawing", len: p.len, endsAt: Date.now() + DRAW_MS, total: DRAW_MS, guessed: [], word: null });
+    publish({ ...g, phase: "drawing", blank: p.mask, endsAt: Date.now() + DRAW_MS, total: DRAW_MS, guessed: [], word: null });
   }
 
   function onCorrect(p: { userId: string; name: string }) {
@@ -410,60 +431,82 @@ export function DrawGuess() {
     const scores = { ...g.scores, [p.userId]: (g.scores[p.userId] ?? 0) + pts, [g.drawerId!]: (g.scores[g.drawerId!] ?? 0) + 40 };
     const names = { ...g.names, [p.userId]: p.name };
     const guessed = [...g.guessed, p.userId];
-    const guessers = playersRef.current.filter((x) => x.id !== g.drawerId).length;
-    const done = guessed.length >= guessers;
+    const done = allGuessed(g, guessed);
     publish({ ...g, scores, names, guessed, ...(done ? { phase: "reveal" as const, endsAt: Date.now() + REVEAL_MS, total: REVEAL_MS } : {}) });
   }
 
+  /** Everyone in the room except the drawer has the word. */
+  function allGuessed(g: GameState, guessed: string[]) {
+    const others = playersRef.current.filter((x) => x.id !== g.drawerId);
+    return guessed.length > 0 && others.every((x) => guessed.includes(x.id));
+  }
+
   function startGame() {
+    if (gameRef.current.id && gameRef.current.phase !== "lobby") return; // two people pressed Start
     const ps = [...playersRef.current].sort((a, b) => a.joinedAt - b.joinedAt);
     if (ps.length < 2) return;
     const order = ps.map((p) => p.id);
     const names = Object.fromEntries(ps.map((p) => [p.id, p.name]));
     const g: GameState = { ...EMPTY, id: uid(), rounds: roundsFor(order.length), order, names, scores: Object.fromEntries(order.map((id) => [id, 0])), rev: gameRef.current.rev };
-    nextTurn(g, -1);
+    nextTurn(g);
     void fetch("/api/game/announce", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ players: ps.map((p) => p.name) }) }).catch(() => {});
   }
 
-  function nextTurn(g: GameState, from: number) {
-    const present = new Set(playersRef.current.map((p) => p.id));
-    const total = g.order.length * g.rounds;
-    let t = from + 1;
-    while (t < total && !present.has(g.order[t % g.order.length])) t++;
-    if (t >= total || present.size < 2) {
-      publish({ ...g, phase: "podium", drawerId: null, endsAt: Date.now() + PODIUM_MS, total: PODIUM_MS });
+  /**
+   * Everyone draws once a round. The next drawer is whoever in the room has had the fewest turns, so someone who
+   * dropped out for a moment gets the turn they missed, and someone who joins late draws from this round on.
+   */
+  function nextTurn(g: GameState) {
+    const ps = [...playersRef.current].sort((a, b) => a.joinedAt - b.joinedAt);
+    const order = [...g.order], drawn = { ...g.drawn }, names = { ...g.names };
+    for (const p of ps) {
+      names[p.id] = p.name;
+      if (!order.includes(p.id)) { order.push(p.id); drawn[p.id] = Math.max(0, g.round - 1); }
+    }
+    const turns = (id: string) => drawn[id] ?? 0;
+    const here = new Set(ps.map((p) => p.id));
+    // Not the same person twice in a row while someone else still has a turn.
+    const next = order.filter((id) => here.has(id) && turns(id) < g.rounds)
+      .sort((a, b) => Number(a === g.drawerId) - Number(b === g.drawerId) || turns(a) - turns(b) || order.indexOf(a) - order.indexOf(b))[0];
+    if (!next || here.size < 2) {
+      publish({ ...g, order, drawn, names, phase: "podium", drawerId: null, endsAt: Date.now() + PODIUM_MS, total: PODIUM_MS });
       return;
     }
+    // Leaving before picking a word gives the turn back (see the clock below).
+    drawn[next] = turns(next) + 1;
     publish({
-      ...g, phase: "choosing", turn: t, round: Math.floor(t / g.order.length) + 1, drawerId: g.order[t % g.order.length],
-      endsAt: Date.now() + CHOOSE_MS, total: CHOOSE_MS, guessed: [], len: 0, word: null,
+      ...g, order, drawn, names, phase: "choosing", turn: g.turn + 1, round: Math.max(g.round, drawn[next]), drawerId: next,
+      endsAt: Date.now() + CHOOSE_MS, total: CHOOSE_MS, guessed: [], blank: [], word: null,
     });
   }
 
+  const goneSince = useRef(0);
   // The host's clock: moves the game on when time is up or the drawer has left.
   useEffect(() => {
-    const t = setInterval(() => {
+    return ticker(250, () => {
       const n = Date.now();
       setNow(n);
-      if (hostRef.current !== me) return;
+      // Just (re)connected: wait for the others' state first.
+      if (hostRef.current !== me || n - readyAt.current < 1500) return;
       const g = gameRef.current;
       if (!g.id || g.phase === "lobby") return;
-      const drawerHere = playersRef.current.some((p) => p.id === g.drawerId);
-      if (g.phase === "choosing" && (n > g.endsAt + 3000 || !drawerHere)) nextTurn(g, g.turn);
-      else if (g.phase === "drawing" && (n >= g.endsAt || !drawerHere)) publish({ ...g, phase: "reveal", endsAt: n + REVEAL_MS, total: REVEAL_MS });
-      else if (g.phase === "reveal" && n >= g.endsAt) nextTurn(g, g.turn);
+      if (playersRef.current.some((p) => p.id === g.drawerId)) goneSince.current = 0; else goneSince.current ||= n;
+      const drawerHere = !goneSince.current || n - goneSince.current < GONE_MS;
+      if (g.phase === "choosing" && !drawerHere && g.drawerId) nextTurn({ ...g, drawn: { ...g.drawn, [g.drawerId]: Math.max(0, (g.drawn[g.drawerId] ?? 1) - 1) } });
+      else if (g.phase === "choosing" && n > g.endsAt + 3000) nextTurn(g);
+      else if (g.phase === "drawing" && (n >= g.endsAt || !drawerHere || allGuessed(g, g.guessed))) publish({ ...g, phase: "reveal", endsAt: n + REVEAL_MS, total: REVEAL_MS });
+      else if (g.phase === "reveal" && n >= g.endsAt) nextTurn(g);
       else if (g.phase === "podium" && n >= g.endsAt) publish({ ...EMPTY, rev: g.rev });
-    }, 250);
-    return () => clearInterval(t);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me]);
 
   // Heartbeat so a newcomer or a new host always has the latest state.
   useEffect(() => {
     if (!isHost) return;
-    const t = setInterval(() => { const g = gameRef.current; if (g.id) send("state", { state: g }); }, 4000);
+    const t = setInterval(() => { const g = gameRef.current; if (g.id && Date.now() - readyAt.current > 1500) sendState(g); }, 4000);
     return () => clearInterval(t);
-  }, [isHost, send]);
+  }, [isHost, sendState]);
 
   // Last ten seconds tick.
   useEffect(() => { if (game.phase === "drawing" && left > 0 && left <= 10) sfx.tick(); }, [left, game.phase]);
@@ -612,7 +655,7 @@ export function DrawGuess() {
                       <button
                         type="button"
                         disabled={cool}
-                        onClick={(e) => { wave(p.id); setWaved((w) => ({ ...w, [p.id]: Date.now() })); celebrateAt(e.currentTarget, "pon"); toast(`You waved at ${p.name}`, { duration: 1800, position: "bottom-left" }); }}
+                        onClick={(e) => { wave(p.id); setWaved((w) => ({ ...w, [p.id]: Date.now() })); celebrateAt(e.currentTarget, "pon"); gameToast(`You waved at ${p.name}`, { duration: 1800, position: "bottom-left" }); }}
                         title={cool ? "You just waved. Try again in a minute." : `Wave at ${p.name} to call them over`}
                         className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 transition-transform hover:scale-105 disabled:opacity-50 disabled:hover:scale-100 dark:bg-amber-900/30 dark:text-amber-200"
                       >
@@ -629,11 +672,11 @@ export function DrawGuess() {
         {/* Board */}
         <section className="order-1 flex flex-col gap-3 lg:order-2">
           <div className="flex min-h-12 items-center justify-center rounded-2xl border border-white/40 bg-background/75 px-4 py-2 text-center shadow-lg backdrop-blur-md">
-            {game.phase === "drawing" && canDraw && <p className="text-lg font-bold tracking-wide">Draw: <span className="text-fuchsia-600">{myWord}</span></p>}
+            {game.phase === "drawing" && canDraw && <p className="text-lg font-bold tracking-wide">Draw: <span className="group inline-block cursor-help px-4" aria-label="Hover to see your word"><span className={cn(SECRET, "text-fuchsia-600 group-hover:blur-none")}>{myWord}</span></span></p>}
             {game.phase === "drawing" && !canDraw && (
-              <p className="font-mono text-2xl font-bold tracking-[0.35em]" aria-label={`${game.len} letters`}>
-                {(mask.length ? mask : Array(game.len).fill("_")).map((c, i) => <span key={i}>{c === " " ? "  " : c}</span>)}
-                <span className="ml-2 align-middle text-xs font-normal tracking-normal text-muted-foreground">{game.len} letters</span>
+              <p className="font-mono text-2xl font-bold tracking-[0.35em]" aria-label={`${wordLengths(game.blank)} letters`}>
+                {(mask.length ? mask : game.blank).map((c, i) => c === " " ? <span key={i} className="inline-block w-8" /> : <span key={i}>{c}</span>)}
+                <span className="ml-2 align-middle text-xs font-normal tracking-normal text-muted-foreground">{wordLengths(game.blank)} letters</span>
               </p>
             )}
             {game.phase === "choosing" && <p className="font-semibold">{isDrawer ? "Pick a word to draw" : `${drawerName} is choosing a word...`}</p>}
@@ -682,12 +725,12 @@ export function DrawGuess() {
 
             {game.phase === "choosing" && isDrawer && !myWord && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-violet-950/70 p-6 backdrop-blur-sm">
-                <p className="text-lg font-bold text-white">Your turn! Pick a word</p>
+                <p className="text-lg font-bold text-white">Your turn! Hover to see a word, click to pick it</p>
                 <div className="flex flex-wrap justify-center gap-3">
                   {choices.map((w) => (
                     <button key={w} type="button" onClick={() => choose(w)}
-                      className="rounded-xl bg-white px-5 py-3 text-lg font-bold text-violet-700 shadow-lg transition-transform hover:-translate-y-1 hover:scale-105">
-                      {w}
+                      className="group min-w-48 rounded-xl bg-white px-5 py-3 text-lg font-bold text-violet-700 shadow-lg transition-transform hover:scale-105">
+                      <span className={cn(SECRET, "group-hover:blur-none group-focus-visible:blur-none")}>{w}</span>
                     </button>
                   ))}
                 </div>

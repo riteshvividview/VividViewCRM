@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { switchOffNow } from "@/lib/game/online";
 
 interface Person { id: string; name: string; email: string; role: string; disabled: boolean; game_notify?: { off: boolean; locked: boolean } }
 interface Feature { key: string; name: string; description: string | null; enabled: boolean; mode: "all" | "only" | "except"; user_ids: string[] }
@@ -64,7 +65,8 @@ export default function DevConsolePage() {
   useEffect(() => {
     const f = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", f);
-    return () => document.removeEventListener("visibilitychange", f);
+    window.addEventListener("vv:refresh", f); // a switch changed (also with the shortcut)
+    return () => { document.removeEventListener("visibilitychange", f); window.removeEventListener("vv:refresh", f); };
   }, [load]);
 
   const open = data?.reports.filter((r) => r.status === "open").length ?? 0;
@@ -204,6 +206,7 @@ function Features({ data, reload }: { data: Data; reload: () => void }) {
   const queue = useRef<Promise<boolean>>(Promise.resolve(true));
 
   function save(key: string, patch: Partial<Feature>) {
+    if (key === "draw_guess" && patch.enabled === false) switchOffNow();
     if (patch.user_ids) setChosen((c) => ({ ...c, [key]: patch.user_ids! }));
     queue.current = queue.current.then(async (ok) => {
       // Never switch on (and notify people) when the choice before it wasn't saved.
@@ -216,7 +219,7 @@ function Features({ data, reload }: { data: Data; reload: () => void }) {
   if (!data.features.length) return <p className="rounded-lg border border-dashed py-12 text-center text-sm text-muted-foreground">No features yet.</p>;
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-muted-foreground">Choose who sees each feature. Changes reach people the next time a page loads.</p>
+      <p className="text-sm text-muted-foreground">Choose who sees each feature. Changes show on open screens right away.</p>
       {data.features.filter((f) => f.key !== "game_sounds_off").map((saved) => {
         const f = { ...saved, user_ids: chosen[saved.key] ?? saved.user_ids };
         const picked = new Set(f.user_ids);
@@ -250,6 +253,7 @@ function Features({ data, reload }: { data: Data; reload: () => void }) {
                 </Button>
               )}
             </div>
+            {f.key === "draw_guess" && <p className="mt-3 text-xs text-muted-foreground">Press <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono">Ctrl + `</kbd> (the key under Esc) on any page to turn the game off for everyone at once.</p>}
             {f.key === "draw_guess" && <GameSounds off={!!data.features.find((x) => x.key === "game_sounds_off")?.enabled} reload={reload} />}
             {f.key === "draw_guess" && <GameNotifications people={active.filter((p) => featureOnFor(f, p.id))} reload={reload} />}
             {f.mode !== "all" && editing === f.key && (

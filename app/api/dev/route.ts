@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { adminClient } from "@/app/api/tasks/_lib/helpers";
 import { notifyUsers } from "@/app/api/tasks/_lib/notify";
-import { allFeatures, featureAudience, forgetDev } from "@/lib/dev/server";
+import { allFeatures, featureAudience, featureOn, forgetDev } from "@/lib/dev/server";
 import { developer, hidden } from "./_lib";
 import { announceGame } from "@/lib/game/announce";
 import { readGameNotify, writeGameNotify, type GameNotify } from "@/lib/game/prefs";
@@ -66,10 +66,21 @@ export async function POST(request: NextRequest) {
         if (!Array.isArray(b.user_ids) || b.user_ids.some((x: unknown) => typeof x !== "string")) return bad("Invalid people");
         patch.user_ids = [...new Set(b.user_ids as string[])];
       }
-      const before = (await allFeatures(admin)).find((f) => f.key === b.key);
+      const isGame = b.key === "draw_guess";
+      const [features, people] = await Promise.all([
+        allFeatures(admin),
+        isGame ? admin.from("profiles").select("user_id").eq("workspace_id", dev.workspaceId).eq("disabled", false) : null,
+      ]);
+      const before = features.find((f) => f.key === b.key);
       const { error } = await admin.from("dev_features").update(patch).eq("key", b.key);
       forgetDev();
       if (error) return bad(error.message);
+      // Anyone who just lost the game is taken out of it first, before anything else is sent.
+      if (isGame && before) {
+        const after = { ...before, ...patch } as typeof before;
+        const lost = (people?.data ?? []).map((p) => p.user_id as string).filter((id) => featureOn(before, id) && !featureOn(after, id));
+        await broadcast(lost.map((id) => ({ topic: userChannel(id), event: "game", payload: { kind: "off" } })));
+      }
       // Switching the game on: everyone it's for gets the welcome popup right away.
       if (b.key === "draw_guess" && b.enabled === true && !before?.enabled) await announceGame(admin, dev.workspaceId, { kind: "launch" });
       await refreshEveryone(admin, dev.workspaceId);

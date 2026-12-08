@@ -14,7 +14,7 @@ function audio(): AudioContext | null {
   if (typeof window === "undefined") return null;
   try {
     ctx ??= new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
-    if (ctx.state === "suspended") void ctx.resume();
+    if (ctx.state === "suspended") void ctx.resume().catch(() => {});
     return ctx;
   } catch { return null; }
 }
@@ -30,6 +30,12 @@ export const soundStore = {
   get: () => muted,
   server: () => false,
 };
+
+/** Cuts off everything that is playing or about to play. */
+export function stopSounds() {
+  void ctx?.close().catch(() => {});
+  ctx = null;
+}
 
 /** One note: a soft bell-like tone (two sine partials with a quick attack and a long fade). */
 function note(freq: number, at: number, dur = 0.5, vol = 0.22, type: OscillatorType = "sine") {

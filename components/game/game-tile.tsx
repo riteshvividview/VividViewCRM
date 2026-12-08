@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
+import { gameToast } from "@/lib/game/off";
 import { ArrowUpRight, Bell, BellOff, HandIcon, Users } from "@/components/shared/fa-icons";
 import { interestEndsAt, interestStore, onlineStore, setInterested } from "@/lib/game/online";
 import { notifyPrefsStore, setNotifyOff } from "@/lib/game/notify-prefs";
@@ -33,7 +34,7 @@ export function GameTile({ delay }: { delay: number }) {
   async function toggleNotify() {
     const err = await setNotifyOff(!prefs.off);
     if (err) toast.error(err);
-    else toast(prefs.off ? "Game notifications on" : "Game notifications off", { duration: 1800 });
+    else gameToast(prefs.off ? "Game notifications on" : "Game notifications off", { duration: 1800 });
   }
 
   const btn = "flex h-7 w-7 items-center justify-center rounded-full border transition-colors";
@@ -63,7 +64,7 @@ export function GameTile({ delay }: { delay: number }) {
         <div className="mt-1.5 flex items-center gap-1.5">
           <button
             type="button"
-            onClick={own(() => { setInterested(!interested); toast(interested ? "You're no longer up for a game" : "Everyone interested can see you're up for a game (for 2 hours)", { duration: 2200 }); })}
+            onClick={own(() => { setInterested(!interested); gameToast(interested ? "You're no longer up for a game" : "Everyone interested can see you're up for a game (for 2 hours)", { duration: 2200 }); })}
             title={interested ? `Up for a game until ${new Date(interestEndsAt()).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Click to stop.` : "Show others you're up for a game (for 2 hours)"}
             aria-pressed={interested}
             className={cn("inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-full border px-2 text-[11px] font-semibold transition-colors",

@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { useFeature, useShellProfile } from "@/lib/supabase/profile-context";
-import { isInterested, joinOnline, leaveOnline, onlineStore, onPing, type Ping } from "@/lib/game/online";
+import { useFeature, useIsDeveloper, useShellProfile } from "@/lib/supabase/profile-context";
+import { isInterested, joinOnline, leaveOnline, onlineStore, onPing, switchOffNow, type Ping } from "@/lib/game/online";
 import { loadNotifyPrefs, notifyPrefsStore } from "@/lib/game/notify-prefs";
 import { chimeThrice, launchFanfare, setMuted, sfx } from "@/lib/game/sound";
+import { hideCount, hideGame, isGameHidden, showGame, useGameHidden, useGameOn } from "@/lib/game/off";
+import { toast } from "sonner";
 import { celebrateAt } from "@/lib/game/sakuga";
 import { Gamepad2, Users, X } from "@/components/shared/fa-icons";
 import { cn } from "@/lib/utils";
@@ -25,7 +27,10 @@ const SAME_PERSON_GAP = 2 * 60 * 1000; // at most one "interested"/"joined" popu
  * Shows the big top popup with the chimes, unless the person turned game notifications off.
  */
 export function GameAnnouncer() {
-  const on = useFeature("draw_guess");
+  const allowed = useFeature("draw_guess");
+  const hidden = useGameHidden();
+  const on = useGameOn();
+  const isDev = useIsDeveloper();
   const soundsOff = useFeature("game_sounds_off");
   useEffect(() => { setMuted(soundsOff); }, [soundsOff]);
   const profile = useShellProfile();
@@ -48,28 +53,65 @@ export function GameAnnouncer() {
   }, [on, profile?.workspace_id, profile?.user_id, profile?.full_name, profile?.avatar_url]);
   useEffect(() => () => leaveOnline(), []);
 
-  // A switch changed in the developer console: show or hide things straight away. If the game was
-  // switched off for me while I'm on it, go back to the apps instead of showing a "not found" page.
+  const allowedRef = useRef(allowed); allowedRef.current = allowed;
+  // Switched off: out of the game page at once, then re-read what this person may see.
   useEffect(() => {
-    const onRefresh = async () => {
-      if (pathRef.current.startsWith(GAME_PATH)) {
-        const r = await fetch("/api/game/prefs", { cache: "no-store" }).catch(() => null);
-        if (r && r.status === 404) { router.replace("/dashboard"); return; }
-      }
-      router.refresh();
+    if (!hidden) return;
+    if (!allowed) { showGame(); return; } // the server agrees it's off, so nothing is left to hide
+    setMsg(null); setShown(false);
+    if (pathname.startsWith(GAME_PATH)) router.replace("/dashboard");
+    else router.refresh();
+  }, [hidden, allowed, pathname, router]);
+
+  // A switch changed in the developer console: show or hide things straight away.
+  useEffect(() => {
+    /** Asks the server whether the game is still on for me. Only news from the server itself may bring it back. */
+    const check = async (mayShow: boolean) => {
+      const n = hideCount();
+      const r = await fetch("/api/game/prefs", { cache: "no-store" }).catch(() => null);
+      if (r?.status === 404) { if (!isGameHidden()) hideGame(); }
+      else if (r?.ok && mayShow && n === hideCount()) showGame();
     };
+    const onRefresh = async () => {
+      if (allowedRef.current || isGameHidden()) await check(true);
+      if (!pathRef.current.startsWith(GAME_PATH) || !isGameHidden()) router.refresh();
+    };
+    // In case the live message was missed (connection down, laptop asleep).
+    const again = () => {
+      const p = pathRef.current;
+      if (document.visibilityState === "visible" && allowedRef.current && !isGameHidden() && (p === "/dashboard" || p.startsWith(GAME_PATH))) void check(false);
+    };
+    const t = setInterval(() => { if (pathRef.current.startsWith(GAME_PATH)) again(); }, 10_000);
     window.addEventListener("vv:refresh", onRefresh);
-    return () => window.removeEventListener("vv:refresh", onRefresh);
+    window.addEventListener("online", again);
+    document.addEventListener("visibilitychange", again);
+    return () => { clearInterval(t); window.removeEventListener("vv:refresh", onRefresh); window.removeEventListener("online", again); document.removeEventListener("visibilitychange", again); };
   }, [router]);
+
+  // Ctrl + ` (the key under Esc): the developer switches the game off for everyone, from any page.
+  useEffect(() => {
+    if (!isDev || !allowed) return;
+    const save = () => fetch("/api/dev", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "feature", key: "draw_guess", enabled: false }) }).then((r) => r.ok, () => false);
+    const onKey = async (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.code !== "Backquote") return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.repeat) return;
+      switchOffNow();
+      if (!(await save()) && !(await save())) toast.error("That wasn't saved. Press it again.");
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [isDev, allowed]);
 
   // Server pings (launch, a game starting, the developer changing my settings).
   useEffect(() => {
     const onGame = (e: Event) => {
       const m = (e as CustomEvent<Msg | { kind: "prefs" } | { kind: "sound"; on: boolean }>).detail;
       if (!m?.kind) return;
+      if ((m.kind as string) === "off") { hideGame(); return; }
       if (m.kind === "prefs") { void loadNotifyPrefs(); return; }
       if (m.kind === "sound") { setMuted(!(m as unknown as { on: boolean }).on); return; }
-      if (m.kind === "launch") router.refresh(); // picks up the switch so the app tile appears
+      if (m.kind === "launch") { showGame(); router.refresh(); } // picks up the switch so the app tile appears
       if (mutedRef.current) return;
       if (m.kind === "starting" && pathRef.current.startsWith(GAME_PATH)) return; // already there
       setMsg(m as Msg);
