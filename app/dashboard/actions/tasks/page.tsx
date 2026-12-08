@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faPlus, faTableList, faTableColumns, faCircleInfo } from "@fortawesome/free-solid-svg-icons";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -23,10 +23,8 @@ export default function AllTasksPage() {
   const inNoTeam = !isLead && !!currentUserId && members.length > 0 && !teams.some((t) => t.member_ids.includes(currentUserId));
   // People in just one team see that team's fields here too; otherwise the common columns.
   const onlyTeam = !isLead && teams.length === 1 ? teams[0].id : undefined;
-  // Remembers Table or Kanban on this browser.
-  const [view, setViewState] = useState<"table" | "kanban">("kanban");
-  useEffect(() => { try { if (localStorage.getItem("vividview-tasks-view") === "table") setViewState("table"); } catch {} }, []);
-  const setView = (v: "table" | "kanban") => { setViewState(v); try { localStorage.setItem("vividview-tasks-view", v); } catch {} };
+  // Always opens on Kanban.
+  const [view, setView] = useState<"table" | "kanban">("kanban");
   // The CEO doesn't do tasks: Everyone, plus a Mentions inbox, instead of "My work".
   const isCeo = useShellProfile()?.role === "super_admin";
   const [mineOnly, setMineOnly] = useState(!isCeo);

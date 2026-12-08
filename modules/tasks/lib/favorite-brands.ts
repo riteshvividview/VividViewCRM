@@ -33,12 +33,40 @@ function write(user: string, list: string[]) {
   listeners.forEach((l) => l());
 }
 
-let saving: Promise<void> = Promise.resolve();
-let waiting = 0;
+/** Stars clicked but not saved yet (true = add). */
+const pending = new Map<string, boolean>();
+let saving = false;
+const withChanges = (list: string[], changes: Map<string, boolean>) => {
+  const same = list.filter((x) => changes.get(x) !== false);
+  return [...same, ...[...changes].filter(([k, add]) => add && !same.includes(k)).map(([k]) => k)];
+};
+
+/** The first click saves at once; clicks made meanwhile go together in the next save. */
+async function save(user: string) {
+  if (saving) return;
+  saving = true;
+  while (pending.size) {
+    const batch = new Map(pending);
+    pending.clear();
+    let error: string | null = null;
+    try {
+      // On top of what the account holds now: it may have changed on another device.
+      const { data, error: e } = await createClient().auth.getUser();
+      const saved = clean(data.user?.user_metadata?.favorite_brands), next = withChanges(saved, batch);
+      error = e?.message ?? (next.join() === saved.join() ? null : await saveAccountMeta({ favorite_brands: next }));
+    } catch { error = "offline"; }
+    if (error) {
+      // Put back what wasn't saved, except stars clicked again since.
+      write(user, withChanges(read(user), new Map([...batch].filter(([k]) => !pending.has(k)).map(([k, add]) => [k, !add]))));
+      toast.error("Could not save your favorite. Please try again.");
+    }
+  }
+  saving = false;
+}
 
 /** The account's saved favorites, read once per page load. */
 export function cacheFavoriteBrands(user: string, saved: unknown) {
-  if (!waiting) write(user, clean(saved));
+  if (!saving) write(user, clean(saved));
 }
 
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
@@ -50,22 +78,9 @@ export function useFavoriteBrands() {
   const toggle = useCallback((id: string) => {
     if (!user) return;
     const key = short(id), add = !read(user).includes(key);
-    const apply = (l: string[]) => (add ? [...l.filter((x) => x !== key), key] : l.filter((x) => x !== key));
-    write(user, apply(read(user)));
-    waiting++;
-    // One after another, each on top of what the account holds now (it may have changed on another device).
-    saving = saving.then(async () => {
-      let error: string | null = null;
-      try {
-        const { data, error: e } = await createClient().auth.getUser();
-        error = e?.message ?? await saveAccountMeta({ favorite_brands: apply(clean(data.user?.user_metadata?.favorite_brands)) });
-      } catch { error = "offline"; }
-      waiting--;
-      if (error) {
-        write(user, add ? read(user).filter((x) => x !== key) : [...read(user), key]);
-        toast.error("Could not save your favorite. Please try again.");
-      }
-    });
+    write(user, withChanges(read(user), new Map([[key, add]])));
+    pending.set(key, add);
+    void save(user);
   }, [user]);
   return { isFavorite, toggle };
 }

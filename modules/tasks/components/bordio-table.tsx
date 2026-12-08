@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faComment } from "@fortawesome/free-regular-svg-icons";
 import {
-  faPaperclip, faChevronDown, faPlus, faGear, faPen, faXmark, faCheck, faLock, faRotateLeft, faCalendar, faBullseye, faUsers,
+  faPaperclip, faChevronDown, faPlus, faGear, faPen, faXmark, faCheck, faLock, faRotateLeft, faCalendar, faBullseye, faUsers, faSort, faArrowDownWideShort, faArrowUpShortWide,
 } from "@fortawesome/free-solid-svg-icons";
 import { toast } from "sonner";
 import type { BoardColumn, Task, TaskPriority, TaskStatus } from "../types";
@@ -56,13 +56,19 @@ const COLUMNS: (Col & { id: BuiltIn })[] = [
 const STORE = "vividview-task-table";
 /** The common table starts without Scheduled; a team's table starts with everything the team uses. */
 const setupFor = (teamId?: string) => ({ store: teamId ? `${STORE}:${teamId}` : STORE, hidden: (teamId ? [] : ["planned"]) as ColId[] });
-interface Layout { widths: Partial<Record<ColId, number>>; hidden: ColId[] }
+interface Layout { widths: Partial<Record<ColId, number>>; hidden: ColId[]; sort?: StatusSort }
+
+/** Sort by status: in the order of work, the other way round, or one status on top. */
+type StatusSort = "asc" | "desc" | TaskStatus;
+const STATUSES = Object.keys(STATUS_CONFIG) as TaskStatus[];
+const OPEN_STATUSES = STATUSES.filter((s) => s !== "done");
+const statusRank = (s: TaskStatus, sort: StatusSort) => (s === sort ? -1 : sort === "desc" ? -STATUSES.indexOf(s) : STATUSES.indexOf(s));
 
 function loadLayout(teamId?: string): Layout {
   const { store, hidden } = setupFor(teamId);
   try {
     const raw = JSON.parse(localStorage.getItem(store) ?? "null");
-    if (raw && typeof raw === "object") return { widths: raw.widths ?? {}, hidden: Array.isArray(raw.hidden) ? raw.hidden : hidden };
+    if (raw && typeof raw === "object") return { widths: raw.widths ?? {}, hidden: Array.isArray(raw.hidden) ? raw.hidden : hidden, sort: raw.sort === "asc" || raw.sort === "desc" || OPEN_STATUSES.includes(raw.sort) ? raw.sort : undefined };
   } catch {}
   return { widths: {}, hidden };
 }
@@ -91,10 +97,12 @@ export function BordioTable({ tasks, columns, onOpen, onCreate, selectedId, olde
   const visibleCols = allCols.filter((c) => c.fixed || !layout.hidden.includes(c.id));
   const width = (id: ColId) => layout.widths[id] ?? allCols.find((c) => c.id === id)?.width ?? 120;
 
+  const sort = layout.hidden.includes("status") ? undefined : layout.sort;
   const { open, closed } = useMemo(() => ({
-    open: tasks.filter((t) => t.status !== "done").sort((a, b) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999")),
+    // By deadline; with a status sort, by deadline within each status.
+    open: tasks.filter((t) => t.status !== "done").sort((a, b) => (sort ? statusRank(a.status, sort) - statusRank(b.status, sort) : 0) || (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999")),
     closed: tasks.filter((t) => t.status === "done").sort((a, b) => (b.completed_at ?? "").localeCompare(a.completed_at ?? "")),
-  }), [tasks]);
+  }), [tasks, sort]);
 
   const settings = (
     <DropdownMenu>
@@ -127,7 +135,7 @@ export function BordioTable({ tasks, columns, onOpen, onCreate, selectedId, olde
     }) };
   return (
     <div className="overflow-x-auto overflow-y-hidden pb-1">
-      <Group title="Open tasks" tasks={open} onCreate={onCreate} {...shared} />
+      <Group title="Open tasks" tasks={open} onCreate={onCreate} {...shared} sort={sort} onSort={(s) => update((l) => ({ ...l, sort: s }))} />
       <Group title="Closed tasks" tasks={closed} defaultOpen={closed.length <= 50} {...shared} footer={<OlderClosedButton override={olderClosed} />} />
     </div>
   );
@@ -148,7 +156,9 @@ function OlderClosedButton({ override }: { override?: OlderClosed }) {
   );
 }
 
-function Group({ title, tasks, columns, onOpen, onCreate, selectedId, defaultOpen = true, cols, width, onResize, settings, footer }: {
+function Group({ title, tasks, columns, onOpen, onCreate, selectedId, defaultOpen = true, cols, width, onResize, settings, footer, sort, onSort }: {
+  /** Status sorting (open tasks only: closed ones are all Done). */
+  sort?: StatusSort; onSort?: (s?: StatusSort) => void;
   footer?: React.ReactNode;
   title: string; tasks: Task[]; columns?: BoardColumn[]; onOpen: (t: Task) => void; onCreate?: () => void; selectedId?: string | null; defaultOpen?: boolean;
   cols: Col[]; width: (id: ColId) => number; onResize: (id: ColId, w: number | null) => void; settings: React.ReactNode;
@@ -172,7 +182,7 @@ function Group({ title, tasks, columns, onOpen, onCreate, selectedId, defaultOpe
               <tr className="border-b text-left text-xs text-muted-foreground">
                 {cols.map((c) => (
                   <th key={c.id} className={cn("relative select-none py-2 font-normal", c.id === "title" ? "pl-9 pr-2" : "px-2")}>
-                    <span className="block truncate">{c.label}</span>
+                    {c.id === "status" && onSort ? <StatusSortMenu sort={sort} onSort={onSort} /> : <span className="block truncate">{c.label}</span>}
                     <ResizeHandle current={width(c.id)} min={c.min} label={c.label} onResize={(w) => onResize(c.id, w)} />
                   </th>
                 ))}
@@ -195,6 +205,33 @@ function Group({ title, tasks, columns, onOpen, onCreate, selectedId, defaultOpe
         </div>
       )}
     </div>
+  );
+}
+
+/** The Status heading: hover shows the sort icon, click opens the choices. */
+function StatusSortMenu({ sort, onSort }: { sort?: StatusSort; onSort: (s?: StatusSort) => void }) {
+  const item = (v: StatusSort, label: React.ReactNode) => (
+    <DropdownMenuCheckboxItem key={v} checked={sort === v} onCheckedChange={() => onSort(sort === v ? undefined : v)} className="gap-2 text-[13px]">{label}</DropdownMenuCheckboxItem>
+  );
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" aria-label="Sort by status" title="Sort by status"
+          className={cn("group/sort -mx-1 flex max-w-full items-center gap-1.5 rounded px-1 py-0.5 hover:bg-muted hover:text-foreground data-[state=open]:bg-muted", sort && "font-medium text-primary")}>
+          <span className="truncate">Status</span>
+          <FontAwesomeIcon icon={!sort ? faSort : sort === "desc" ? faArrowDownWideShort : faArrowUpShortWide}
+            className={cn("h-3 w-3 shrink-0", !sort && "opacity-40 group-hover/sort:opacity-100")} />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-64">
+        {item("asc", <><FontAwesomeIcon icon={faArrowUpShortWide} className="h-3 w-3 text-muted-foreground" />Ascending (To Do first)</>)}
+        {item("desc", <><FontAwesomeIcon icon={faArrowDownWideShort} className="h-3 w-3 text-muted-foreground" />Descending (In Review first)</>)}
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">Show first</DropdownMenuLabel>
+        {OPEN_STATUSES.map((s) => item(s, <><StatusIcon status={s} />{STATUS_CONFIG[s].label}</>))}
+        {sort && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => onSort(undefined)} className="text-[13px]"><FontAwesomeIcon icon={faRotateLeft} className="mr-2 h-3 w-3" />Clear sorting</DropdownMenuItem></>}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

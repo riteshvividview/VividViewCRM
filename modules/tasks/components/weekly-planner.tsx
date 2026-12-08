@@ -32,7 +32,6 @@ function AddHere({ onClick, label = "Add task" }: { onClick: () => void; label?:
 
 type Mode = "kanban" | "table" | "planner";
 const MODES = [["kanban", "Kanban board", faTableColumns], ["table", "Table view", faTableList], ["planner", "Planner", faCalendar]] as const;
-const MODE_KEY = "vividview-mywork-view";
 const COLUMNS: KanbanColumn[] = (Object.keys(STATUS_CONFIG) as TaskStatus[]).map((s) => ({ id: s, name: STATUS_CONFIG[s].label, status_key: s }));
 
 /** Weekly planner: 7 day columns, drag & drop, inline add and a waiting list. */
@@ -51,13 +50,8 @@ export function WeeklyPlanner({ projectId, teamId, title = "Planner", tasks: giv
   const [brand, setBrand] = useState<string>("all");
   const { today, weekStart, setWeekStart } = useWeek();
   const isCeo = useShellProfile()?.role === "super_admin";
-  // My work opens on Kanban (the CEO's Planner on the week); the last choice is remembered on this browser.
-  const [mode, setModeState] = useState<Mode>(modes && !isCeo ? "kanban" : "planner");
-  useEffect(() => {
-    if (!modes) return;
-    try { const m = MODES.find(([v]) => v === localStorage.getItem(MODE_KEY)); if (m) setModeState(m[0]); } catch {}
-  }, [modes]);
-  const setMode = (m: Mode) => { setModeState(m); try { localStorage.setItem(MODE_KEY, m); } catch {} };
+  // My work always opens on Kanban (the CEO's Planner on the week).
+  const [mode, setMode] = useState<Mode>(modes && !isCeo ? "kanban" : "planner");
   const week = mode === "planner";
   // The CEO doesn't do tasks: the planner opens on everyone.
   const [scope, setScope] = useState<Scope>(projectId || teamId || isCeo ? "all" : "me");

@@ -37,7 +37,7 @@ export function TeamView({ teamId }: { teamId: string }) {
   const search = useSearchParams();
   const { tasks, members, types, projects, teams, refreshTeams, fieldsOf, isLead, readOnly, currentUserId, openQuickAdd, openTask, updateTask } = useTasksContext();
   const [tool, setTool] = useState<Tool>((search.get("tool") as Tool) || "tasks");
-  const [view, setView] = useState<"table" | "kanban">(search.get("view") === "kanban" ? "kanban" : "table");
+  const [view, setView] = useState<"table" | "kanban">(search.get("view") === "table" ? "table" : "kanban");
   const [showTools, setShowTools] = useState(true);
   // "My work" (the default): only the tasks this person has. The CEO doesn't do tasks, so there's no switch for them.
   const isCeo = useShellProfile()?.role === "super_admin";
@@ -55,7 +55,9 @@ export function TeamView({ teamId }: { teamId: string }) {
     if (res.ok) setTeamMembers((await res.json()).members ?? []);
     else setTeamMembers([]);
   }, [teamId]);
-  useEffect(() => { loadMembers(); }, [loadMembers, team?.member_ids.length]);
+  // Emails and roles are only shown on Members, so they load when it opens or the members change.
+  const memberKey = team?.member_ids.join();
+  useEffect(() => { if (tool === "members") loadMembers(); }, [tool, loadMembers, memberKey]);
 
   // Keep tool / view in the URL (shareable, survives refresh).
   useEffect(() => {
@@ -220,7 +222,7 @@ export function TeamView({ teamId }: { teamId: string }) {
       <TeamDialog
         open={editOpen} team={team} members={members}
         onClose={() => setEditOpen(false)}
-        onSaved={() => { setEditOpen(false); refreshTeams(); loadMembers(); }}
+        onSaved={() => { setEditOpen(false); refreshTeams(); }}
         onDeleted={() => { setEditOpen(false); refreshTeams(); toast.success("Team deleted"); router.push("/dashboard/actions/teams"); }}
       />
     </div>
