@@ -39,9 +39,9 @@ export function TeamView({ teamId }: { teamId: string }) {
   const [tool, setTool] = useState<Tool>((search.get("tool") as Tool) || "tasks");
   const [view, setView] = useState<"table" | "kanban">(search.get("view") === "kanban" ? "kanban" : "table");
   const [showTools, setShowTools] = useState(true);
-  // "My work": only the tasks this person has. The CEO doesn't do tasks, so there's no switch for them.
+  // "My work" (the default): only the tasks this person has. The CEO doesn't do tasks, so there's no switch for them.
   const isCeo = useShellProfile()?.role === "super_admin";
-  const [mine, setMine] = useState(search.get("mine") === "1");
+  const [mine, setMine] = useState(search.get("mine") !== "0");
   const mineOnly = mine && !isCeo;
   const [brand, setBrand] = useState("all");
   const [filters, setFilters] = useState<TaskFilterState>(EMPTY_FILTERS);
@@ -61,9 +61,9 @@ export function TeamView({ teamId }: { teamId: string }) {
   useEffect(() => {
     const qs = new URLSearchParams(window.location.search);
     qs.set("tool", tool); if (tool === "tasks") qs.set("view", view); else qs.delete("view");
-    if (mineOnly) qs.set("mine", "1"); else qs.delete("mine");
+    if (!mine) qs.set("mine", "0"); else qs.delete("mine");
     window.history.replaceState(null, "", `${window.location.pathname}?${qs}`);
-  }, [tool, view, mineOnly]);
+  }, [tool, view, mine]);
 
   const teamTasks = useMemo(() => tasks.filter((t) => t.team_id === teamId), [tasks, teamId]);
   const visible = useMemo(() => applyTaskFilters(
@@ -127,7 +127,7 @@ export function TeamView({ teamId }: { teamId: string }) {
             )}
             {tool === "tasks" && !isCeo && (
               <div className="flex rounded-full bg-muted p-1">
-                {([[false, "Everyone"], [true, "My work"]] as const).map(([v, label]) => (
+                {([[true, "My work"], [false, "Everyone"]] as const).map(([v, label]) => (
                   <button key={label} aria-pressed={mineOnly === v} onClick={() => { setMine(v); if (v) setFilters((f) => ({ ...f, assignees: [] })); }}
                     className={cn("rounded-full px-3.5 py-1.5 text-[13px] font-medium", mineOnly === v ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>{label}</button>
                 ))}
