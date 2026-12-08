@@ -223,9 +223,9 @@ function StatusSortMenu({ sort, onSort }: { sort?: StatusSort; onSort: (s?: Stat
             className={cn("h-3 w-3 shrink-0", !sort && "opacity-40 group-hover/sort:opacity-100")} />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-64">
+      <DropdownMenuContent align="start" className="w-72">
         {item("asc", <><FontAwesomeIcon icon={faArrowUpShortWide} className="h-3 w-3 text-muted-foreground" />Ascending (To Do first)</>)}
-        {item("desc", <><FontAwesomeIcon icon={faArrowDownWideShort} className="h-3 w-3 text-muted-foreground" />Descending (In Review first)</>)}
+        {item("desc", <><FontAwesomeIcon icon={faArrowDownWideShort} className="h-3 w-3 text-muted-foreground" />Descending (Client Changes first)</>)}
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">Show first</DropdownMenuLabel>
         {OPEN_STATUSES.map((s) => item(s, <><StatusIcon status={s} />{STATUS_CONFIG[s].label}</>))}

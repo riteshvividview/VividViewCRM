@@ -7,6 +7,7 @@ import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContai
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useShellProfile } from "@/lib/supabase/profile-context";
+import { StatusTimeReport } from "@/modules/tasks/components/status-time-report";
 import { cn } from "@/lib/utils";
 
 interface Brand { id: string; name: string; color: string | null; open: number; overdue: number; on_hold: number; done: number }
@@ -60,6 +61,7 @@ export default function ReportsPage() {
   const [team, setTeam] = useState("all");
   const [data, setData] = useState<Report | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
@@ -109,7 +111,7 @@ export default function ReportsPage() {
               <SelectItem value="90">Last 90 days</SelectItem>
             </SelectContent>
           </Select>
-          <Button variant="outline" size="sm" className="h-9" onClick={load} disabled={loading} aria-label="Refresh">
+          <Button variant="outline" size="sm" className="h-9" onClick={() => { void load(); setVersion((v) => v + 1); }} disabled={loading} aria-label="Refresh">
             <FontAwesomeIcon icon={faArrowsRotate} className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
           </Button>
         </div>
@@ -225,6 +227,8 @@ export default function ReportsPage() {
               </div>
             )}
           </Card>
+
+          <StatusTimeReport days={days} team={team} version={version} />
 
           <div className="grid gap-4 lg:grid-cols-3">
             <Card title="Overdue">

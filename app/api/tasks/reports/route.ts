@@ -80,7 +80,7 @@ export async function GET(request: NextRequest) {
   }
 
   // Open work by status.
-  const status = ["todo", "in_progress", "client_changes", "waiting"].map((s) => ({ status: s, count: rows.filter((r) => open(r) && r.status === s).length }));
+  const status = ["todo", "in_progress", "waiting", "client_changes"].map((s) => ({ status: s, count: rows.filter((r) => open(r) && r.status === s).length }));
 
   // Per brand.
   const brands = new Map<string, { id: string; name: string; color: string | null; open: number; overdue: number; on_hold: number; done: number }>();

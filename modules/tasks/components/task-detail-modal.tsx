@@ -22,6 +22,7 @@ import { DateInput } from "./date-input";
 import { AssigneePicker, AssigneeAvatar } from "./assignee-picker";
 import { BrandPicker } from "./brand-picker";
 import { RichTextEditor } from "./rich-text-editor";
+import { TaskStatusTime } from "./task-status-time";
 import { TaskFiles } from "./task-files";
 import { TaskChat } from "./task-chat";
 import { TypeManagerDialog } from "./type-manager";
@@ -425,6 +426,8 @@ export function TaskDetailModal(props: Props) {
                 )}
               </fieldset>
             </div>
+
+            {isCeo && <TaskStatusTime key={`time-${task.id}`} taskId={task.id} refreshKey={`${task.status}|${task.hold_at ?? ""}`} />}
 
             {/* Description */}
             {on("description", !!task.description) && <section className="border-t px-4 py-4 sm:px-6">

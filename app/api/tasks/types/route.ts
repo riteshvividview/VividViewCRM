@@ -19,7 +19,7 @@ export async function GET() {
   const ctx = await getAuthContext();
   if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const admin = adminClient();
-  let { data, error } = await admin.from("task_types").select(SELECT).eq("workspace_id", ctx.workspaceId).order("position");
+  let { data, error } = await admin.from("task_types").select(SELECT).eq("workspace_id", ctx.workspaceId).order("position").order("name");
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
   if (!data?.length) {
     const seeded = await admin.from("task_types").upsert(
@@ -42,15 +42,15 @@ export async function POST(request: NextRequest) {
   const name = (body.name ?? "").trim();
   if (!name) return NextResponse.json({ error: "Name is required" }, { status: 400 });
   const admin = adminClient();
-  const { count } = await admin.from("task_types").select("id", { count: "exact", head: true }).eq("workspace_id", ctx.workspaceId);
+  const { data: last } = await admin.from("task_types").select("position").eq("workspace_id", ctx.workspaceId).order("position", { ascending: false }).limit(1).maybeSingle();
   const { data, error } = await admin.from("task_types").insert({
-    workspace_id: ctx.workspaceId, name, color: body.color ?? "#5b6472", position: count ?? 0,
+    workspace_id: ctx.workspaceId, name, color: body.color ?? "#5b6472", position: (last?.position ?? -1) + 1,
   }).select(SELECT).single();
   if (error) return NextResponse.json({ error: error.message.includes("duplicate") ? "A type with this name exists" : error.message }, { status: 400 });
   return NextResponse.json({ type: data });
 }
 
-/** PATCH { id, name?, color? } */
+/** PATCH { id, name?, color? } changes one type; PATCH { order: [typeId…] } puts them in this order for everyone. */
 export async function PATCH(request: NextRequest) {
   const ctx = await getAuthContext();
   if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -58,6 +58,17 @@ export async function PATCH(request: NextRequest) {
   syncWorkspace(ctx.workspaceId);
   if (!isHR(ctx.role) && ctx.role !== "team_lead") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const body = await request.json().catch(() => ({}));
+  if (Array.isArray(body.order)) {
+    const admin = adminClient();
+    const { data: types, error } = await admin.from("task_types").select("id").eq("workspace_id", ctx.workspaceId).order("position").order("name");
+    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    const known = (types ?? []).map((t) => t.id as string);
+    const asked = [...new Set<string>(body.order)].filter((id) => known.includes(id));
+    const order = [...asked, ...known.filter((id) => !asked.includes(id))];
+    const saved = await Promise.all(order.map((id, i) => admin.from("task_types").update({ position: i }).eq("id", id)));
+    const failed = saved.find((r) => r.error)?.error;
+    return failed ? NextResponse.json({ error: failed.message }, { status: 400 }) : NextResponse.json({ ok: true });
+  }
   const update: Record<string, unknown> = {};
   if (typeof body.name === "string" && body.name.trim()) update.name = body.name.trim();
   if (typeof body.color === "string") update.color = body.color;
