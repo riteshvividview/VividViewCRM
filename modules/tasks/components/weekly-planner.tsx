@@ -50,8 +50,8 @@ export function WeeklyPlanner({ projectId, teamId, title = "Planner", tasks: giv
   const [brand, setBrand] = useState<string>("all");
   const { today, weekStart, setWeekStart } = useWeek();
   const isCeo = useShellProfile()?.role === "super_admin";
-  // My work always opens on Kanban (the CEO's Planner on the week).
-  const [mode, setMode] = useState<Mode>(modes && !isCeo ? "kanban" : "planner");
+  // My work (the CEO's Planner) always opens on Kanban.
+  const [mode, setMode] = useState<Mode>(modes ? "kanban" : "planner");
   const week = mode === "planner";
   // The CEO doesn't do tasks: the planner opens on everyone.
   const [scope, setScope] = useState<Scope>(projectId || teamId || isCeo ? "all" : "me");
