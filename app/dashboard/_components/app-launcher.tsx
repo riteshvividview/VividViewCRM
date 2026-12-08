@@ -6,6 +6,7 @@ import { ArrowUpRight, Users, CircleCheck, Handshake, Receipt, ShieldCheck, Spar
 import { useShellProfile, useAllowedModuleIds, useFeature } from "@/lib/supabase/profile-context";
 import { getAllowedApps, getComingSoonApps, getAppHome, type AppId, type ModuleId } from "@/lib/rbac/modules";
 import { useToday } from "@/modules/tasks/hooks/use-today";
+import type { UserRole } from "@/types";
 import { cn } from "@/lib/utils";
 import { GameTile } from "@/components/game/game-tile";
 
@@ -67,7 +68,7 @@ export function AppLauncher() {
           {apps.map((app, i) => {
             const Icon = ICONS[app.icon] ?? Users;
             const style = STYLE[app.id];
-            const href = getAppHome(app.id, allowed) ?? "/dashboard";
+            const href = getAppHome(app.id, allowed, (profile?.role ?? "employee") as UserRole) ?? "/dashboard";
             return (
               <Link
                 key={app.id}

@@ -45,7 +45,7 @@ function useBreadcrumb(role: UserRole, allowedModuleIds: ModuleId[]) {
   );
   const appId = getAppForPath(pathname);
   const app = APPS.find((a) => a.id === appId);
-  const appHome = app ? getAppHome(app.id, allowedSet) : null;
+  const appHome = app ? getAppHome(app.id, allowedSet, role) : null;
 
   const crumbs: { label: string; href: string }[] = [];
   if (app && appHome) crumbs.push({ label: app.label, href: appHome });
@@ -55,7 +55,7 @@ function useBreadcrumb(role: UserRole, allowedModuleIds: ModuleId[]) {
   for (const seg of segments) {
     path += "/" + seg;
     if (path === "/dashboard" || path === appHome) continue;
-    if (appHome && appHome.startsWith(path + "/")) continue; // parent of the app home
+    if (path !== pathname && appHome?.startsWith(path + "/")) continue; // parent of the app home
     const navItem = navItems.find((i) => i.href === path);
     crumbs.push({
       label: navItem?.label ?? (UUID_RE.test(seg) ? "Details" : seg.charAt(0).toUpperCase() + seg.slice(1).replace(/-/g, " ")),

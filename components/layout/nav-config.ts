@@ -29,7 +29,7 @@ export function getNavGroups(allowedModules: Set<ModuleId>, role: UserRole, app?
       items: [
         { id: "launcher", href: "/dashboard", icon: "LayoutGrid", label: "All Apps" },
         ...getAllowedApps(allowedModules).map((a) => ({
-          id: "app-" + a.id, href: getAppHome(a.id, allowedModules) ?? "/dashboard", icon: a.icon, label: a.label,
+          id: "app-" + a.id, href: getAppHome(a.id, allowedModules, role) ?? "/dashboard", icon: a.icon, label: a.label,
         })),
       ],
     });

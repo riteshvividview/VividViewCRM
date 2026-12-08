@@ -35,7 +35,7 @@ const MODES = [["kanban", "Kanban board", faTableColumns], ["table", "Table view
 const COLUMNS: KanbanColumn[] = (Object.keys(STATUS_CONFIG) as TaskStatus[]).map((s) => ({ id: s, name: STATUS_CONFIG[s].label, status_key: s }));
 
 /** Weekly planner: 7 day columns, drag & drop, inline add and a waiting list. */
-export function WeeklyPlanner({ projectId, teamId, title = "Planner", tasks: given, onWeek, modes }: {
+export function WeeklyPlanner({ projectId, teamId, title = "Planner", tasks: given, onWeek, modes: withModes }: {
   projectId?: string; teamId?: string; title?: string;
   /** Tasks to show instead of the person's own list (a brand shows every team's tasks). */
   tasks?: Task[];
@@ -50,7 +50,8 @@ export function WeeklyPlanner({ projectId, teamId, title = "Planner", tasks: giv
   const [brand, setBrand] = useState<string>("all");
   const { today, weekStart, setWeekStart } = useWeek();
   const isCeo = useShellProfile()?.role === "super_admin";
-  // My work (the CEO's Planner) always opens on Kanban.
+  // My work always opens on Kanban. The CEO's Planner is only the week: their Tasks page already has Kanban and Table.
+  const modes = withModes && !isCeo;
   const [mode, setMode] = useState<Mode>(modes ? "kanban" : "planner");
   const week = mode === "planner";
   // The CEO doesn't do tasks: the planner opens on everyone.
@@ -157,7 +158,7 @@ export function WeeklyPlanner({ projectId, teamId, title = "Planner", tasks: giv
     <div className="flex flex-col h-[calc(100vh-7.5rem)] min-h-[520px]">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-2 pb-3">
-        <h1 className="text-lg font-semibold mr-2">{modes && !isCeo ? "My work" : title}</h1>
+        <h1 className="text-lg font-semibold mr-2">{modes ? "My work" : title}</h1>
         {modes && (
           <div className="flex rounded-full bg-muted p-1">
             {MODES.map(([v, label, icon]) => (

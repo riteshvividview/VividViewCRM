@@ -8,6 +8,8 @@ import {
   DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { getAllowedApps, getAppHome, type AppId, type ModuleId } from "@/lib/rbac/modules";
+import { useShellProfile } from "@/lib/supabase/profile-context";
+import type { UserRole } from "@/types";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<string, React.ElementType> = { Users, CircleCheck, Handshake, Receipt, ShieldCheck };
@@ -33,10 +35,11 @@ export function AppSwitcher({ currentApp, allowedModuleIds, collapsed }: {
 }) {
   const router = useRouter();
   const alt = useAltLabel();
+  const role = (useShellProfile()?.role ?? "employee") as UserRole;
   const allowed = useMemo(() => new Set<ModuleId>(allowedModuleIds), [allowedModuleIds]);
   const apps = useMemo(
-    () => getAllowedApps(allowed).map((a) => ({ ...a, href: getAppHome(a.id, allowed) ?? "/dashboard" })),
-    [allowed],
+    () => getAllowedApps(allowed).map((a) => ({ ...a, href: getAppHome(a.id, allowed, role) ?? "/dashboard" })),
+    [allowed, role],
   );
 
   useEffect(() => {

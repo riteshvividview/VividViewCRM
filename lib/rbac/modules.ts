@@ -259,9 +259,9 @@ export const MODULES: Module[] = [
     defaultRoles: ["super_admin", "hr", "team_lead", "employee"],
     nav: { groupId: "tasks", groupLabel: "Tasks", items: [
       { id: "actions",        href: "/dashboard/actions",          icon: "CalendarDays",  label: "My work",  roles: ["hr", "team_lead", "employee"] },
-      { id: "actions-ceo",    href: "/dashboard/actions",          icon: "CalendarDays",  label: "Planner",  roles: ["super_admin"] },
       { id: "task-schedule",  href: "/dashboard/actions/calendar", icon: "Clock",         label: "Schedule", roles: ["hr", "team_lead", "employee"] },
       { id: "task-all",       href: "/dashboard/actions/tasks",    icon: "CircleCheck",   label: "Tasks" },
+      { id: "actions-ceo",    href: "/dashboard/actions",          icon: "CalendarDays",  label: "Planner",  roles: ["super_admin"] },
       { id: "task-team",      href: "/dashboard/actions/teams",    icon: "Users",         label: "Team" },
       { id: "task-projects",  href: "/dashboard/actions/brands",   icon: "Tag",           label: "Brands" },
       { id: "task-storage",   href: "/dashboard/actions/storage",  icon: "HardDrive",     label: "Storage",  roles: ["super_admin"] },
@@ -382,8 +382,8 @@ export function isComingSoonApp(appId: AppId | null): boolean {
   return !!appId && !!APPS.find((a) => a.id === appId)?.comingSoon;
 }
 
-// First nav href of an app the user can access — the app's entry point.
-export function getAppHome(appId: AppId, allowedModules: Set<ModuleId>): string | null {
+// First menu item of an app that this role sees — the app's entry point.
+export function getAppHome(appId: AppId, allowedModules: Set<ModuleId>, role: UserRole): string | null {
   const mod = MODULES.find((m) => m.app === appId && allowedModules.has(m.id) && !isModuleOff(m));
-  return mod?.nav.items[0]?.href ?? null;
+  return mod?.nav.items.find((i) => !i.roles || i.roles.includes(role))?.href ?? null;
 }
