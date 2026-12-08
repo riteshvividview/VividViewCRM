@@ -14,9 +14,10 @@ import { BordioTable } from "./bordio-table";
 import { WeeklyPlanner } from "./weekly-planner";
 import { TaskFilters, applyTaskFilters, EMPTY_FILTERS, type TaskFilterState } from "./task-filters";
 import { TeamDialog } from "./team-dialog";
-import { STATUS_CONFIG, canBeAssigned, type TaskStatus } from "../types";
+import { STATUS_CONFIG, canBeAssigned, isMine, type TaskStatus } from "../types";
 import { statusAllowed } from "../lib/team-fields";
 import { initials } from "../lib/bordio";
+import { useShellProfile } from "@/lib/supabase/profile-context";
 import { cn } from "@/lib/utils";
 
 type Tool = "tasks" | "calendar" | "members";
@@ -34,10 +35,14 @@ const ROLE_LABEL: Record<string, string> = { super_admin: "CEO", team_lead: "Tea
 export function TeamView({ teamId }: { teamId: string }) {
   const router = useRouter();
   const search = useSearchParams();
-  const { tasks, members, types, projects, teams, refreshTeams, fieldsOf, isLead, readOnly, openQuickAdd, openTask, updateTask } = useTasksContext();
+  const { tasks, members, types, projects, teams, refreshTeams, fieldsOf, isLead, readOnly, currentUserId, openQuickAdd, openTask, updateTask } = useTasksContext();
   const [tool, setTool] = useState<Tool>((search.get("tool") as Tool) || "tasks");
   const [view, setView] = useState<"table" | "kanban">(search.get("view") === "kanban" ? "kanban" : "table");
   const [showTools, setShowTools] = useState(true);
+  // "My work": only the tasks this person has. The CEO doesn't do tasks, so there's no switch for them.
+  const isCeo = useShellProfile()?.role === "super_admin";
+  const [mine, setMine] = useState(search.get("mine") === "1");
+  const mineOnly = mine && !isCeo;
   const [brand, setBrand] = useState("all");
   const [filters, setFilters] = useState<TaskFilterState>(EMPTY_FILTERS);
   const [teamMembers, setTeamMembers] = useState<TeamMemberRow[] | null>(null);
@@ -56,13 +61,14 @@ export function TeamView({ teamId }: { teamId: string }) {
   useEffect(() => {
     const qs = new URLSearchParams(window.location.search);
     qs.set("tool", tool); if (tool === "tasks") qs.set("view", view); else qs.delete("view");
+    if (mineOnly) qs.set("mine", "1"); else qs.delete("mine");
     window.history.replaceState(null, "", `${window.location.pathname}?${qs}`);
-  }, [tool, view]);
+  }, [tool, view, mineOnly]);
 
   const teamTasks = useMemo(() => tasks.filter((t) => t.team_id === teamId), [tasks, teamId]);
   const visible = useMemo(() => applyTaskFilters(
-    teamTasks.filter((t) => brand === "all" || (brand === "none" ? !t.project_id : t.project_id === brand)), filters,
-  ), [teamTasks, brand, filters]);
+    teamTasks.filter((t) => (!mineOnly || isMine(t, currentUserId)) && (brand === "all" || (brand === "none" ? !t.project_id : t.project_id === brand))), filters,
+  ), [teamTasks, brand, filters, mineOnly, currentUserId]);
   const people = useMemo(() => members.filter((m) => team?.member_ids.includes(m.id)), [members, team]);
 
   if (!team) {
@@ -116,6 +122,14 @@ export function TeamView({ teamId }: { teamId: string }) {
                   <button key={v} onClick={() => setView(v)} className={cn("flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[13px] font-medium", view === v ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>
                     <FontAwesomeIcon icon={icon} className="h-3.5 w-3.5" />{label}
                   </button>
+                ))}
+              </div>
+            )}
+            {tool === "tasks" && !isCeo && (
+              <div className="flex rounded-full bg-muted p-1">
+                {([[false, "Everyone"], [true, "My work"]] as const).map(([v, label]) => (
+                  <button key={label} aria-pressed={mineOnly === v} onClick={() => { setMine(v); if (v) setFilters((f) => ({ ...f, assignees: [] })); }}
+                    className={cn("rounded-full px-3.5 py-1.5 text-[13px] font-medium", mineOnly === v ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>{label}</button>
                 ))}
               </div>
             )}

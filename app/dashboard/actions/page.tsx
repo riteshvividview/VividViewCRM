@@ -3,5 +3,5 @@
 import { WeeklyPlanner } from "@/modules/tasks/components/weekly-planner";
 
 export default function PlannerPage() {
-  return <WeeklyPlanner />;
+  return <WeeklyPlanner modes />;
 }

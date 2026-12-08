@@ -9,7 +9,7 @@ import { useTasksContext } from "@/modules/tasks/context/tasks-context";
 import { BordioKanban, type KanbanColumn } from "@/modules/tasks/components/bordio-kanban";
 import { BordioTable } from "@/modules/tasks/components/bordio-table";
 import { TaskFilters, applyTaskFilters, EMPTY_FILTERS, type TaskFilterState } from "@/modules/tasks/components/task-filters";
-import { STATUS_CONFIG, canBeAssigned, type TaskStatus } from "@/modules/tasks/types";
+import { STATUS_CONFIG, canBeAssigned, isMine, type TaskStatus } from "@/modules/tasks/types";
 import { cn } from "@/lib/utils";
 import { MentionsInbox } from "@/modules/tasks/components/mentions-inbox";
 import { useShellProfile } from "@/lib/supabase/profile-context";
@@ -52,7 +52,7 @@ export default function AllTasksPage() {
   const newIn = taskTeams.some((t) => t.id === pickedTeam) ? { team_id: pickedTeam } : {};
 
   const visible = useMemo(() => {
-    const scoped = mineOnly ? tasks.filter((t) => t.assignees.some((a) => a.id === currentUserId) || (!t.assignees.length && t.created_by === currentUserId)) : tasks;
+    const scoped = mineOnly ? tasks.filter((t) => isMine(t, currentUserId)) : tasks;
     return applyTaskFilters(scoped.filter((t) => team === "all" || (team === "none" ? !t.team_id : t.team_id === team)), filters);
   }, [tasks, mineOnly, currentUserId, filters, team]);
 

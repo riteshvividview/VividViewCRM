@@ -244,3 +244,7 @@ export const PRIORITY_CONFIG: Record<TaskPriority, { label: string; color: strin
   high:   { label: "High",   color: "text-amber-600",   bg: "bg-amber-50 dark:bg-amber-950/30",      border: "border-l-amber-500" },
   urgent: { label: "Urgent", color: "text-red-600",     bg: "bg-red-50 dark:bg-red-950/30",          border: "border-l-red-500" },
 };
+
+/** A person's own task: assigned to them, or created by them with nobody on it yet. */
+export const isMine = (t: Task, userId: string | null | undefined) =>
+  !!userId && (t.assignees.some((a) => a.id === userId) || (!t.assignees.length && t.created_by === userId));
