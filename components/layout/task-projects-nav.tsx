@@ -57,7 +57,8 @@ export function TaskProjectsNav({ collapsed, favorites }: { collapsed: boolean; 
                   active ? "bg-slate-100 font-medium text-foreground dark:bg-slate-800" : "text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800")}>
                 <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: p.color ?? "#6366f1" }} />
                 <span className="flex-1 truncate">{p.name}</span>
-                <FavoriteStar id={p.id} name={p.name} removable={!favorites} className="h-6 w-6" />
+                {/* No star in Favorite brands: it is taken off in the Brands list below. */}
+                {favorites ? <span className="h-6" /> : <FavoriteStar id={p.id} name={p.name} removable className="h-6 w-6" />}
               </Link>
             );
           })}
