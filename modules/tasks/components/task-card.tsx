@@ -2,7 +2,7 @@
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faComment } from "@fortawesome/free-regular-svg-icons";
-import { faPaperclip, faRepeat, faCheck, faPenToSquare } from "@fortawesome/free-solid-svg-icons";
+import { faPaperclip, faRepeat, faCheck, faCircleCheck, faPenToSquare } from "@fortawesome/free-solid-svg-icons";
 import type { Task } from "../types";
 import { cn } from "@/lib/utils";
 import { cardColor, dueLabel, initials } from "../lib/bordio";
@@ -16,7 +16,8 @@ export const TASK_DRAG_TYPE = "application/x-vivid-task";
 interface TaskCardProps {
   task: Task;
   onOpen: (task: Task) => void;
-  onToggleDone?: (task: Task) => void;
+  /** Completes an open task. */
+  onDone?: (task: Task) => void;
   /** Kept for API compatibility; Bordio cards never show the project. */
   hideProject?: boolean;
   /** Smaller card (team grid). */
@@ -31,7 +32,7 @@ interface TaskCardProps {
  * an assignee initials badge, bold title, priority chip, due text and
  * comment / attachment counters.
  */
-export function TaskCard({ task, onOpen, onToggleDone, compact, draggable = true, showFields }: TaskCardProps) {
+export function TaskCard({ task, onOpen, onDone, compact, draggable = true, showFields }: TaskCardProps) {
   const done = task.status === "done";
   const bg = cardColor(task);
   const due = dueLabel(task);
@@ -73,16 +74,14 @@ export function TaskCard({ task, onOpen, onToggleDone, compact, draggable = true
           {task.hold_at && <span className="mr-1 inline-flex items-center rounded bg-black/30 px-1 py-px align-middle text-[9px] font-bold uppercase tracking-wide text-amber-200" title={task.hold_reason ?? "On hold"}>On hold</span>}
           {task.title}
         </p>
-        {onToggleDone && (
+        {/* Open tasks only: an empty circle on hover, with a tick when pointed at. Done tasks are reopened from the task or by dragging. */}
+        {onDone && !done && (
           <button
-            aria-label={done ? "Mark as not done" : "Mark as done"}
-            onClick={(e) => { e.stopPropagation(); onToggleDone(task); }}
-            className={cn(
-              "mt-px flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border border-white/50 transition-opacity",
-              done ? "bg-white/25 opacity-100" : "opacity-0 group-hover:opacity-100 hover:bg-white/20",
-            )}
+            type="button" aria-label="Mark as done" title="Mark as done"
+            onClick={(e) => { e.stopPropagation(); onDone(task); }}
+            className="group/done mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-white/70 opacity-0 transition-opacity hover:bg-white/20 focus-visible:opacity-100 group-hover:opacity-100"
           >
-            <FontAwesomeIcon icon={faCheck} className="h-2.5 w-2.5" />
+            <FontAwesomeIcon icon={faCheck} className="h-2.5 w-2.5 opacity-0 group-hover/done:opacity-100 group-focus-visible/done:opacity-100" />
           </button>
         )}
       </div>
@@ -100,8 +99,9 @@ export function TaskCard({ task, onOpen, onToggleDone, compact, draggable = true
         </div>
       )}
 
-      {(due || task.comment_count > 0 || task.attachment_count > 0 || task.recurring_pattern) && (
+      {(done || due || task.comment_count > 0 || task.attachment_count > 0 || task.recurring_pattern) && (
         <div className={cn("flex items-center gap-2.5 text-white/75", compact ? "mt-1.5 text-[10px]" : "mt-2 text-[11.5px]")}>
+          {done && <span className="inline-flex items-center gap-1 font-medium text-emerald-300"><FontAwesomeIcon icon={faCircleCheck} className="h-3 w-3" />Completed</span>}
           {due && <span className="truncate">{due}</span>}
           <span className="ml-auto flex items-center gap-2.5">
             {task.recurring_pattern && <FontAwesomeIcon icon={faRepeat} className="h-3 w-3" title="Repeats" />}

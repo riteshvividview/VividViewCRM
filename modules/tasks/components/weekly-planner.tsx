@@ -122,9 +122,9 @@ export function WeeklyPlanner({ projectId, teamId, title = "Planner", tasks: giv
     return true;
   }
 
-  function toggleDone(t: Task) {
+  function markDone(t: Task) {
     if (locked(t)) return;
-    updateTask(t.id, { status: t.status === "done" ? "todo" : "done" });
+    updateTask(t.id, { status: "done" });
   }
 
   function handleDrop(e: React.DragEvent, plannedDate: string | null) {
@@ -220,7 +220,7 @@ export function WeeklyPlanner({ projectId, teamId, title = "Planner", tasks: giv
       {mode === "kanban" && (
         <div className="min-h-0 flex-1 overflow-auto">
           <BordioKanban columns={COLUMNS} columnOf={(t) => t.status} tasks={listed} onMove={(t, col) => updateTask(t.id, { status: col.status_key })}
-            onOpen={openTask} onToggleDone={toggleDone} onAdd={(col) => createFor(undefined, col.status_key)()} />
+            onOpen={openTask} onDone={markDone} onAdd={(col) => createFor(undefined, col.status_key)()} />
         </div>
       )}
       {mode === "table" && (
@@ -270,7 +270,7 @@ export function WeeklyPlanner({ projectId, teamId, title = "Planner", tasks: giv
 
                   <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-2 space-y-1.5">
                     {loading && list.length === 0 && [0, 1].map((i) => <div key={i} className="h-14 rounded-lg bg-muted/60 animate-pulse" />)}
-                    {list.map((t) => <TaskCard key={t.id} task={t} onOpen={openTask} onToggleDone={toggleDone} />)}
+                    {list.map((t) => <TaskCard key={t.id} task={t} onOpen={openTask} onDone={markDone} />)}
                     <AddHere onClick={createFor(iso)} />
                   </div>
                 </section>
@@ -293,11 +293,11 @@ export function WeeklyPlanner({ projectId, teamId, title = "Planner", tasks: giv
               {overdue.length > 0 && (
                 <div className="mb-2">
                   <p className="flex items-center gap-1 px-1 pb-1 text-[11px] font-medium text-red-600"><AlertCircle className="h-3 w-3" />Overdue ({overdue.length}) — drag to a day</p>
-                  <div className="space-y-1.5">{overdue.map((t) => <TaskCard key={t.id} task={t} onOpen={openTask} onToggleDone={toggleDone} />)}</div>
+                  <div className="space-y-1.5">{overdue.map((t) => <TaskCard key={t.id} task={t} onOpen={openTask} onDone={markDone} />)}</div>
                 </div>
               )}
               <AddHere onClick={createFor(null)} label="Add to waiting list" />
-              {waiting.map((t) => <TaskCard key={t.id} task={t} onOpen={openTask} onToggleDone={toggleDone} />)}
+              {waiting.map((t) => <TaskCard key={t.id} task={t} onOpen={openTask} onDone={markDone} />)}
               {waiting.length === 0 && overdue.length === 0 && (
                 <p className="px-2 py-6 text-center text-xs text-muted-foreground">Unscheduled tasks land here. Drag one onto a day to plan it.</p>
               )}

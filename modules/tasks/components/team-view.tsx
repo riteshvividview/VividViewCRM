@@ -172,7 +172,7 @@ export function TeamView({ teamId }: { teamId: string }) {
               tasks={visible}
               onMove={(t, col) => updateTask(t.id, { status: col.status_key })}
               onOpen={openTask}
-              onToggleDone={(t) => updateTask(t.id, { status: t.status === "done" ? "todo" : "done" })}
+              onDone={(t) => updateTask(t.id, { status: "done" })}
               onAdd={(col) => openQuickAdd({ status: col.status_key, team_id: teamId })}
             />
           )}

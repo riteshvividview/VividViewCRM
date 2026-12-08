@@ -23,12 +23,12 @@ interface Props {
   tasks: Task[];
   onMove: (task: Task, column: KanbanColumn) => void;
   onOpen: (task: Task) => void;
-  onToggleDone: (task: Task) => void;
+  onDone: (task: Task) => void;
   onAdd: (column: KanbanColumn) => void;
 }
 
 /** Bordio kanban: centered headers with status icon + count, type-coloured cards, drag between columns. */
-export function BordioKanban({ columns, columnOf, tasks, onMove, onOpen, onToggleDone, onAdd }: Props) {
+export function BordioKanban({ columns, columnOf, tasks, onMove, onOpen, onDone, onAdd }: Props) {
   const [over, setOver] = useState<string | null>(null);
 
   return (
@@ -57,7 +57,7 @@ export function BordioKanban({ columns, columnOf, tasks, onMove, onOpen, onToggl
               {col.menu && <span className="absolute right-0 opacity-0 transition-opacity group-hover/col:opacity-100">{col.menu}</span>}
             </header>
             <div className="flex-1 space-y-2 overflow-y-auto py-2.5">
-              {list.map((t) => <TaskCard key={t.id} task={t} onOpen={onOpen} onToggleDone={onToggleDone} showFields />)}
+              {list.map((t) => <TaskCard key={t.id} task={t} onOpen={onOpen} onDone={onDone} showFields />)}
               {/* New tasks can't start with client changes. */}
               {col.status_key !== "client_changes" && <button
                 onClick={() => onAdd(col)}

@@ -291,7 +291,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
               tasks={visible}
               onMove={(t, col) => (t.can_edit === false ? viewOnly() : updateTask(t.id, { board_column_id: col.id }))}
               onOpen={openTask}
-              onToggleDone={(t) => (t.can_edit === false ? viewOnly() : updateTask(t.id, { status: t.status === "done" ? "todo" : "done" }))}
+              onDone={(t) => (t.can_edit === false ? viewOnly() : updateTask(t.id, { status: "done" }))}
               onAdd={(col) => openQuickAdd({ project_id: projectId, board_column_id: col.id })}
             />
           )}
