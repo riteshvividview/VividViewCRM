@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, syncWorkspace } from "../_lib/helpers";
-import { getTaskSettings, purgeOldNotifications, saveTaskSettings, type TaskSettings } from "../_lib/settings";
+import { LIMIT_STATUSES, getTaskSettings, purgeOldNotifications, saveTaskSettings, type StatusLimits, type TaskSettings } from "../_lib/settings";
 import { purgeExpiredTrash } from "../_lib/trash";
 import { storageSummary } from "../_lib/storage-stats";
 import { countPurgeable, purgeExpiredFiles, r2Enabled } from "../_lib/files";
@@ -74,11 +74,23 @@ export async function PATCH(request: NextRequest) {
     if (!Number.isFinite(days) || days < 1 || days > 3650) return NextResponse.json({ error: "Days must be between 1 and 3650" }, { status: 400 });
     patch[k] = days;
   }
+  if (body.status_limits !== undefined) {
+    const v = body.status_limits ?? {}, out: StatusLimits = {};
+    for (const k of [...LIMIT_STATUSES, "repeat_hours"] as const) {
+      if (v[k] == null || v[k] === "") continue;
+      const h = Number(v[k]);
+      if (!Number.isFinite(h) || h < 0.25 || h > 720) return NextResponse.json({ error: "Hours must be between 0.25 and 720" }, { status: 400 });
+      out[k] = Math.round(h * 100) / 100;
+    }
+    if (v.admin_copy === true) out.admin_copy = true;
+    patch.status_limits = out;
+  }
   if (!Object.keys(patch).length) return NextResponse.json({ error: "Nothing to save" }, { status: 400 });
 
   const { data, error } = await saveTaskSettings(adminClient(), ctx.workspaceId, ctx.userId, patch);
   if (error) {
     const missing = /task_settings/.test(error.message) && /(does not exist|schema cache)/.test(error.message);
+    if (/status_limits/.test(error.message)) return NextResponse.json({ error: "Status time limits are not set up in the database yet. Run RUN-ME-62-status-reminders.sql in Supabase first." }, { status: 400 });
     if (/storage_limit_gb/.test(error.message)) return NextResponse.json({ error: "Storage settings are not set up in the database yet. Run RUN-ME-50-storage-manager.sql in Supabase first." }, { status: 400 });
     if (/trash_days/.test(error.message)) return NextResponse.json({ error: "The trash is not set up in the database yet. Run RUN-ME-49-task-trash.sql in Supabase first." }, { status: 400 });
     const notifColumns = /notif_(read|unread)_days/.test(error.message);

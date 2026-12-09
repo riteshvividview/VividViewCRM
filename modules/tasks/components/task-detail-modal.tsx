@@ -427,7 +427,7 @@ export function TaskDetailModal(props: Props) {
               </fieldset>
             </div>
 
-            {isCeo && <TaskStatusTime key={`time-${task.id}`} taskId={task.id} refreshKey={`${task.status}|${task.hold_at ?? ""}`} />}
+            <TaskStatusTime key={`time-${task.id}`} taskId={task.id} refreshKey={`${task.status}|${task.hold_at ?? ""}`} />
 
             {/* Description */}
             {on("description", !!task.description) && <section className="border-t px-4 py-4 sm:px-6">

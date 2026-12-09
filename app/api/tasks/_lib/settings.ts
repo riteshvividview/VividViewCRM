@@ -19,7 +19,12 @@ export interface TaskSettings {
   trash_days: number;
   /** Storage allowance shown as "X of Y used" (Cloudflare R2 free tier: 10 GB). */
   storage_limit_gb: number;
+  /** Hours a task may stay in each status before its creator is reminded (RUN-ME-62). */
+  status_limits: StatusLimits;
 }
+
+export const LIMIT_STATUSES = ["todo", "in_progress", "waiting", "client_changes", "on_hold"] as const;
+export type StatusLimits = Partial<Record<(typeof LIMIT_STATUSES)[number] | "repeat_hours", number>> & { admin_copy?: boolean };
 
 export const DEFAULT_TASK_SETTINGS: TaskSettings = {
   retention_enabled: true,
@@ -31,6 +36,7 @@ export const DEFAULT_TASK_SETTINGS: TaskSettings = {
   notif_unread_days: 90,
   trash_days: 15,
   storage_limit_gb: 10,
+  status_limits: {},
 };
 
 // "*" rather than a column list, so settings still load before newer columns exist (migration 47).

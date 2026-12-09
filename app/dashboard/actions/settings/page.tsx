@@ -5,7 +5,7 @@ import Link from "next/link";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import {
-  faBroom, faBell, faUserShield, faTrashCan, faSpinner, faLock, faCloud, faDatabase, faCircleCheck, faEye, faEyeSlash, faUserPen,
+  faBroom, faBell, faUserShield, faTrashCan, faSpinner, faLock, faCloud, faDatabase, faCircleCheck, faEye, faEyeSlash, faUserPen, faStopwatch,
 } from "@fortawesome/free-solid-svg-icons";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,10 @@ import { StorageUsage, type StorageSummary } from "@/modules/tasks/components/st
 
 type HrAccess = "full" | "view" | "hidden";
 type DeleteRule = "creator" | "leads";
-interface Settings { retention_enabled: boolean; retention_days: number; last_cleanup_at: string | null; hr_access: HrAccess; delete_rule: DeleteRule; notif_read_days: number; notif_unread_days: number; trash_days: number }
+interface Settings { retention_enabled: boolean; retention_days: number; last_cleanup_at: string | null; hr_access: HrAccess; delete_rule: DeleteRule; notif_read_days: number; notif_unread_days: number; trash_days: number; status_limits: Limits }
+type Limits = Partial<Record<"todo" | "in_progress" | "waiting" | "client_changes" | "on_hold" | "repeat_hours", number>> & { admin_copy?: boolean };
+const LIMIT_ROWS = [["todo", "To Do"], ["in_progress", "In Progress"], ["waiting", "In Review"], ["client_changes", "Client Changes"], ["on_hold", "On hold"]] as const;
+const REPEAT = [0, 1, 2, 3, 4, 6, 12, 24];
 interface Amount { files: number; bytes: number }
 interface Payload { settings: Settings; storage: Record<string, Amount>; removed: number; cleanup: { due: Amount; all: Amount }; cloudflare: boolean; summary: StorageSummary | null }
 
@@ -62,6 +65,53 @@ function Choice<T extends string>({ value, onChange, options }: { value: T; onCh
           <p className="mt-1 text-xs text-muted-foreground">{o.hint}</p>
         </button>
       ))}
+    </div>
+  );
+}
+
+function StatusLimits({ value, onSave }: { value: Limits; onSave: (v: Limits) => void }) {
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const shown = (k: string) => draft[k] ?? (value[k as keyof Limits] != null ? String(value[k as keyof Limits]) : "");
+  const commit = (k: string) => {
+    if (draft[k] === undefined) return;
+    const t = draft[k].trim(), h = Number(t);
+    setDraft((d) => { const n = { ...d }; delete n[k]; return n; });
+    if (t && (!Number.isFinite(h) || h < 0.25 || h > 720)) { toast.error("Enter hours between 0.25 and 720, or leave it empty"); return; }
+    const next: Limits = { ...value };
+    if (t) next[k as "todo"] = h; else delete next[k as "todo"];
+    if (JSON.stringify(next) !== JSON.stringify(value)) onSave(next);
+  };
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-2 sm:grid-cols-5">
+        {LIMIT_ROWS.map(([k, label]) => (
+          <label key={k} className="rounded-xl border p-3">
+            <span className="text-xs text-muted-foreground">{label}</span>
+            <span className="mt-1 flex items-center gap-1.5">
+              <input inputMode="decimal" value={shown(k)} placeholder="Off" aria-label={`${label} limit in hours`}
+                onChange={(e) => setDraft((d) => ({ ...d, [k]: e.target.value }))} onBlur={() => commit(k)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                className="h-8 w-full min-w-0 rounded-md border bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-primary/40" />
+              <span className="text-xs text-muted-foreground">hours</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-medium">Remind again every</span>
+        {REPEAT.map((h) => (
+          <button key={h} type="button" onClick={() => (value.repeat_hours ?? 0) !== h && onSave({ ...value, repeat_hours: h || undefined })}
+            className={cn("rounded-full border px-3 py-1 text-[13px] font-medium", (value.repeat_hours ?? 0) === h ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>
+            {h ? `${h} hour${h === 1 ? "" : "s"}` : "Only once"}
+          </button>
+        ))}
+      </div>
+      <div className="flex items-center justify-between gap-4 rounded-xl border p-4">
+        <div>
+          <p className="text-sm font-medium">Also send to admin</p>
+          <p className="text-xs text-muted-foreground">You get a copy of every reminder too.</p>
+        </div>
+        <Toggle checked={!!value.admin_copy} onChange={(v) => onSave({ ...value, admin_copy: v || undefined })} label="Also send reminders to admin" />
+      </div>
     </div>
   );
 }
@@ -219,6 +269,10 @@ export default function TaskSettingsPage() {
           ))}
         </div>
         <p className="mt-3 text-xs text-muted-foreground">When a task is deleted, its notifications are removed straight away and only the &quot;deleted a task&quot; notice is kept. &quot;Run cleanup now&quot; above also clears old notifications.</p>
+      </Card>
+
+      <Card icon={faStopwatch} title="Status time limits" hint="When a task stays in a status longer than this, whoever created it gets a reminder in their bell. Time counts around the clock. Leave a box empty for no reminder.">
+        <StatusLimits value={s.status_limits ?? {}} onSave={(status_limits) => save({ status_limits })} />
       </Card>
 
       <div id="trash" className="scroll-mt-4">

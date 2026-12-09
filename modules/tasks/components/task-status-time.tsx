@@ -11,7 +11,7 @@ const when = (iso: string) => new Date(iso).toLocaleString(dateLocale(), { day: 
 
 interface Made { created_at?: string; created_by?: string | null; completed_at?: string | null; completed_by?: string | null }
 
-/** How long the task has been in each status, in the open task. Shown to the CEO only (the server refuses anyone else). */
+/** How long the task has been in each status, in the open task. Shown to everyone who can open the task. */
 export function TaskStatusTime({ taskId, refreshKey }: { taskId: string; refreshKey: string }) {
   const [data, setData] = useState<{ stays: StageStay[]; skew: number; made: Made } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +42,6 @@ export function TaskStatusTime({ taskId, refreshKey }: { taskId: string; refresh
     <section className="border-t px-4 py-4 sm:px-6" aria-label="Time in each status">
       <div className="mb-2.5 flex items-center gap-2 text-sm font-medium">
         <FontAwesomeIcon icon={faStopwatch} className="h-3.5 w-3.5 text-muted-foreground" />Time in each status
-        <span className="text-xs font-normal text-muted-foreground">Only admins can see this</span>
       </div>
       {error ? <p className="text-[13px] text-muted-foreground">{error}</p> : !data ? <div className="h-14 animate-pulse rounded-lg bg-muted/60" /> : (
         <>
