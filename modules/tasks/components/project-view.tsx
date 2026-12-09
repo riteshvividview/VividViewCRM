@@ -84,8 +84,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
   // The Brands tab shows every task of the brand, including other teams' tasks (view only).
   const [brandTasks, setBrandTasks] = useState<Task[] | null>(null);
   const [teamFilter, setTeamFilter] = useState("all");
-  // Open tasks plus the last 60 days of completed ones; older ones on request.
-  const [olderFrom, setOlderFrom] = useState(() => new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10));
+  // Open tasks plus the last 30 days of completed ones; older ones as the list is scrolled.
+  const [olderFrom, setOlderFrom] = useState(() => new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10));
   const showFrom = useCallback((d: string) => setOlderFrom((f) => (d < f ? d : f)), []);
   const [brandHasOlder, setBrandHasOlder] = useState(false);
   const base = `/api/tasks?project_id=${projectId}&scope=brand`;
@@ -285,7 +285,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
 
         <div className="min-h-0 flex-1 overflow-auto p-4">
           {tool === "tasks" && view === "kanban" && (
-            <BordioKanban
+            <BordioKanban olderClosed={{ has: brandHasOlder, load: loadOlderBrandClosed }}
               columns={kanbanColumns}
               columnOf={(t) => (columns.some((c) => c.id === t.board_column_id) ? t.board_column_id! : columns.find((c) => c.status_key === t.status)?.id ?? firstCol?.id ?? "")}
               tasks={visible}

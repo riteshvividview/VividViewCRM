@@ -52,10 +52,25 @@ interface GameState {
   names: Record<string, string>;
   guessed: string[];
   blank: string[]; // the word as blanks, with its spaces
+  blocked: string[]; // taken out of the game by the developer; they can't play until let back in
   word: string | null; // only set in the reveal
   rev: number;
 }
-const EMPTY: GameState = { id: "", phase: "lobby", round: 0, rounds: 0, order: [], turn: 0, drawn: {}, drawerId: null, endsAt: 0, total: 0, scores: {}, names: {}, guessed: [], blank: [], word: null, rev: 0 };
+/**
+ * A game state from another browser, made safe: a tab still on an older version of the app sends
+ * a slightly different state (no word blanks, no turn counts), which must never break this one.
+ */
+function fixState(s: GameState & { len?: number }): GameState {
+  const arr = <T,>(v: T[] | undefined) => (Array.isArray(v) ? v : []);
+  return {
+    ...EMPTY, ...s,
+    blank: Array.isArray(s.blank) ? s.blank : Array(Math.max(0, Number(s.len) || 0)).fill("_"),
+    drawn: s.drawn && typeof s.drawn === "object" ? s.drawn : {},
+    order: arr(s.order), guessed: arr(s.guessed), blocked: arr(s.blocked),
+    scores: s.scores ?? {}, names: s.names ?? {},
+  };
+}
+const EMPTY: GameState = { id: "", phase: "lobby", round: 0, rounds: 0, order: [], turn: 0, drawn: {}, drawerId: null, endsAt: 0, total: 0, scores: {}, names: {}, guessed: [], blank: [], blocked: [], word: null, rev: 0 };
 
 interface Player { id: string; name: string; joinedAt: number; pic: string | null; guest?: boolean }
 interface Stroke { id: string; color: string; size: number; pts: number[] }
@@ -136,6 +151,7 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
   const [flash, setFlash] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
   const [confetti, setConfetti] = useState(0);
+  const [sureRestart, setSureRestart] = useState(false);
   // Task notifications during the game: shown by default; each person can turn them off (remembered in this browser).
   const [quiet, setQuiet] = useState(false);
   useEffect(() => { try { setQuiet(localStorage.getItem("dg-quiet") === "1"); } catch {} }, []);
@@ -156,6 +172,12 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
   const joinedAt = useRef(Date.now());
   const readyAt = useRef(Number.MAX_SAFE_INTEGER);
   const usedWords = useRef(new Set<string>());
+
+  // Everyone in the room right now (presence), and those of them who may play.
+  const roomRef = useRef<Player[]>([]);
+  const showPlayers = useCallback(() => setPlayers(roomRef.current.filter((p) => !gameRef.current.blocked.includes(p.id))), []);
+  const isDev = !guest && !!profile?.is_developer;
+  const blockedMe = game.blocked.includes(me);
 
   const host = useMemo(() => [...players].sort((a, b) => a.joinedAt - b.joinedAt || a.id.localeCompare(b.id))[0]?.id ?? null, [players]);
   const isHost = host === me;
@@ -225,8 +247,8 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
     // A refresh mid-game keeps your place; anything older than an hour is thrown away.
     try {
       const saved = JSON.parse(sessionStorage.getItem(STORE_KEY) ?? "null");
-      if (saved?.state && Date.now() - saved.at < 3_600_000) { setGame(saved.state); joinedAt.current = saved.joinedAt ?? joinedAt.current;
-        if (saved.word && saved.state.drawerId === me) { setMyWord(saved.word); setMask(saved.mask ?? []); }
+      if (saved?.state && Date.now() - saved.at < 3_600_000) { saved.state = fixState(saved.state); setGame(saved.state); joinedAt.current = saved.joinedAt ?? joinedAt.current;
+        if (saved.word && saved.state.drawerId === me) { setMyWord(saved.word); setMask(Array.isArray(saved.mask) ? saved.mask : []); }
       }
     } catch {}
 
@@ -236,10 +258,11 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
 
     ch.on("presence", { event: "sync" }, () => {
       const st = ch.presenceState<{ name: string; joinedAt: number; pic: string | null; guest?: boolean }>();
-      setPlayers(Object.entries(st).map(([id, metas]) => {
+      roomRef.current = Object.entries(st).map(([id, metas]) => {
         const m = metas[0];
         return { id, name: m?.name ?? "Someone", joinedAt: m?.joinedAt ?? Date.now(), pic: m?.pic ?? null, guest: !!m?.guest };
-      }));
+      });
+      showPlayers();
     });
     ch.on("presence", { event: "join" }, ({ key, newPresences }) => {
       if (key === me) return;
@@ -267,8 +290,9 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
       gameToast(`${who} left the game`, { duration: 2500, position: "bottom-left" });
     });
     ch.on("broadcast", { event: "state" }, ({ payload }) => {
-      const s = payload.state as GameState;
-      if (!s || s.rev < gameRef.current.rev && s.id === gameRef.current.id) return;
+      if (!payload.state) return;
+      const s = fixState(payload.state as GameState);
+      if (!s.id && !s.phase || s.rev < gameRef.current.rev && s.id === gameRef.current.id) return;
       onState(typeof payload.left === "number" ? { ...s, endsAt: Date.now() + payload.left } : s);
     });
     ch.on("broadcast", { event: "stroke" }, ({ payload }) => {
@@ -286,7 +310,7 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
       strokes.current = payload.strokes as Stroke[]; redraw();
       if (Array.isArray(payload.mask)) setMask(payload.mask as string[]);
     });
-    ch.on("broadcast", { event: "mask" }, ({ payload }) => setMask(payload.mask as string[]));
+    ch.on("broadcast", { event: "mask" }, ({ payload }) => { if (Array.isArray(payload.mask)) setMask(payload.mask as string[]); });
     ch.on("broadcast", { event: "chat" }, ({ payload }) => addLine({ kind: "chat", name: payload.name as string, text: payload.text as string }));
     ch.on("broadcast", { event: "close" }, ({ payload }) => { if (payload.to === me) { addLine({ kind: "close", text: `"${payload.text}": you're very close! Keep going` }); sfx.close(); gameToast("You're very close!", { duration: 1800, position: "top-center" }); } });
     ch.on("broadcast", { event: "reveal" }, ({ payload }) => setGame((g) => ({ ...g, word: payload.word as string })));
@@ -296,6 +320,8 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
     ch.on("broadcast", { event: "correct" }, ({ payload }) => onCorrect(payload as { userId: string; name: string }));
     ch.on("broadcast", { event: "pick" }, ({ payload }) => onPick(payload as { by: string; mask: string[] }));
     ch.on("broadcast", { event: "start" }, () => { if (hostRef.current === me) startGame(); });
+    // The developer's controls; the host carries them out.
+    ch.on("broadcast", { event: "admin" }, ({ payload }) => { if (hostRef.current === me) runAdmin(payload as Admin); });
 
     ch.subscribe((status) => {
       setConnected(status === "SUBSCRIBED");
@@ -316,6 +342,15 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
 
   const hostRef = useRef(host); hostRef.current = host;
 
+  // Taken out by the developer: leave the room (the others no longer see me), and come back when let back in.
+  useEffect(() => {
+    const ch = chan.current;
+    if (!ch || !connected) return;
+    if (blockedMe) void ch.untrack();
+    else void ch.track({ name: myName, joinedAt: joinedAt.current, pic: guest ? null : profile?.avatar_url ?? null, guest: !!guest });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blockedMe, connected]);
+
   // Keep this tab's copy in step; drop it when the game ends.
   useEffect(() => {
     try {
@@ -330,6 +365,7 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
     // The word shown after a turn comes from the drawer; a repeated state doesn't have it.
     if (s.phase === "reveal" && !s.word && s.id === prev.id && s.turn === prev.turn) s = { ...s, word: prev.word };
     gameRef.current = s;
+    if (s.blocked.join() !== prev.blocked.join()) showPlayers();
     setGame(s);
     const newTurn = s.id !== prev.id || s.turn !== prev.turn || (s.phase === "choosing" && prev.phase !== "choosing");
     if (newTurn && (s.phase === "choosing")) {
@@ -338,7 +374,7 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
       else if (s.id !== prev.id || s.round !== prev.round) { showFlash(`${ART}/round-start.webp`); sfx.turn(); }
       addLine({ kind: "system", text: `${s.names[s.drawerId ?? ""] ?? "Someone"} is choosing a word` });
     }
-    if (s.phase === "drawing" && prev.phase !== "drawing") setMask(s.blank);
+    if (s.phase === "drawing" && prev.phase !== "drawing") setMask(s.blank.length ? s.blank : (myWordRef.current ? maskWord(myWordRef.current) : []));
     if (s.phase === "reveal" && prev.phase !== "reveal") {
       sfx.timeUp();
       if (s.drawerId === me && myWordRef.current) send("reveal", { word: myWordRef.current }), setGame((g) => ({ ...g, word: myWordRef.current }));
@@ -442,13 +478,35 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
     return guessed.length > 0 && others.every((x) => guessed.includes(x.id));
   }
 
-  function startGame() {
-    if (gameRef.current.id && gameRef.current.phase !== "lobby") return; // two people pressed Start
+  type Admin = { do: "restart" } | { do: "block" | "unblock"; id: string; name?: string };
+  /** The developer's controls, carried out by the host's browser like every other change to the game. */
+  function runAdmin(a: Admin) {
+    const g = gameRef.current;
+    if (a.do === "restart") { startGame(true); return; }
+    const blocked = a.do === "block" ? [...new Set([...g.blocked, a.id])] : g.blocked.filter((x) => x !== a.id);
+    const names = a.name ? { ...g.names, [a.id]: a.name } : g.names;
+    // Taken out while drawing: the turn moves on straight away.
+    if (a.do === "block" && g.drawerId === a.id && (g.phase === "choosing" || g.phase === "drawing")) {
+      gameRef.current = { ...g, blocked, names };
+      showPlayers();
+      playersRef.current = playersRef.current.filter((p) => p.id !== a.id);
+      nextTurn({ ...g, blocked, names });
+      return;
+    }
+    publish({ ...g, blocked, names });
+  }
+  function admin(a: Admin) {
+    if (!isDev) return;
+    if (hostRef.current === me) runAdmin(a); else send("admin", a);
+  }
+
+  function startGame(restart = false) {
+    if (!restart && gameRef.current.id && gameRef.current.phase !== "lobby") return; // two people pressed Start
     const ps = [...playersRef.current].sort((a, b) => a.joinedAt - b.joinedAt);
-    if (ps.length < 2) return;
+    if (ps.length < 2) { if (restart) publish({ ...EMPTY, blocked: gameRef.current.blocked, names: gameRef.current.names, rev: gameRef.current.rev }); return; }
     const order = ps.map((p) => p.id);
     const names = Object.fromEntries(ps.map((p) => [p.id, p.name]));
-    const g: GameState = { ...EMPTY, id: uid(), rounds: roundsFor(order.length), order, names, scores: Object.fromEntries(order.map((id) => [id, 0])), rev: gameRef.current.rev };
+    const g: GameState = { ...EMPTY, blocked: gameRef.current.blocked, id: uid(), rounds: roundsFor(order.length), order, names, scores: Object.fromEntries(order.map((id) => [id, 0])), rev: gameRef.current.rev };
     nextTurn(g);
     if (!guest) void fetch("/api/game/announce", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ players: ps.map((p) => p.name) }) }).catch(() => {});
   }
@@ -497,7 +555,7 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
       else if (g.phase === "choosing" && n > g.endsAt + 3000) nextTurn(g);
       else if (g.phase === "drawing" && (n >= g.endsAt || !drawerHere || allGuessed(g, g.guessed))) publish({ ...g, phase: "reveal", endsAt: n + REVEAL_MS, total: REVEAL_MS });
       else if (g.phase === "reveal" && n >= g.endsAt) nextTurn(g);
-      else if (g.phase === "podium" && n >= g.endsAt) publish({ ...EMPTY, rev: g.rev });
+      else if (g.phase === "podium" && n >= g.endsAt) publish({ ...EMPTY, blocked: g.blocked, rev: g.rev });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me]);
@@ -574,12 +632,12 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
 
   /* ---------------- view ---------------- */
   const ranked = useMemo(() => {
-    const ids = new Set([...players.map((p) => p.id), ...Object.keys(game.scores)]);
+    const ids = new Set([...players.map((p) => p.id), ...Object.keys(game.scores)].filter((id) => !game.blocked.includes(id)));
     return [...ids].map((id) => {
       const p = players.find((x) => x.id === id);
       return { id, name: p?.name ?? game.names[id] ?? "Someone", pic: p?.pic ?? null, score: game.scores[id] ?? 0, here: !!p, guest: p?.guest ?? id.startsWith("guest-") };
     }).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
-  }, [players, game.scores, game.names]);
+  }, [players, game.scores, game.names, game.blocked]);
   const keen = online.filter((p) => p.interested && p.id !== me && !players.some((x) => x.id === p.id));
   const drawerName = game.names[game.drawerId ?? ""] ?? players.find((p) => p.id === game.drawerId)?.name ?? "Someone";
   const inGame = game.id && game.phase !== "lobby";
@@ -592,6 +650,14 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
     <div className="relative mx-auto flex min-h-full max-w-[1800px] flex-col gap-3 p-3 sm:p-4">
       <style>{`@keyframes dgFlash{0%{opacity:0;transform:translate(-50%,-50%) scale(.6) rotate(-6deg)}18%{opacity:1;transform:translate(-50%,-50%) scale(1.08) rotate(2deg)}30%{transform:translate(-50%,-50%) scale(1) rotate(0)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-50%) scale(1.05)}}.dg-flash{animation:dgFlash 1.4s ease-out both}@media (prefers-reduced-motion: reduce){.dg-flash{animation:none;transform:translate(-50%,-50%)}}`}</style>
       {flash && <Flash key={flash} src={flash.split("#")[0]} />}
+      {blockedMe && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-background/95 p-6 text-center backdrop-blur">
+          <div>
+            <p className="text-lg font-semibold">You've been taken out of this game</p>
+            <p className="text-sm text-muted-foreground">You'll be back in as soon as you're let back in.</p>
+          </div>
+        </div>
+      )}
       {confetti > 0 && <WinnerConfetti key={confetti} onDone={() => setConfetti(0)} />}
 
       {/* Header */}
@@ -615,6 +681,13 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
               style={{ background: `conic-gradient(${left <= 10 && game.phase === "drawing" ? "#ef4444" : "#8b5cf6"} ${pct * 360}deg, rgba(127,127,127,0.18) 0)` }}>
               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-background">{left}</span>
             </span>
+          )}
+          {isDev && (
+            <button type="button" onClick={() => { if (sureRestart) { setSureRestart(false); admin({ do: "restart" }); } else { setSureRestart(true); setTimeout(() => setSureRestart(false), 3000); } }}
+              className={cn("rounded-lg border bg-background/80 px-3 py-2 text-xs font-semibold backdrop-blur", sureRestart ? "border-red-400 text-red-600" : "text-muted-foreground hover:text-foreground")}
+              title="Start a new game from round 1 with everyone in the room. Scores are cleared.">
+              {sureRestart ? "Click again to restart" : "Restart game"}
+            </button>
           )}
           {!guest && <button type="button" onClick={() => setQuiet((v) => { const n = !v; try { localStorage.setItem("dg-quiet", n ? "1" : "0"); } catch {} return n; })}
             aria-label={quiet ? "Show task notifications" : "Hide task notifications"} title={quiet ? "Task notifications are off" : "Task notifications are on"}
@@ -640,9 +713,27 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
                   </p>
                   <p className="text-xs text-muted-foreground">{p.score} pts{inGame && i === 0 && p.score > 0 ? " · leading" : ""}</p>
                 </div>
+                {isDev && p.id !== me && p.here && (
+                  <button type="button" onClick={() => admin({ do: "block", id: p.id, name: p.name })} title={`Take ${p.name} out of the game`}
+                    className="rounded-md border px-1.5 py-0.5 text-[11px] font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40">Remove</button>
+                )}
               </li>
             ))}
           </ul>
+          {/* Only the developer: people taken out of the game, and letting them back in. */}
+          {isDev && game.blocked.length > 0 && (
+            <div className="mt-3 border-t pt-3">
+              <p className="mb-2 px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Removed</p>
+              <ul className="space-y-1.5">
+                {game.blocked.map((id) => (
+                  <li key={id} className="flex items-center gap-2 rounded-xl px-2 py-1 text-sm">
+                    <span className="min-w-0 flex-1 truncate text-muted-foreground">{game.names[id] ?? roomRef.current.find((p) => p.id === id)?.name ?? "Someone"}</span>
+                    <button type="button" onClick={() => admin({ do: "unblock", id })} className="rounded-md border px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40">Let back in</button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {/* People who are up for a game but somewhere else in the app: wave to call them over. */}
           {keen.length > 0 && (
             <div className="mt-3 border-t pt-3">

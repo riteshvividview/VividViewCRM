@@ -77,7 +77,7 @@ const EMPTY_TASK: Omit<Task, "id" | "created_at" | "updated_at"> = {
 };
 
 /** Completed tasks older than this are loaded only when someone asks for them. */
-const CLOSED_WINDOW_DAYS = 60;
+const CLOSED_WINDOW_DAYS = 30;
 const windowStart = () => new Date(Date.now() - CLOSED_WINDOW_DAYS * 864e5).toISOString().slice(0, 10);
 
 export function useTasks() {

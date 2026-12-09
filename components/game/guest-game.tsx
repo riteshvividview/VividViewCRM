@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { stopSounds } from "@/lib/game/sound";
 import { Gamepad2, PaintBrush } from "@/components/shared/fa-icons";
 import { DrawGuess } from "./draw-guess";
+import { GameGuard } from "./game-guard";
 
 const ART = "/games/draw-guess";
 
@@ -66,5 +67,5 @@ export function GuestGame({ token, workspace, guest }: { token: string; workspac
       </main>
     );
   }
-  return <DrawGuess guest={{ ...guest, workspace }} />;
+  return <GameGuard><DrawGuess guest={{ ...guest, workspace }} /></GameGuard>;
 }

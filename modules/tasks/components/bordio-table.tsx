@@ -20,6 +20,7 @@ import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { LoadOnScroll, useShown } from "./load-on-scroll";
 
 interface Props {
   tasks: Task[];
@@ -80,7 +81,8 @@ const fmtDay = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString(d
 
 /** Bordio table view: Open tasks / Closed tasks, every field editable in place. */
 export function BordioTable({ tasks, columns, onOpen, onCreate, selectedId, olderClosed, teamId }: Props) {
-  const { fieldsOf } = useTasksContext();
+  const { fieldsOf, hasOlderClosed, loadOlderClosed } = useTasksContext();
+  const ctxOlder = { has: hasOlderClosed, load: loadOlderClosed };
   const [layout, setLayout] = useState<Layout>({ widths: {}, hidden: setupFor(teamId).hidden });
   useEffect(() => { setLayout(loadLayout(teamId)); }, [teamId]);
   const update = useCallback((fn: (l: Layout) => Layout) => setLayout((l) => { const n = fn(l); saveLayout(n, teamId); return n; }), [teamId]);
@@ -136,34 +138,22 @@ export function BordioTable({ tasks, columns, onOpen, onCreate, selectedId, olde
   return (
     <div className="overflow-x-auto overflow-y-hidden pb-1">
       <Group title="Open tasks" tasks={open} onCreate={onCreate} {...shared} sort={sort} onSort={(s) => update((l) => ({ ...l, sort: s }))} />
-      <Group title="Closed tasks" tasks={closed} defaultOpen={closed.length <= 50} {...shared} footer={<OlderClosedButton override={olderClosed} />} />
+      <Group title="Closed tasks" tasks={closed} defaultOpen={closed.length <= 50} {...shared} older={olderClosed ?? ctxOlder} />
     </div>
   );
 }
 
-/** Completed tasks older than ~60 days load only when asked for. */
-function OlderClosedButton({ override }: { override?: OlderClosed }) {
-  const ctx = useTasksContext();
-  const hasOlderClosed = override ? override.has : ctx.hasOlderClosed;
-  const loadOlderClosed = override ? override.load : ctx.loadOlderClosed;
-  const [busy, setBusy] = useState(false);
-  if (!hasOlderClosed) return null;
-  return (
-    <button type="button" disabled={busy} onClick={async () => { setBusy(true); try { await loadOlderClosed(); } finally { setBusy(false); } }}
-      className="sticky left-9 ml-9 mt-1.5 inline-flex items-center gap-1.5 py-1 text-[13px] text-muted-foreground hover:text-foreground disabled:opacity-60">
-      <FontAwesomeIcon icon={faChevronDown} className={cn("h-3 w-3", busy && "animate-pulse")} />{busy ? "Loading…" : "Show older completed tasks"}
-    </button>
-  );
-}
-
-function Group({ title, tasks, columns, onOpen, onCreate, selectedId, defaultOpen = true, cols, width, onResize, settings, footer, sort, onSort }: {
+function Group({ title, tasks, columns, onOpen, onCreate, selectedId, defaultOpen = true, cols, width, onResize, settings, older, sort, onSort }: {
   /** Status sorting (open tasks only: closed ones are all Done). */
   sort?: StatusSort; onSort?: (s?: StatusSort) => void;
-  footer?: React.ReactNode;
+  /** Closed tasks: older completed ones are fetched once the end is reached. */
+  older?: OlderClosed;
   title: string; tasks: Task[]; columns?: BoardColumn[]; onOpen: (t: Task) => void; onCreate?: () => void; selectedId?: string | null; defaultOpen?: boolean;
   cols: Col[]; width: (id: ColId) => number; onResize: (id: ColId, w: number | null) => void; settings: React.ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  // Rows are drawn 30 at a time as the table is scrolled.
+  const [n, more] = useShown(30);
   const total = cols.reduce((s, c) => s + width(c.id), 0) + 40;
   return (
     <div className="mb-4">
@@ -190,7 +180,8 @@ function Group({ title, tasks, columns, onOpen, onCreate, selectedId, defaultOpe
               </tr>
             </thead>
             <tbody>
-              {tasks.map((t) => <TaskRow key={t.id} task={t} cols={cols} columns={columns} onOpen={onOpen} selected={selectedId === t.id} />)}
+              {tasks.slice(0, n).map((t) => <TaskRow key={t.id} task={t} cols={cols} columns={columns} onOpen={onOpen} selected={selectedId === t.id} />)}
+              <LoadOnScroll as="tr" colSpan={cols.length + 1} more={n < tasks.length || !!older?.has} onMore={n < tasks.length ? more : () => older!.load().then(more)} />
               {tasks.length === 0 && (
                 <tr><td colSpan={cols.length + 1} className="py-6 pl-9 text-[13px] text-muted-foreground">No tasks here</td></tr>
               )}
@@ -201,7 +192,6 @@ function Group({ title, tasks, columns, onOpen, onCreate, selectedId, defaultOpe
               <FontAwesomeIcon icon={faPlus} className="h-3 w-3" />Create task
             </button>
           )}
-          {footer}
         </div>
       )}
     </div>

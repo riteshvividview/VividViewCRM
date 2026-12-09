@@ -7,6 +7,12 @@ import { TaskCard, TASK_DRAG_TYPE } from "./task-card";
 import type { Task, TaskStatus } from "../types";
 import { StatusIcon } from "./task-icons";
 import { cn } from "@/lib/utils";
+import { useTasksContext } from "../context/tasks-context";
+import { LoadOnScroll, useShown } from "./load-on-scroll";
+
+const STEP = 20;
+/** Completed tasks older than those downloaded: fetched when the Done column is scrolled to its end. */
+export interface OlderClosed { has: boolean; load: () => Promise<void> }
 
 export interface KanbanColumn {
   id: string;
@@ -25,11 +31,15 @@ interface Props {
   onOpen: (task: Task) => void;
   onDone: (task: Task) => void;
   onAdd: (column: KanbanColumn) => void;
+  /** Brand pages load their own completed tasks; elsewhere the app's list is used. */
+  olderClosed?: OlderClosed;
 }
 
 /** Bordio kanban: centered headers with status icon + count, type-coloured cards, drag between columns. */
-export function BordioKanban({ columns, columnOf, tasks, onMove, onOpen, onDone, onAdd }: Props) {
+export function BordioKanban({ columns, columnOf, tasks, onMove, onOpen, onDone, onAdd, olderClosed }: Props) {
   const [over, setOver] = useState<string | null>(null);
+  const ctx = useTasksContext();
+  const older = olderClosed ?? { has: ctx.hasOlderClosed, load: ctx.loadOlderClosed };
 
   return (
     <div className="flex h-full min-h-[60vh] gap-0 overflow-x-auto pb-2">
@@ -57,7 +67,7 @@ export function BordioKanban({ columns, columnOf, tasks, onMove, onOpen, onDone,
               {col.menu && <span className="absolute right-0 opacity-0 transition-opacity group-hover/col:opacity-100">{col.menu}</span>}
             </header>
             <div className="flex-1 space-y-2 overflow-y-auto py-2.5">
-              {list.map((t) => <TaskCard key={t.id} task={t} onOpen={onOpen} onDone={onDone} showFields />)}
+              <Cards list={list} onOpen={onOpen} onDone={onDone} older={col.status_key === "done" ? older : null} />
               {/* New tasks can't start with client changes. */}
               {col.status_key !== "client_changes" && <button
                 onClick={() => onAdd(col)}
@@ -70,5 +80,16 @@ export function BordioKanban({ columns, columnOf, tasks, onMove, onOpen, onDone,
         );
       })}
     </div>
+  );
+}
+
+/** A column's cards, 20 at a time as it is scrolled; the Done column then fetches older completed tasks. */
+function Cards({ list, onOpen, onDone, older }: { list: Task[]; onOpen: (t: Task) => void; onDone: (t: Task) => void; older: OlderClosed | null }) {
+  const [n, more] = useShown(STEP);
+  return (
+    <>
+      {list.slice(0, n).map((t) => <TaskCard key={t.id} task={t} onOpen={onOpen} onDone={onDone} showFields />)}
+      <LoadOnScroll more={n < list.length || !!older?.has} onMore={n < list.length ? more : () => older!.load().then(more)} />
+    </>
   );
 }
