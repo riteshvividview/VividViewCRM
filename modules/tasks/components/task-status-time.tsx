@@ -2,16 +2,18 @@
 
 import { useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faChevronDown, faCircleCheck, faStopwatch } from "@fortawesome/free-solid-svg-icons";
+import { faChevronDown, faCircleCheck, faCirclePlus, faStopwatch } from "@fortawesome/free-solid-svg-icons";
 import { dateLocale } from "@/lib/user-prefs";
 import { TIMED_STAGES, duration, stageDot, stageLabel, stageTotals, stayMs, type StageStay } from "../lib/status-time";
 import { cn } from "@/lib/utils";
 
 const when = (iso: string) => new Date(iso).toLocaleString(dateLocale(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 
+interface Made { created_at?: string; created_by?: string | null; completed_at?: string | null; completed_by?: string | null }
+
 /** How long the task has been in each status, in the open task. Shown to the CEO only (the server refuses anyone else). */
 export function TaskStatusTime({ taskId, refreshKey }: { taskId: string; refreshKey: string }) {
-  const [data, setData] = useState<{ stays: StageStay[]; skew: number } | null>(null);
+  const [data, setData] = useState<{ stays: StageStay[]; skew: number; made: Made } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -25,7 +27,7 @@ export function TaskStatusTime({ taskId, refreshKey }: { taskId: string; refresh
       if (!r.ok) { setError(j.error ?? "Could not load the times"); return; }
       setError(null);
       setNow(Date.now());
-      setData({ stays: j.stays, skew: Date.parse(j.now) - Date.now() });
+      setData({ stays: j.stays, skew: Date.parse(j.now) - Date.now(), made: j });
     }).catch(() => { if (!gone) setError("Could not load the times"); });
     return () => { gone = true; };
   }, [taskId, refreshKey]);
@@ -58,7 +60,10 @@ export function TaskStatusTime({ taskId, refreshKey }: { taskId: string; refresh
               );
             })}
           </div>
-          {current?.status === "done" && <p className="mt-2 text-xs text-muted-foreground"><FontAwesomeIcon icon={faCircleCheck} className="mr-1.5 h-3 w-3 text-emerald-500" />Completed {when(current.entered_at)}</p>}
+          <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">
+            {data.made.created_at && <p><FontAwesomeIcon icon={faCirclePlus} className="mr-1.5 h-3 w-3 text-primary" />Created {when(data.made.created_at)}{data.made.created_by ? <> by <b className="font-medium text-foreground">{data.made.created_by}</b></> : ""}</p>}
+            {current?.status === "done" && <p><FontAwesomeIcon icon={faCircleCheck} className="mr-1.5 h-3 w-3 text-emerald-500" />Completed {when(data.made.completed_at ?? current.entered_at)}{data.made.completed_by ? <> by <b className="font-medium text-foreground">{data.made.completed_by}</b></> : ""}</p>}
+          </div>
           {stays.some((s) => s.partial) && <p className="mt-2 text-xs text-muted-foreground">+ means it was already in that status before counting started on 8 December.</p>}
           {stays.length > 0 && (
             <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className="mt-1 flex items-center gap-1.5 text-xs font-medium text-primary hover:underline" style={{ minHeight: 28 }}>

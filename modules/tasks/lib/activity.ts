@@ -93,7 +93,7 @@ export function formatActivity(entry: TaskActivityEntry, profiles: Record<string
       const hold = holdChange(entry);
       if (hold) return hold === "held" ? `${actor} put this task on hold` : `${actor} resumed this task`;
       if (entry.metadata?.reopened) return `${actor} reopened the task`;
-      if (entry.metadata?.completed) return `${actor} completed the task`;
+      if (entry.metadata?.completed) return `${actor} completed this task`;
       const parts = describeUpdate((entry.new_value ?? {}) as Record<string, unknown>, entry.metadata as Record<string, unknown> | null);
       return parts.length > 0 ? `${actor} ${parts.join(" and ")}` : `${actor} updated this task`;
     }

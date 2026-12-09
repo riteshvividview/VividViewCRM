@@ -1,10 +1,11 @@
 "use client";
+import { dateLocale } from "@/lib/user-prefs";
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCirclePause, faCirclePlay, faFile, faComments } from "@fortawesome/free-regular-svg-icons";
 import type { RealtimeChannel } from "@supabase/supabase-js";
-import { faDownload, faPaperclip, faAt, faPaperPlane, faXmark, faSpinner, faCircle } from "@fortawesome/free-solid-svg-icons";
+import { faDownload, faPaperclip, faAt, faPaperPlane, faXmark, faSpinner, faCircle , faCirclePlus, faCircleCheck} from "@fortawesome/free-solid-svg-icons";
 import { toast } from "sonner";
 import type { TaskActivityEntry, TaskMember } from "../types";
 import { formatActivity, holdChange } from "../lib/activity";
@@ -26,6 +27,7 @@ type Item =
 // Chat times follow the date / time format and time zone chosen in Preferences.
 const dayLabel = formatMomentDay;
 const timeLabel = formatTime;
+const fullWhen = (d: Date) => `${d.toLocaleDateString(dateLocale(), { day: "numeric", month: "short", year: "numeric" })}, ${formatTime(d)}`;
 
 function Avatar({ m, size = 28 }: { m: TaskMember | null; size?: number }) {
   return m?.avatar_url ? (
@@ -115,8 +117,10 @@ function renderBody(body: string, members: TaskMember[]) {
 }
 
 /** Task chat: live messages + activity, composer with files and @mentions. */
-export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly, held }: {
-  taskId: string; members: TaskMember[]; currentUserId: string | null; refreshKey?: string;
+export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly, held, createdAt, createdBy }: {
+  taskId: string;
+  /** When and by whom the task was made, for tasks that have no "created" entry (brought over from Bordio). */
+  createdAt?: string; createdBy?: string | null; members: TaskMember[]; currentUserId: string | null; refreshKey?: string;
   /** The task is on hold: says so instead of the usual view-only line. */
   held?: boolean;
   /** View only: the conversation is shown but nothing can be sent. */
@@ -236,9 +240,12 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly,
 
   const items = useMemo<Item[]>(() => [
     ...messages.map((msg) => ({ kind: "message" as const, at: msg.created_at, msg })),
-    ...activity.filter((e) => e.action !== "created" && (!hasEarlier || !messages.length || e.created_at >= messages[0].created_at))
+    // Every task opens with who created it and when.
+    ...(createdAt && activity.length && !activity.some((e) => e.action === "created") && (!hasEarlier || !messages.length || createdAt >= messages[0].created_at)
+      ? [{ kind: "activity" as const, at: createdAt, entry: { id: "created", action: "created", actor_id: createdBy ?? "", created_at: createdAt } as TaskActivityEntry }] : []),
+    ...activity.filter((e) => (!hasEarlier || !messages.length || e.created_at >= messages[0].created_at))
       .map((entry) => ({ kind: "activity" as const, at: entry.created_at, entry })),
-  ].sort((a, b) => a.at.localeCompare(b.at)), [messages, activity, hasEarlier]);
+  ].sort((a, b) => a.at.localeCompare(b.at)), [messages, activity, hasEarlier, createdAt, createdBy]);
 
   useEffect(() => { bottomRef.current?.scrollIntoView({ block: "end" }); }, [items.length]);
 
@@ -335,6 +342,15 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly,
                   <p className="font-medium"><FontAwesomeIcon icon={hold === "held" ? faCirclePause : faCirclePlay} className="mr-1.5 h-3 w-3" />{formatActivity(it.entry, profiles)} <span className="font-normal opacity-70">{timeLabel(d)}</span></p>
                   {hold === "held" && <p className="mt-0.5 whitespace-pre-wrap break-words"><Linkify text={String(it.entry.new_value?.on_hold)} className="" /></p>}
                 </div>
+              </Fragment>
+            );
+            // Created and completed say the full date and time.
+            if (it.entry.action === "created" || it.entry.metadata?.completed) return (
+              <Fragment key={`a-${it.entry.id}`}>
+                {sep}
+                <p className={cn("mx-auto w-fit max-w-[92%] rounded-lg px-3 py-1.5 text-center text-xs font-medium", it.entry.action === "created" ? "bg-primary/10 text-primary" : "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300")}>
+                  <FontAwesomeIcon icon={it.entry.action === "created" ? faCirclePlus : faCircleCheck} className="mr-1.5 h-3 w-3" />{formatActivity(it.entry, { ...Object.fromEntries(members.map((m) => [m.id, m])), ...profiles })} on {fullWhen(d)}
+                </p>
               </Fragment>
             );
             return (

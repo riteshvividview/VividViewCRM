@@ -490,7 +490,7 @@ export function TaskDetailModal(props: Props) {
         {/* ── Chat ────────────────────────────────────────────────────────── */}
         <aside className={cn("min-h-0 w-full flex-1 flex-col bg-muted/20 md:flex-none md:shrink-0 md:border-l", layout === "sidebar" ? "md:w-[340px]" : "md:w-[400px]", pane === "chat" ? "flex" : "hidden md:flex")}>
           <TaskChat
-            taskId={task.id} members={members} currentUserId={currentUserId} readOnly={task.can_chat === false || (held && !isCeo)} held={held && task.can_chat !== false}
+            taskId={task.id} createdAt={task.created_at} createdBy={task.created_by} members={members} currentUserId={currentUserId} readOnly={task.can_chat === false || (held && !isCeo)} held={held && task.can_chat !== false}
             refreshKey={[task.status, task.hold_at, task.changes_count, JSON.stringify(task.custom_fields ?? {}), task.priority, task.due_date, task.type_id, task.planned_date, task.attachment_count, task.assignees.map((a) => a.id).join(",")].join("|")}
           />
         </aside>
