@@ -3,6 +3,7 @@ import { adminClient } from "@/app/api/tasks/_lib/helpers";
 import { notifyUsers } from "@/app/api/tasks/_lib/notify";
 import { allFeatures, featureAudience, featureOn, forgetDev } from "@/lib/dev/server";
 import { developer, hidden } from "./_lib";
+import { guestLink, newGuestLink } from "@/lib/game/guest";
 import { announceGame } from "@/lib/game/announce";
 import { readGameNotify, writeGameNotify, type GameNotify } from "@/lib/game/prefs";
 import { broadcast, userChannel } from "@/app/api/tasks/_lib/notify";
@@ -79,12 +80,24 @@ export async function POST(request: NextRequest) {
       if (isGame && before) {
         const after = { ...before, ...patch } as typeof before;
         const lost = (people?.data ?? []).map((p) => p.user_id as string).filter((id) => featureOn(before, id) && !featureOn(after, id));
-        await broadcast(lost.map((id) => ({ topic: userChannel(id), event: "game", payload: { kind: "off" } })));
+        await broadcast([
+          ...lost.map((id) => ({ topic: userChannel(id), event: "game", payload: { kind: "off" } })),
+          // Guests (and every open game) listen here.
+          ...(before.enabled && patch.enabled === false ? [{ topic: `dg-online:${dev.workspaceId}`, event: "off" }] : []),
+        ]);
       }
       // Switching the game on: everyone it's for gets the welcome popup right away.
       if (b.key === "draw_guess" && b.enabled === true && !before?.enabled) await announceGame(admin, dev.workspaceId, { kind: "launch" });
       await refreshEveryone(admin, dev.workspaceId);
       return NextResponse.json({ ok: true });
+    }
+    case "guest_link": {
+      // The game's guest link; made the first time, or a new one when asked (the old one stops working).
+      const cur = b.renew ? null : await guestLink(admin);
+      const link = cur ?? await newGuestLink(admin, dev.workspaceId);
+      if (typeof link === "string") return bad(link);
+      if (b.renew) await broadcast([{ topic: `dg-online:${dev.workspaceId}`, event: "guests_out" }]);
+      return NextResponse.json({ url: `${request.nextUrl.origin}/play/${link.token}` });
     }
     case "resolve": {
       const note = typeof b.note === "string" ? b.note.trim().slice(0, 1000) : "";

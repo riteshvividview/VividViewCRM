@@ -57,7 +57,7 @@ interface GameState {
 }
 const EMPTY: GameState = { id: "", phase: "lobby", round: 0, rounds: 0, order: [], turn: 0, drawn: {}, drawerId: null, endsAt: 0, total: 0, scores: {}, names: {}, guessed: [], blank: [], word: null, rev: 0 };
 
-interface Player { id: string; name: string; joinedAt: number; pic: string | null }
+interface Player { id: string; name: string; joinedAt: number; pic: string | null; guest?: boolean }
 interface Stroke { id: string; color: string; size: number; pts: number[] }
 interface ChatLine { id: string; kind: "chat" | "correct" | "close" | "system" | "join" | "leave"; name?: string; text: string }
 
@@ -113,11 +113,12 @@ function WinnerConfetti({ onDone }: { onDone: () => void }) {
   );
 }
 
-export function DrawGuess() {
+/** `guest`: someone without an account who came in through the guest link. */
+export function DrawGuess({ guest }: { guest?: { id: string; name: string; workspace: string } } = {}) {
   const profile = useShellProfile();
-  const me = profile?.user_id ?? "";
-  const myName = profile?.full_name || "Someone";
-  const ws = profile?.workspace_id ?? "";
+  const me = guest?.id ?? profile?.user_id ?? "";
+  const myName = guest?.name ?? (profile?.full_name || "Someone");
+  const ws = guest?.workspace ?? profile?.workspace_id ?? "";
   const online = useSyncExternalStore(onlineStore.subscribe, onlineStore.get, onlineStore.server);
 
   const [players, setPlayers] = useState<Player[]>([]);
@@ -234,10 +235,10 @@ export function DrawGuess() {
     chan.current = ch;
 
     ch.on("presence", { event: "sync" }, () => {
-      const st = ch.presenceState<{ name: string; joinedAt: number; pic: string | null }>();
+      const st = ch.presenceState<{ name: string; joinedAt: number; pic: string | null; guest?: boolean }>();
       setPlayers(Object.entries(st).map(([id, metas]) => {
         const m = metas[0];
-        return { id, name: m?.name ?? "Someone", joinedAt: m?.joinedAt ?? Date.now(), pic: m?.pic ?? null };
+        return { id, name: m?.name ?? "Someone", joinedAt: m?.joinedAt ?? Date.now(), pic: m?.pic ?? null, guest: !!m?.guest };
       }));
     });
     ch.on("presence", { event: "join" }, ({ key, newPresences }) => {
@@ -299,7 +300,7 @@ export function DrawGuess() {
     ch.subscribe((status) => {
       setConnected(status === "SUBSCRIBED");
       if (status === "SUBSCRIBED") readyAt.current = Date.now();
-      if (status === "SUBSCRIBED") void ch.track({ name: myName, joinedAt: joinedAt.current, pic: profile?.avatar_url ?? null });
+      if (status === "SUBSCRIBED") void ch.track({ name: myName, joinedAt: joinedAt.current, pic: guest ? null : profile?.avatar_url ?? null, guest: !!guest });
     });
 
     return () => {
@@ -449,7 +450,7 @@ export function DrawGuess() {
     const names = Object.fromEntries(ps.map((p) => [p.id, p.name]));
     const g: GameState = { ...EMPTY, id: uid(), rounds: roundsFor(order.length), order, names, scores: Object.fromEntries(order.map((id) => [id, 0])), rev: gameRef.current.rev };
     nextTurn(g);
-    void fetch("/api/game/announce", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ players: ps.map((p) => p.name) }) }).catch(() => {});
+    if (!guest) void fetch("/api/game/announce", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ players: ps.map((p) => p.name) }) }).catch(() => {});
   }
 
   /**
@@ -576,7 +577,7 @@ export function DrawGuess() {
     const ids = new Set([...players.map((p) => p.id), ...Object.keys(game.scores)]);
     return [...ids].map((id) => {
       const p = players.find((x) => x.id === id);
-      return { id, name: p?.name ?? game.names[id] ?? "Someone", pic: p?.pic ?? null, score: game.scores[id] ?? 0, here: !!p };
+      return { id, name: p?.name ?? game.names[id] ?? "Someone", pic: p?.pic ?? null, score: game.scores[id] ?? 0, here: !!p, guest: p?.guest ?? id.startsWith("guest-") };
     }).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
   }, [players, game.scores, game.names]);
   const keen = online.filter((p) => p.interested && p.id !== me && !players.some((x) => x.id === p.id));
@@ -596,12 +597,12 @@ export function DrawGuess() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Link href="/dashboard" aria-label="Back to apps" className="rounded-lg border p-2 text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /></Link>
+          {!guest && <Link href="/dashboard" aria-label="Back to apps" className="rounded-lg border p-2 text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" /></Link>}
           <div>
             <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight"><Gamepad2 className="h-5 w-5 text-fuchsia-500" />Draw and Guess</h1>
             <p className="text-xs text-muted-foreground">
               <span className="mr-1 inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-              {online.length} online · {players.length} in the room{!connected && " · connecting..."}
+              {!guest && `${online.length} online · `}{players.length} in the room{!connected && " · connecting..."}
             </p>
           </div>
         </div>
@@ -615,11 +616,11 @@ export function DrawGuess() {
               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-background">{left}</span>
             </span>
           )}
-          <button type="button" onClick={() => setQuiet((v) => { const n = !v; try { localStorage.setItem("dg-quiet", n ? "1" : "0"); } catch {} return n; })}
+          {!guest && <button type="button" onClick={() => setQuiet((v) => { const n = !v; try { localStorage.setItem("dg-quiet", n ? "1" : "0"); } catch {} return n; })}
             aria-label={quiet ? "Show task notifications" : "Hide task notifications"} title={quiet ? "Task notifications are off" : "Task notifications are on"}
             className={cn("rounded-lg border bg-background/80 p-2 backdrop-blur hover:text-foreground", quiet ? "text-muted-foreground" : "text-violet-600")}>
             {quiet ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -634,6 +635,7 @@ export function DrawGuess() {
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-1 truncate text-sm font-medium">
                     {p.name}{p.id === me && <span className="text-xs text-muted-foreground">(you)</span>}
+                    {p.guest && <span className="rounded-full bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">Guest</span>}
                     {p.id === game.drawerId && inGame && <PencilIcon className="h-3 w-3 text-fuchsia-500" aria-label="Drawing" />}
                   </p>
                   <p className="text-xs text-muted-foreground">{p.score} pts{inGame && i === 0 && p.score > 0 ? " · leading" : ""}</p>

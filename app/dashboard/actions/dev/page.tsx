@@ -220,7 +220,7 @@ function Features({ data, reload }: { data: Data; reload: () => void }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">Choose who sees each feature. Changes show on open screens right away.</p>
-      {data.features.filter((f) => f.key !== "game_sounds_off").map((saved) => {
+      {data.features.filter((f) => f.key !== "game_sounds_off" && f.key !== "game_guest").map((saved) => {
         const f = { ...saved, user_ids: chosen[saved.key] ?? saved.user_ids };
         const picked = new Set(f.user_ids);
         const reach = f.mode === "all" ? active.length : f.mode === "only" ? active.filter((p) => picked.has(p.id)).length : active.filter((p) => !picked.has(p.id)).length;
@@ -254,6 +254,7 @@ function Features({ data, reload }: { data: Data; reload: () => void }) {
               )}
             </div>
             {f.key === "draw_guess" && <p className="mt-3 text-xs text-muted-foreground">Press <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono">Ctrl + `</kbd> (the key under Esc) on any page to turn the game off for everyone at once.</p>}
+            {f.key === "draw_guess" && <GuestLink />}
             {f.key === "draw_guess" && <GameSounds off={!!data.features.find((x) => x.key === "game_sounds_off")?.enabled} reload={reload} />}
             {f.key === "draw_guess" && <GameNotifications people={active.filter((p) => featureOnFor(f, p.id))} reload={reload} />}
             {f.mode !== "all" && editing === f.key && (
@@ -278,6 +279,42 @@ function Features({ data, reload }: { data: Data; reload: () => void }) {
 }
 
 const featureOnFor = (f: Feature, id: string) => f.enabled && (f.mode === "all" || (f.mode === "only" ? f.user_ids.includes(id) : !f.user_ids.includes(id)));
+
+/** One link for people without an account: they type a name and play. Works only while the game is on. */
+function GuestLink() {
+  const [url, setUrl] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function get(renew = false) {
+    setBusy(true);
+    try {
+      const r = await fetch("/api/dev", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "guest_link", renew }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error ?? "Something went wrong");
+      setUrl(j.url);
+      if (renew) toast.success("New link made. The old one no longer works.");
+      return j.url as string;
+    } catch (e) { toast.error((e as Error).message); return null; } finally { setBusy(false); }
+  }
+  async function copy() {
+    const u = url ?? (await get());
+    if (u) { await navigator.clipboard.writeText(u).catch(() => {}); toast.success("Guest link copied"); }
+  }
+  return (
+    <div className="mt-3 rounded-lg border px-3 py-2 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="font-medium">Guest link</p>
+          <p className="text-xs text-muted-foreground">For people without an account: they type a name and play. They see only the game. Works while the game is on.</p>
+        </div>
+        <div className="flex gap-1.5">
+          <Button size="sm" variant="outline" className="h-8" disabled={busy} onClick={copy}>Copy link</Button>
+          <Button size="sm" variant="outline" className="h-8" disabled={busy} onClick={() => get(true)} title="The old link stops working and guests in the game are taken out">New link</Button>
+        </div>
+      </div>
+      {url && <p className="mt-1.5 truncate font-mono text-xs text-muted-foreground">{url}</p>}
+    </div>
+  );
+}
 
 /** One switch for every player's game sounds (chimes, jingle, in-game effects). */
 function GameSounds({ off, reload }: { off: boolean; reload: () => void }) {
