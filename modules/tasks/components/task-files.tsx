@@ -165,6 +165,8 @@ function Section({ taskId, kind, files, note, canUpload, readOnly, onNoteSave, o
           className={cn("mb-2.5 min-h-[34px] whitespace-pre-wrap break-words rounded-md border border-transparent bg-muted/40 px-2.5 py-1.5 text-[13px]", !readOnly && "cursor-text hover:border-border")}>
           <Linkify text={note} />
         </div>
+      ) : readOnly ? (
+        <div className={cn("mb-2.5 min-h-[34px] whitespace-pre-wrap break-words rounded-md bg-muted/40 px-2.5 py-1.5 text-[13px]", !note && "text-muted-foreground")}>{note || "No note"}</div>
       ) : <textarea
         key={`${taskId}-${kind}-${note ?? ""}`} rows={editing ? Math.min(8, (note ?? "").split("\n").length + 1) : 1} autoFocus={editing} defaultValue={note ?? ""} placeholder={readOnly ? "No note" : meta.notePlaceholder} maxLength={2000} readOnly={readOnly}
         onBlur={(e) => { setEditing(false); const v = e.target.value.trim() || null; if (v !== (note ?? null)) onNoteSave(v); }}

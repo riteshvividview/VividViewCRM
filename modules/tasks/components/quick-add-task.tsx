@@ -164,7 +164,8 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
     setTypeId(defaults.type_id ?? "");
     setColumnId(defaults.board_column_id ?? "");
     setStatus(defaults.status && STATUSES.includes(defaults.status as TaskStatus) ? (defaults.status as TaskStatus) : "todo");
-    setPlanned(defaults.planned_date === undefined ? todayISO() : defaults.planned_date ?? "");
+    // Not asked in the form: a new task is scheduled for the day it is made (or the planner day it was added on).
+    setPlanned(defaults.planned_date || todayISO());
     setDue(defaults.due_date ?? "");
     setPriority((defaults.priority as TaskPriority) ?? "none");
     // Every new task starts unassigned unless the caller pre-selects someone (e.g. a Team row).
@@ -209,7 +210,9 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
   // The chosen team decides which fields are shown.
   const fields = chosenTeam?.task_fields ?? DEFAULT_TEAM_FIELDS;
   const on = (f: ToggleField) => !fields.hidden.includes(f);
-  const canSubmit = !!title.trim() && !brandMissing && !saving;
+  // A type must be picked (when the team shows the Type field and there are types to pick from).
+  const typeMissing = on("type") && types.length > 0 && !typeId;
+  const canSubmit = !!title.trim() && !brandMissing && !typeMissing && !saving;
 
   async function submit() {
     if (!canSubmit) return;
@@ -224,7 +227,7 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
       status: projectId ? undefined : status,
       type_id: on("type") ? typeId || null : null,
       // Without the field, a day comes only from where the task was added (a planner day).
-      planned_date: on("planned") ? planned || null : defaults.planned_date ?? null,
+      planned_date: planned || todayISO(),
       due_date: on("deadline") ? due || null : null,
       priority: on("priority") ? priority : "none",
       custom_fields: Object.fromEntries(fields.custom.filter((f) => (custom[f.id] ?? null) !== null).map((f) => [f.id, custom[f.id]])),
@@ -284,7 +287,7 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
           <div className="mt-auto flex items-center justify-end gap-3 border-t pt-5 md:mt-6">
             {saving && <span className="mr-auto text-xs text-muted-foreground">{saving}</span>}
             <Button variant="outline" onClick={onClose} disabled={!!saving}>Cancel</Button>
-            <Button className="px-6" onClick={submit} disabled={!canSubmit} title={brandMissing ? "Select a brand first" : undefined}>
+            <Button className="px-6" onClick={submit} disabled={!canSubmit} title={brandMissing ? "Select a brand first" : typeMissing ? "Select a type first" : undefined}>
               {saving && <FontAwesomeIcon icon={faSpinner} spin className="mr-2 h-3.5 w-3.5" />}Create task
             </Button>
           </div>
@@ -324,11 +327,10 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
             </Select>
             <p className="text-[11px] text-muted-foreground">{teamId ? "Goes to this team. Others can only view it under the brand." : "Everyone can see and work with the task."}</p>
           </Field>
-          {on("type") && <Field label="Type">
+          {on("type") && <Field label="Type" required={types.length > 0}>
             <Select value={typeId || NONE} onValueChange={(v) => setTypeId(v === NONE ? "" : v)}>
-              <SelectTrigger className={trigger}><T>{type ? <><span className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: type.color }} />{type.name}</> : <span className="text-muted-foreground">No type</span>}</T></SelectTrigger>
+              <SelectTrigger className={cn(trigger, typeMissing && "border-amber-500/60")}><T>{type ? <><span className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: type.color }} />{type.name}</> : <span className="text-muted-foreground">Select a type</span>}</T></SelectTrigger>
               <SelectContent>
-                <SelectItem value={NONE}>No type</SelectItem>
                 {types.map((t) => <SelectItem key={t.id} value={t.id}><span className="flex items-center gap-2"><span className="h-3 w-3 rounded" style={{ backgroundColor: t.color }} />{t.name}</span></SelectItem>)}
               </SelectContent>
             </Select>
@@ -354,16 +356,6 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
                 onRemove={(id) => setAssignees((p) => p.filter((m) => m.id !== id))} />
             </div>
           </Field>
-          {on("planned") && <Field label="Schedule this task for">
-            <label className={cn(box, "cursor-pointer")}>
-              <FontAwesomeIcon icon={faCalendar} className="h-3.5 w-3.5 text-muted-foreground" />
-              <DateInput label="Schedule this task for" value={planned} onCommit={(v) => setPlanned(v ?? "")} className="flex-1 bg-transparent focus:outline-none" />
-            </label>
-            <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-              <span>{planned ? (planned === todayISO() ? "Today" : "Scheduled") : "In waiting list"}</span>
-              {planned && <button type="button" className="underline-offset-2 hover:text-foreground hover:underline" onClick={() => setPlanned("")}>Move to waiting list</button>}
-            </div>
-          </Field>}
           {on("deadline") && <Field label="Deadline">
             <label className={cn(box, "cursor-pointer")}>
               <FontAwesomeIcon icon={faBullseye} className="h-3.5 w-3.5 text-muted-foreground" />

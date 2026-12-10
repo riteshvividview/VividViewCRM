@@ -88,6 +88,10 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 /** Task view: details and the three file sections on the left, chat on the right. */
+// Locked fields: stop every click and key from reaching the pickers, so no menu opens.
+const stopEvent = (e: React.SyntheticEvent) => { e.preventDefault(); e.stopPropagation(); };
+const blockInput = { onPointerDownCapture: stopEvent, onMouseDownCapture: stopEvent, onClickCapture: stopEvent, onKeyDownCapture: stopEvent, onTouchStartCapture: stopEvent };
+
 export function TaskDetailModal(props: Props) {
   const { task, open, onClose, onUpdate, onDelete, onDuplicate, onRefresh, members, teams, knownColumns, fields, types, projects, currentUserId, isLead, canDelete: canDeleteProp } = props;
   const [title, setTitle] = useState("");
@@ -310,7 +314,7 @@ export function TaskDetailModal(props: Props) {
                   <FontAwesomeIcon icon={faLock} className="h-3 w-3" />This task is completed and locked. Reopen it to make changes.
                 </p>
               )}
-              <fieldset disabled={locked} className={cn("m-0 mt-4 grid min-w-0 gap-x-8 gap-y-0.5 border-0 p-0", layout !== "sidebar" && "lg:grid-cols-2")}>
+              <fieldset disabled={locked} {...(locked ? blockInput : {})} className={cn("m-0 mt-4 grid min-w-0 gap-x-8 gap-y-0.5 border-0 p-0", layout !== "sidebar" && "lg:grid-cols-2")}>
                 <Row label="Brand">
                   <BrandPicker brands={projects} allowNone value={task.project_id ?? ""} onChange={(id) => { if (id !== (task.project_id ?? "")) save({ project_id: id || null }); }}
                     className="h-8 w-auto max-w-full border-0 bg-transparent px-2 font-medium shadow-none hover:bg-muted"

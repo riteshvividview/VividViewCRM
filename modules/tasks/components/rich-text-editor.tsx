@@ -166,11 +166,11 @@ export function RichTextEditor({ value, onChange, onBlur, placeholder = "Write y
 
   return (
     <div className={cn("flex flex-col rounded-lg border bg-background focus-within:border-primary/60", className)}>
-      {editor && toolbar === "top" && <div className="order-first border-b [&>div]:border-t-0"><Toolbar editor={editor} /></div>}
+      {editor && editable && toolbar === "top" && <div className="order-first border-b [&>div]:border-t-0"><Toolbar editor={editor} /></div>}
       <div className="flex-1 overflow-y-auto" style={{ minHeight }} onClick={(e) => { if (!linkAt(e.target)) editor?.commands.focus(); }}>
         <EditorContent editor={editor} />
       </div>
-      {editor && toolbar === "bottom" && <Toolbar editor={editor} />}
+      {editor && editable && toolbar === "bottom" && <Toolbar editor={editor} />}
     </div>
   );
 }
