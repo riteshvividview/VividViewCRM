@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 interface ChatFile { id: string; file_name: string; mime_type: string | null; size_bytes: number | null; url: string | null; download_url?: string | null; purged?: boolean }
-interface ChatMessage { id: string; body: string; author: TaskMember | null; created_at: string; attachments?: ChatFile[]; deleted?: boolean }
+interface ChatMessage { id: string; body: string; author: TaskMember | null; created_at: string; attachments?: ChatFile[] }
 
 type Item =
   | { kind: "message"; at: string; msg: ChatMessage }
@@ -210,9 +210,9 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly,
     return () => { if (document.body.dataset.openTaskChat === taskId) delete document.body.dataset.openTaskChat; };
   }, [taskId]);
 
-  /** Shows a message as deleted: its text and files are gone. */
+  /** A deleted message simply leaves the chat, with no trace. */
   const markDeleted = useCallback((id: string) => {
-    setMessages((m) => m.map((x) => (x.id === id ? { ...x, body: "", attachments: [], deleted: true } : x)));
+    setMessages((m) => m.filter((x) => x.id !== id));
   }, []);
 
   // Hover my own message: a trash icon beside it, then "Are you sure?".
@@ -382,12 +382,6 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly,
             );
           }
           const mine = it.msg.author?.id === currentUserId;
-          if (it.msg.deleted) return (
-            <Fragment key={`m-${it.msg.id}`}>
-              {sep}
-              <p className="px-2 text-center text-[11px] italic text-muted-foreground">{mine ? "You" : it.msg.author?.full_name ?? "Someone"} deleted a message <span className="not-italic opacity-70">{timeLabel(d)}</span></p>
-            </Fragment>
-          );
           return (
             <Fragment key={`m-${it.msg.id}`}>
               {sep}
@@ -398,7 +392,7 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly,
                   <div className="inline-flex items-center gap-1.5">
                   {mine && !readOnly && (
                     <button type="button" title="Delete message" aria-label="Delete message" onClick={() => setConfirmId(it.msg.id)}
-                      className="rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-red-500/10 hover:text-red-600 focus:opacity-100 focus:outline-none group-hover:opacity-100">
+                      className="p-1 text-foreground opacity-0 transition-[opacity,color] hover:text-red-600 focus:opacity-100 focus:outline-none group-hover:opacity-100">
                       <FontAwesomeIcon icon={faTrashCan} className="h-3.5 w-3.5" />
                     </button>
                   )}
