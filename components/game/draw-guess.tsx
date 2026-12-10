@@ -10,11 +10,12 @@ import { isClose, maskWord, normalise, pickWords } from "@/lib/game/words";
 import { sfx } from "@/lib/game/sound";
 import { celebrateAt, loadSakuga } from "@/lib/game/sakuga";
 import {
-  ArrowLeft, Bell, BellOff, EraserIcon, HandWave, Gamepad2, PaintBrush, PencilIcon, Send, TrashCanIcon, Trophy, UndoIcon, Users,
+  ArrowLeft, Bell, BellOff, Check, Clock, EraserIcon, HandWave, Socks, Gamepad2, PaintBrush, PencilIcon, Send, TrashCanIcon, Trophy, UndoIcon, Users,
 } from "@/components/shared/fa-icons";
 import { cn } from "@/lib/utils";
 import Confetti from "react-confetti";
 import { gameToast } from "@/lib/game/off";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ticker } from "@/lib/game/ticker";
 
 /*
@@ -72,7 +73,7 @@ function fixState(s: GameState & { len?: number }): GameState {
 }
 const EMPTY: GameState = { id: "", phase: "lobby", round: 0, rounds: 0, order: [], turn: 0, drawn: {}, drawerId: null, endsAt: 0, total: 0, scores: {}, names: {}, guessed: [], blank: [], blocked: [], word: null, rev: 0 };
 
-interface Player { id: string; name: string; joinedAt: number; pic: string | null; guest?: boolean }
+interface Player { id: string; name: string; joinedAt: number; pic: string | null; guest?: boolean; ready?: boolean }
 interface Stroke { id: string; color: string; size: number; pts: number[] }
 interface ChatLine { id: string; kind: "chat" | "correct" | "close" | "system" | "join" | "leave"; name?: string; text: string }
 
@@ -152,6 +153,9 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
   const [connected, setConnected] = useState(false);
   const [confetti, setConfetti] = useState(0);
   const [sureRestart, setSureRestart] = useState(false);
+  // "I'm ready" in the waiting room: the game can start only once everyone in the room is ready.
+  const [ready, setReady] = useState(false);
+  const [kick, setKick] = useState<{ id: string; name: string } | null>(null);
   // Task notifications during the game: shown by default; each person can turn them off (remembered in this browser).
   const [quiet, setQuiet] = useState(false);
   useEffect(() => { try { setQuiet(localStorage.getItem("dg-quiet") === "1"); } catch {} }, []);
@@ -164,6 +168,7 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
   const gameRef = useRef(game); gameRef.current = game;
   const playersRef = useRef(players); playersRef.current = players;
   const myWordRef = useRef(myWord); myWordRef.current = myWord;
+  const readyRef = useRef(ready); readyRef.current = ready;
   const maskRef = useRef(mask); maskRef.current = mask;
   const strokes = useRef<Stroke[]>([]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -257,10 +262,11 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
     chan.current = ch;
 
     ch.on("presence", { event: "sync" }, () => {
-      const st = ch.presenceState<{ name: string; joinedAt: number; pic: string | null; guest?: boolean }>();
+      const st = ch.presenceState<{ name: string; joinedAt: number; pic: string | null; guest?: boolean; ready?: boolean }>();
       roomRef.current = Object.entries(st).map(([id, metas]) => {
         const m = metas[0];
-        return { id, name: m?.name ?? "Someone", joinedAt: m?.joinedAt ?? Date.now(), pic: m?.pic ?? null, guest: !!m?.guest };
+        const last = metas[metas.length - 1] as typeof m | undefined;
+        return { id, name: m?.name ?? "Someone", joinedAt: m?.joinedAt ?? Date.now(), pic: m?.pic ?? null, guest: !!m?.guest, ready: !!last?.ready };
       });
       showPlayers();
     });
@@ -326,7 +332,7 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
     ch.subscribe((status) => {
       setConnected(status === "SUBSCRIBED");
       if (status === "SUBSCRIBED") readyAt.current = Date.now();
-      if (status === "SUBSCRIBED") void ch.track({ name: myName, joinedAt: joinedAt.current, pic: guest ? null : profile?.avatar_url ?? null, guest: !!guest });
+      if (status === "SUBSCRIBED") void ch.track({ name: myName, joinedAt: joinedAt.current, pic: guest ? null : profile?.avatar_url ?? null, guest: !!guest, ready: readyRef.current });
     });
 
     return () => {
@@ -347,9 +353,11 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
     const ch = chan.current;
     if (!ch || !connected) return;
     if (blockedMe) void ch.untrack();
-    else void ch.track({ name: myName, joinedAt: joinedAt.current, pic: guest ? null : profile?.avatar_url ?? null, guest: !!guest });
+    else void ch.track({ name: myName, joinedAt: joinedAt.current, pic: guest ? null : profile?.avatar_url ?? null, guest: !!guest, ready });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blockedMe, connected]);
+  }, [blockedMe, connected, ready]);
+  // Once a game starts, "ready" is used up: the next game asks again.
+  useEffect(() => { if (game.phase !== "lobby" && ready) setReady(false); }, [game.phase, ready]);
 
   // Keep this tab's copy in step; drop it when the game ends.
   useEffect(() => {
@@ -503,6 +511,7 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
   function startGame(restart = false) {
     if (!restart && gameRef.current.id && gameRef.current.phase !== "lobby") return; // two people pressed Start
     const ps = [...playersRef.current].sort((a, b) => a.joinedAt - b.joinedAt);
+    if (!restart && ps.some((p) => !p.ready)) return; // someone isn't ready yet
     if (ps.length < 2) { if (restart) publish({ ...EMPTY, blocked: gameRef.current.blocked, names: gameRef.current.names, rev: gameRef.current.rev }); return; }
     const order = ps.map((p) => p.id);
     const names = Object.fromEntries(ps.map((p) => [p.id, p.name]));
@@ -638,7 +647,10 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
       return { id, name: p?.name ?? game.names[id] ?? "Someone", pic: p?.pic ?? null, score: game.scores[id] ?? 0, here: !!p, guest: p?.guest ?? id.startsWith("guest-") };
     }).sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
   }, [players, game.scores, game.names, game.blocked]);
-  const keen = online.filter((p) => p.interested && p.id !== me && !players.some((x) => x.id === p.id));
+  // Said "I'll join in 5 / 10 minutes": shown with the time left; once it's time, they can be waved at.
+  const coming = online.filter((p) => p.comingAt > 0 && p.id !== me && !p.inGame && !players.some((x) => x.id === p.id));
+  const keen = online.filter((p) => p.interested && p.id !== me && !players.some((x) => x.id === p.id) && !coming.some((c) => c.id === p.id));
+  const notReady = players.filter((p) => !(p.id === me ? ready : p.ready));
   const drawerName = game.names[game.drawerId ?? ""] ?? players.find((p) => p.id === game.drawerId)?.name ?? "Someone";
   const inGame = game.id && game.phase !== "lobby";
   const pct = game.total ? Math.max(0, Math.min(1, (game.endsAt - now) / game.total)) : 0;
@@ -658,6 +670,19 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
           </div>
         </div>
       )}
+      <Dialog open={!!kick} onOpenChange={(v) => { if (!v) setKick(null); }}>
+        <DialogContent className="z-[90] sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Kick {kick?.name} out?</DialogTitle>
+            <DialogDescription>Are you sure you want to kick {kick?.name} out of the game? You can let them back in later.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <button type="button" onClick={() => setKick(null)} className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted">No</button>
+            <button type="button" onClick={() => { if (kick) admin({ do: "block", id: kick.id, name: kick.name }); setKick(null); }}
+              className="rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700">Yes, kick out</button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {confetti > 0 && <WinnerConfetti key={confetti} onDone={() => setConfetti(0)} />}
 
       {/* Header */}
@@ -709,13 +734,14 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
                   <p className="flex items-center gap-1 truncate text-sm font-medium">
                     {p.name}{p.id === me && <span className="text-xs text-muted-foreground">(you)</span>}
                     {p.guest && <span className="rounded-full bg-amber-100 px-1.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">Guest</span>}
-                    {p.id === game.drawerId && inGame && <PencilIcon className="h-3 w-3 text-fuchsia-500" aria-label="Drawing" />}
+                    {!inGame && p.here && (p.id === me ? ready : players.find((x) => x.id === p.id)?.ready) && <Check className="h-3 w-3 text-emerald-600" aria-label="Ready" />}
+                {p.id === game.drawerId && inGame && <PencilIcon className="h-3 w-3 text-fuchsia-500" aria-label="Drawing" />}
                   </p>
                   <p className="text-xs text-muted-foreground">{p.score} pts{inGame && i === 0 && p.score > 0 ? " · leading" : ""}</p>
                 </div>
                 {isDev && p.id !== me && p.here && (
-                  <button type="button" onClick={() => admin({ do: "block", id: p.id, name: p.name })} title={`Take ${p.name} out of the game`}
-                    className="rounded-md border px-1.5 py-0.5 text-[11px] font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40">Remove</button>
+                  <button type="button" onClick={() => setKick({ id: p.id, name: p.name })} title={`Kick ${p.name} out of the game`} aria-label={`Kick ${p.name} out of the game`}
+                    className="p-1 text-muted-foreground transition-colors hover:text-red-600"><Socks className="h-4 w-4" /></button>
                 )}
               </li>
             ))}
@@ -723,7 +749,7 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
           {/* Only the developer: people taken out of the game, and letting them back in. */}
           {isDev && game.blocked.length > 0 && (
             <div className="mt-3 border-t pt-3">
-              <p className="mb-2 px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Removed</p>
+              <p className="mb-2 px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Kicked out</p>
               <ul className="space-y-1.5">
                 {game.blocked.map((id) => (
                   <li key={id} className="flex items-center gap-2 rounded-xl px-2 py-1 text-sm">
@@ -731,6 +757,35 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
                     <button type="button" onClick={() => admin({ do: "unblock", id })} className="rounded-md border px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950/40">Let back in</button>
                   </li>
                 ))}
+              </ul>
+            </div>
+          )}
+          {coming.length > 0 && (
+            <div className="mt-3 border-t pt-3">
+              <p className="mb-2 px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">On their way</p>
+              <ul className="space-y-1.5">
+                {coming.map((p) => {
+                  const mins = Math.ceil((p.comingAt - now) / 60_000);
+                  const due = mins <= 0;
+                  const cool = (waved[p.id] ?? 0) > now - 60_000;
+                  return (
+                    <li key={p.id} className="flex items-center gap-2 rounded-xl px-2 py-1.5">
+                      <Avatar p={p} size={28} />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm">{p.name}</p>
+                        <p className="flex items-center gap-1 text-[11px] text-muted-foreground"><Clock className="h-2.5 w-2.5" />{due ? "Should be here now" : `Joining in ${mins} min`}</p>
+                      </div>
+                      {due && (
+                        <button type="button" disabled={cool}
+                          onClick={(e) => { wave(p.id); setWaved((w) => ({ ...w, [p.id]: Date.now() })); celebrateAt(e.currentTarget, "pon"); gameToast(`You waved at ${p.name}`, { duration: 1800, position: "bottom-left" }); }}
+                          title={cool ? "You just waved. Try again in a minute." : `Wave at ${p.name} to call them over`}
+                          className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 transition-transform hover:scale-105 disabled:opacity-50 disabled:hover:scale-100 dark:bg-amber-900/30 dark:text-amber-200">
+                          <HandWave className="h-3 w-3" />{cool ? "Waved" : "Wave"}
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           )}
@@ -800,16 +855,35 @@ export function DrawGuess({ guest }: { guest?: { id: string; name: string; works
                     </>
                   ) : (
                     <>
-                      <p className="text-lg font-bold">{players.length} players ready</p>
+                      <p className="text-lg font-bold">{players.length} players in the room</p>
                       <p className="text-sm text-muted-foreground">{roundsFor(players.length)} round{roundsFor(players.length) > 1 ? "s" : ""} · {DRAW_MS / 1000} seconds a turn · everyone draws once a round</p>
-                      <div className="mt-3 flex flex-wrap justify-center gap-1.5">{players.map((p) => <Avatar key={p.id} p={p} size={36} />)}</div>
-                      <button
-                        type="button"
-                        onClick={(e) => { celebrateAt(e.currentTarget, "gogo"); if (isHost) startGame(); else send("start", {}); }}
-                        className="mt-4 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 px-6 py-3 text-base font-bold text-white shadow-lg transition-transform hover:scale-105 active:scale-95"
-                      >
-                        <PaintBrush className="h-4 w-4" />Start the game
+                      <div className="mt-3 flex flex-wrap justify-center gap-2">{players.map((p) => {
+                        const ok = p.id === me ? ready : !!p.ready;
+                        return (
+                          <span key={p.id} className="relative" title={`${p.name}: ${ok ? "ready" : "not ready yet"}`}>
+                            <span className={cn("block rounded-full ring-2", ok ? "ring-emerald-500" : "ring-transparent opacity-60")}><Avatar p={p} size={36} /></span>
+                            {ok && <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-white"><Check className="h-2.5 w-2.5" /></span>}
+                          </span>
+                        );
+                      })}</div>
+                      <button type="button" onClick={(e) => { if (!ready) celebrateAt(e.currentTarget, "pon"); setReady((v) => !v); }}
+                        className={cn("mt-4 inline-flex items-center gap-2 rounded-xl border-2 px-5 py-2 text-sm font-bold transition-transform hover:scale-105 active:scale-95",
+                          ready ? "border-emerald-500 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300" : "border-violet-500 text-violet-700 dark:text-violet-300")}>
+                        <Check className="h-4 w-4" />{ready ? "I'm ready (tap to undo)" : "I'm ready"}
                       </button>
+                      {notReady.length > 0 ? (
+                        <p className="mt-2 text-xs text-muted-foreground">Waiting for {notReady.map((p) => p.id === me ? "you" : p.name).join(", ")} to get ready</p>
+                      ) : (
+                        <div>
+                          <button
+                            type="button"
+                            onClick={(e) => { celebrateAt(e.currentTarget, "gogo"); if (isHost) startGame(); else send("start", {}); }}
+                            className="mt-3 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 px-6 py-3 text-base font-bold text-white shadow-lg transition-transform hover:scale-105 active:scale-95"
+                          >
+                            <PaintBrush className="h-4 w-4" />Start the game
+                          </button>
+                        </div>
+                      )}
                     </>
                   )}
                 </div>

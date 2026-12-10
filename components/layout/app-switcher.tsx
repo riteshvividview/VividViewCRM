@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeftRight, Check, LayoutGrid, Users, CircleCheck, Handshake, Receipt, ShieldCheck } from "@/components/shared/fa-icons";
+import { ArrowLeftRight, Check, Gamepad2, LayoutGrid, Users, CircleCheck, Handshake, Receipt, ShieldCheck } from "@/components/shared/fa-icons";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
   DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger,
@@ -11,6 +11,9 @@ import { getAllowedApps, getAppHome, type AppId, type ModuleId } from "@/lib/rba
 import { useShellProfile } from "@/lib/supabase/profile-context";
 import type { UserRole } from "@/types";
 import { cn } from "@/lib/utils";
+import { useGameOn } from "@/lib/game/off";
+
+const GAME_PATH = "/dashboard/games/draw-guess";
 
 const ICONS: Record<string, React.ElementType> = { Users, CircleCheck, Handshake, Receipt, ShieldCheck };
 
@@ -35,6 +38,8 @@ export function AppSwitcher({ currentApp, allowedModuleIds, collapsed }: {
 }) {
   const router = useRouter();
   const alt = useAltLabel();
+  // The game shows here only for people it is switched on for, and disappears the moment it is switched off.
+  const gameOn = useGameOn();
   const role = (useShellProfile()?.role ?? "employee") as UserRole;
   const allowed = useMemo(() => new Set<ModuleId>(allowedModuleIds), [allowedModuleIds]);
   const apps = useMemo(
@@ -91,6 +96,14 @@ export function AppSwitcher({ currentApp, allowedModuleIds, collapsed }: {
             </DropdownMenuItem>
           );
         })}
+        {gameOn && (
+          <DropdownMenuItem onSelect={() => router.push(GAME_PATH)} className="gap-2.5 py-2">
+            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white">
+              <Gamepad2 className="h-3.5 w-3.5" />
+            </span>
+            <span className="flex-1">Draw and Guess</span>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => router.push("/dashboard")} className="gap-2.5 py-2">
           <span className="flex h-6 w-6 items-center justify-center rounded-md border">
