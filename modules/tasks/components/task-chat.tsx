@@ -3,7 +3,7 @@ import { dateLocale } from "@/lib/user-prefs";
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCirclePause, faCirclePlay, faFile, faComments } from "@fortawesome/free-regular-svg-icons";
+import { faCirclePause, faCirclePlay, faFile, faComments, faTrashCan } from "@fortawesome/free-regular-svg-icons";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { faDownload, faPaperclip, faAt, faPaperPlane, faXmark, faSpinner, faCircle , faCirclePlus, faCircleCheck} from "@fortawesome/free-solid-svg-icons";
 import { toast } from "sonner";
@@ -16,9 +16,11 @@ import { createClient } from "@/lib/supabase/client";
 import { formatMomentDay, formatTime } from "@/lib/user-prefs";
 import { Linkify } from "../lib/links";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 interface ChatFile { id: string; file_name: string; mime_type: string | null; size_bytes: number | null; url: string | null; download_url?: string | null; purged?: boolean }
-interface ChatMessage { id: string; body: string; author: TaskMember | null; created_at: string; attachments?: ChatFile[] }
+interface ChatMessage { id: string; body: string; author: TaskMember | null; created_at: string; attachments?: ChatFile[]; deleted?: boolean }
 
 type Item =
   | { kind: "message"; at: string; msg: ChatMessage }
@@ -208,6 +210,24 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly,
     return () => { if (document.body.dataset.openTaskChat === taskId) delete document.body.dataset.openTaskChat; };
   }, [taskId]);
 
+  /** Shows a message as deleted: its text and files are gone. */
+  const markDeleted = useCallback((id: string) => {
+    setMessages((m) => m.map((x) => (x.id === id ? { ...x, body: "", attachments: [], deleted: true } : x)));
+  }, []);
+
+  // Hover my own message: a trash icon beside it, then "Are you sure?".
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  async function deleteMessage(id: string) {
+    setDeleting(true);
+    const res = await fetch(`/api/tasks/${taskId}/comments/${id}`, { method: "DELETE" });
+    const json = await res.json().catch(() => ({}));
+    setDeleting(false);
+    setConfirmId(null);
+    if (!res.ok) { toast.error(json.error ?? "Could not delete the message"); return; }
+    markDeleted(id);
+  }
+
   /** Only messages newer than the last one shown. */
   const loadMessages = useCallback(() => {
     const after = lastAt.current ? `?after=${encodeURIComponent(lastAt.current)}` : "";
@@ -221,6 +241,7 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly,
     let typingTimer: ReturnType<typeof setTimeout> | undefined;
     const channel = supabase.channel(`task-chat:${taskId}`, { config: { broadcast: { self: false } } })
       .on("broadcast", { event: "message" }, () => { setTyping(null); if (!sendingRef.current) loadMessages(); })
+      .on("broadcast", { event: "deleted" }, ({ payload }) => { if (typeof payload?.id === "string") markDeleted(payload.id); })
       .on("broadcast", { event: "typing" }, ({ payload }) => {
         setTyping(typeof payload?.name === "string" ? payload.name : null);
         clearTimeout(typingTimer);
@@ -229,7 +250,7 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly,
       .subscribe((status) => setLive(status === "SUBSCRIBED"));
     channelRef.current = channel;
     return () => { clearTimeout(typingTimer); channelRef.current = null; setLive(false); supabase.removeChannel(channel); };
-  }, [taskId, loadMessages]);
+  }, [taskId, loadMessages, markDeleted]);
 
   // Safety net only while the live connection is down: a slow check for new messages.
   useEffect(() => {
@@ -361,17 +382,31 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly,
             );
           }
           const mine = it.msg.author?.id === currentUserId;
+          if (it.msg.deleted) return (
+            <Fragment key={`m-${it.msg.id}`}>
+              {sep}
+              <p className="px-2 text-center text-[11px] italic text-muted-foreground">{mine ? "You" : it.msg.author?.full_name ?? "Someone"} deleted a message <span className="not-italic opacity-70">{timeLabel(d)}</span></p>
+            </Fragment>
+          );
           return (
             <Fragment key={`m-${it.msg.id}`}>
               {sep}
-              <div className={cn("flex gap-2", mine && "flex-row-reverse")}>
+              <div className={cn("group flex gap-2", mine && "flex-row-reverse")}>
                 <Avatar m={it.msg.author} />
                 <div className={cn("max-w-[78%]", mine && "items-end text-right")}>
                   <p className="mb-0.5 text-[11px] text-muted-foreground">{mine ? "You" : it.msg.author?.full_name ?? "Unknown"}</p>
+                  <div className="inline-flex items-center gap-1.5">
+                  {mine && !readOnly && (
+                    <button type="button" title="Delete message" aria-label="Delete message" onClick={() => setConfirmId(it.msg.id)}
+                      className="rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-red-500/10 hover:text-red-600 focus:opacity-100 focus:outline-none group-hover:opacity-100">
+                      <FontAwesomeIcon icon={faTrashCan} className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                   <div className={cn("inline-block rounded-xl px-3 py-2 text-left text-[13px] leading-snug", mine ? "bg-sky-600 text-white" : "bg-muted")}>
                     {(it.msg.attachments ?? []).map((f) => <ChatAttachment key={f.id} f={f} mine={mine} />)}
                     {it.msg.body && <span className="whitespace-pre-wrap break-words"><Linkify text={it.msg.body} rest={(t) => renderBody(t, members)} className={mine ? "text-white" : "text-primary"} /></span>}
                     <span className={cn("ml-2 align-bottom text-[10px]", mine ? "text-white/70" : "text-muted-foreground")}>{timeLabel(d)}</span>
+                  </div>
                   </div>
                 </div>
               </div>
@@ -429,6 +464,20 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly,
         </div>
         <input ref={fileRef} type="file" multiple className="hidden" onChange={(e) => { if (e.target.files?.length) upload(e.target.files); e.target.value = ""; }} />
       </div>}
+      <Dialog open={!!confirmId} onOpenChange={(v) => { if (!v && !deleting) setConfirmId(null); }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete this message?</DialogTitle>
+            <DialogDescription>Are you sure you want to delete this message? It can't be brought back.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmId(null)} disabled={deleting}>No</Button>
+            <Button className="gap-1.5 bg-red-600 text-white hover:bg-red-700" onClick={() => confirmId && deleteMessage(confirmId)} disabled={deleting}>
+              {deleting && <FontAwesomeIcon icon={faSpinner} spin className="h-3.5 w-3.5" />}Yes, delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

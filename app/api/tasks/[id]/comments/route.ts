@@ -17,6 +17,7 @@ interface RawComment {
   edited_at: string | null;
   created_at: string;
   attachment_ids?: string[] | null;
+  deleted_at?: string | null;
 }
 
 interface ChatAttachment { id: string; file_name: string; mime_type: string | null; size_bytes: number | null; url: string | null; download_url: string | null; purged: boolean }
@@ -50,10 +51,11 @@ async function profilesByUserId(admin: ReturnType<typeof adminClient>, userIds: 
 
 function serializeComment(c: RawComment, profileByUserId: Map<string, TaskMember>, files = new Map<string, ChatAttachment>()) {
   return {
-    attachments: (c.attachment_ids ?? []).map((id) => files.get(id)).filter(Boolean),
+    attachments: c.deleted_at ? [] : (c.attachment_ids ?? []).map((id) => files.get(id)).filter(Boolean),
     id: c.id,
     task_id: c.task_id,
-    body: c.body,
+    body: c.deleted_at ? "" : c.body,
+    deleted: !!c.deleted_at,
     author: profileByUserId.get(c.author_id) ?? null,
     parent_comment_id: c.parent_comment_id,
     edited_at: c.edited_at,
@@ -62,7 +64,7 @@ function serializeComment(c: RawComment, profileByUserId: Map<string, TaskMember
 }
 
 /**
- * Lists non-deleted comments for a task, oldest first, with author profiles resolved.
+ * Lists comments (deleted ones come back empty, marked deleted) for a task, oldest first, with author profiles resolved.
  * ?after=<ISO time> returns only messages newer than that (live updates fetch just the new ones).
  * ?limit=N returns the newest N (oldest first) with has_more; ?before=<time> pages further back.
  */
@@ -79,10 +81,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const after = request.nextUrl.searchParams.get("after");
   let q = admin
     .from("task_comments")
-    .select("id, task_id, body, author_id, parent_comment_id, edited_at, created_at, attachment_ids")
+    .select("id, task_id, body, author_id, parent_comment_id, edited_at, created_at, attachment_ids, deleted_at")
     .eq("task_id", id)
-    .eq("workspace_id", ctx.workspaceId)
-    .is("deleted_at", null);
+    .eq("workspace_id", ctx.workspaceId);
   // Compared as given: message times have microseconds that a JavaScript date would drop.
   if (after && /^\d{4}-\d{2}-\d{2}[T ][\d:.]+([+-]\d{2}:?\d{2}|Z)?$/.test(after)) q = q.gt("created_at", after);
   const before = request.nextUrl.searchParams.get("before");
@@ -98,7 +99,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   const profileByUserId = await profilesByUserId(admin, [...new Set((comments ?? []).map((c) => c.author_id))]);
 
-  const files = await attachmentsFor(admin, id, (comments ?? []) as RawComment[]);
+  const files = await attachmentsFor(admin, id, (comments ?? []).filter((c) => !c.deleted_at) as RawComment[]);
   return NextResponse.json({ comments: (comments ?? []).map((c) => serializeComment(c as RawComment, profileByUserId, files)), ...(limit ? { has_more: hasMore } : {}) });
 }
 
