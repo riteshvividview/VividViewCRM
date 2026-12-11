@@ -1,10 +1,15 @@
+"use client";
+
 import Link from "next/link";
 import { ArrowLeft, Users } from "@/components/shared/fa-icons";
 import { isComingSoonApp } from "@/lib/rbac/modules";
+import { useShellProfile } from "@/lib/supabase/profile-context";
+import type { UserRole } from "@/types";
 
-/** HRMS is switched off for now: every HRMS page shows this notice instead. */
+/** HRMS is open only to some roles for now (openTo in lib/rbac/modules.ts): everyone else sees this notice on every HRMS page. */
 export default function HrmsLayout({ children }: { children: React.ReactNode }) {
-  if (!isComingSoonApp("hrms")) return <>{children}</>;
+  const role = (useShellProfile()?.role ?? "employee") as UserRole;
+  if (!isComingSoonApp("hrms", role)) return <>{children}</>;
   return (
     <div className="flex min-h-[70vh] items-center justify-center px-4">
       <div className="max-w-md text-center">

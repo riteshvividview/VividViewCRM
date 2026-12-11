@@ -28,7 +28,7 @@ export function getNavGroups(allowedModules: Set<ModuleId>, role: UserRole, app?
       label: "Apps",
       items: [
         { id: "launcher", href: "/dashboard", icon: "LayoutGrid", label: "All Apps" },
-        ...getAllowedApps(allowedModules).map((a) => ({
+        ...getAllowedApps(allowedModules, role).map((a) => ({
           id: "app-" + a.id, href: getAppHome(a.id, allowedModules, role) ?? "/dashboard", icon: a.icon, label: a.label,
         })),
       ],
@@ -38,7 +38,7 @@ export function getNavGroups(allowedModules: Set<ModuleId>, role: UserRole, app?
   for (const mod of MODULES) {
     if (app !== undefined && mod.app !== app) continue;
     if (!allowedModules.has(mod.id)) continue;
-    if (isComingSoonApp(mod.app) || isModuleOff(mod)) continue; // unreleased / switched-off apps have no menu
+    if (isComingSoonApp(mod.app, role) || isModuleOff(mod)) continue; // unreleased / switched-off apps have no menu
 
     let group = groupMap.get(mod.nav.groupId);
     if (!group) {

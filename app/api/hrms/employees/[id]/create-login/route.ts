@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+import { isComingSoonApp } from "@/lib/rbac/modules";
 
 function adminClient() {
   return createAdminClient(
@@ -44,7 +45,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       .eq("user_id", user.id)
       .single();
 
-    if (!callerProfile?.workspace_id || !["super_admin", "hr"].includes(callerProfile.role ?? "")) {
+    if (!callerProfile?.workspace_id || !["super_admin", "hr"].includes(callerProfile.role ?? "") || isComingSoonApp("hrms", callerProfile.role)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

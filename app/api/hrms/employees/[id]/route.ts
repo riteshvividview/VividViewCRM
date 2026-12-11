@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+import { isComingSoonApp } from "@/lib/rbac/modules";
 import { getAuthContext, isHR, writeAuditLog } from "../../attendance/_lib/helpers";
 
 function adminClient() {
@@ -53,7 +54,7 @@ export async function DELETE(
       .eq("user_id", user.id)
       .single();
 
-    if (!callerProfile?.workspace_id || !["super_admin", "hr"].includes(callerProfile.role ?? "")) {
+    if (!callerProfile?.workspace_id || !["super_admin", "hr"].includes(callerProfile.role ?? "") || isComingSoonApp("hrms", callerProfile.role)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

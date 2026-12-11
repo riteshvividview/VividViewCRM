@@ -2,6 +2,8 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient as createAdminClient, SupabaseClient } from "@supabase/supabase-js";
 import { profileOf, signedIn } from "@/lib/auth/fast";
 import { cookies } from "next/headers";
+import { isComingSoonApp } from "@/lib/rbac/modules";
+import type { UserRole } from "@/types";
 
 export function adminClient(): SupabaseClient {
   return createAdminClient(
@@ -44,6 +46,8 @@ export async function getAuthContext(): Promise<AuthContext | null> {
   const admin = adminClient();
   const profile = await profileOf(admin, user.id);
   if (!profile?.workspace_id || profile.disabled) return null;
+  // HRMS isn't open to this role yet: its APIs stay shut too.
+  if (isComingSoonApp("hrms", (profile.role ?? "employee") as UserRole)) return null;
 
   const { data: employee } = await admin
     .from("hr_employees")

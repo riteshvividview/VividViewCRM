@@ -30,6 +30,8 @@ export interface AppDef {
   accent: string; // tailwind gradient classes
   /** Not released yet: shown on the launcher as "Coming soon" and cannot be opened. */
   comingSoon?: boolean;
+  /** While comingSoon is set: the roles that can already open it. Everyone else still sees "Coming soon". */
+  openTo?: UserRole[];
   /** Switched off for everyone: not listed anywhere and its pages cannot be opened. Remove the flag to bring the app back. */
   hidden?: boolean;
 }
@@ -37,7 +39,7 @@ export interface AppDef {
 // Top-level apps shown on the launcher. Each module belongs to exactly one app,
 // and the sidebar only shows the modules of the app the user is currently in.
 export const APPS: AppDef[] = [
-  { id: "hrms",    label: "HRMS",            description: "Employees, attendance, leave, payroll, performance & hiring", icon: "Users",       accent: "from-purple-600 to-violet-700", comingSoon: true },
+  { id: "hrms",    label: "HRMS",            description: "Employees, attendance, leave, payroll, performance & hiring", icon: "Users",       accent: "from-purple-600 to-violet-700", comingSoon: true, openTo: ["super_admin"] },
   { id: "tasks",   label: "Task Management", description: "Brands, boards, files, chat and team planning",               icon: "CircleCheck", accent: "from-blue-600 to-indigo-700" },
   { id: "crm",     label: "CRM",             description: "Leads, deals, contacts, campaigns and sales teams",            icon: "Handshake",   accent: "from-emerald-600 to-teal-700", hidden: true },
   { id: "finance", label: "Invoices",        description: "Invoices, payments and billing settings",                      icon: "Receipt",     accent: "from-amber-500 to-orange-600", hidden: true },
@@ -364,22 +366,24 @@ export function getAppForPath(pathname: string): AppId | null {
   return best?.app ?? null;
 }
 
-/** Apps the user can open (released apps only). */
-export function getAllowedApps(allowedModules: Set<ModuleId>): AppDef[] {
-  return APPS.filter((a) => !a.comingSoon && MODULES.some((m) => m.app === a.id && allowedModules.has(m.id) && !isModuleOff(m)));
+/** Apps the user can open (released apps, and unreleased ones already open to their role). */
+export function getAllowedApps(allowedModules: Set<ModuleId>, role: UserRole): AppDef[] {
+  return APPS.filter((a) => !isComingSoonApp(a.id, role) && MODULES.some((m) => m.app === a.id && allowedModules.has(m.id) && !isModuleOff(m)));
 }
 
 /** Apps the user will get, but that are not released yet. */
-export function getComingSoonApps(allowedModules: Set<ModuleId>): AppDef[] {
-  return APPS.filter((a) => a.comingSoon && MODULES.some((m) => m.app === a.id && allowedModules.has(m.id) && !isModuleOff(m)));
+export function getComingSoonApps(allowedModules: Set<ModuleId>, role: UserRole): AppDef[] {
+  return APPS.filter((a) => isComingSoonApp(a.id, role) && MODULES.some((m) => m.app === a.id && allowedModules.has(m.id) && !isModuleOff(m)));
 }
 
 export function isHiddenApp(appId: AppId | null): boolean {
   return !!appId && !!APPS.find((a) => a.id === appId)?.hidden;
 }
 
-export function isComingSoonApp(appId: AppId | null): boolean {
-  return !!appId && !!APPS.find((a) => a.id === appId)?.comingSoon;
+/** Not released for this role yet. */
+export function isComingSoonApp(appId: AppId | null, role: UserRole): boolean {
+  const app = APPS.find((a) => a.id === appId);
+  return !!app?.comingSoon && !app.openTo?.includes(role);
 }
 
 // First menu item of an app that this role sees — the app's entry point.

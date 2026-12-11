@@ -43,7 +43,7 @@ export function AppSwitcher({ currentApp, allowedModuleIds, collapsed }: {
   const role = (useShellProfile()?.role ?? "employee") as UserRole;
   const allowed = useMemo(() => new Set<ModuleId>(allowedModuleIds), [allowedModuleIds]);
   const apps = useMemo(
-    () => getAllowedApps(allowed).map((a) => ({ ...a, href: getAppHome(a.id, allowed, role) ?? "/dashboard" })),
+    () => getAllowedApps(allowed, role).map((a) => ({ ...a, href: getAppHome(a.id, allowed, role) ?? "/dashboard" })),
     [allowed, role],
   );
 

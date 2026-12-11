@@ -33,8 +33,9 @@ export function AppLauncher() {
   const profile = useShellProfile();
   const allowedModuleIds = useAllowedModuleIds();
   const allowed = useMemo(() => new Set<ModuleId>(allowedModuleIds), [allowedModuleIds]);
-  const apps = useMemo(() => getAllowedApps(allowed), [allowed]);
-  const soon = useMemo(() => getComingSoonApps(allowed), [allowed]);
+  const role = (profile?.role ?? "employee") as UserRole;
+  const apps = useMemo(() => getAllowedApps(allowed, role), [allowed, role]);
+  const soon = useMemo(() => getComingSoonApps(allowed, role), [allowed, role]);
   const firstName = profile?.full_name?.split(" ")[0] ?? "there";
   const game = useGameOn();
 
@@ -69,7 +70,7 @@ export function AppLauncher() {
           {apps.map((app, i) => {
             const Icon = ICONS[app.icon] ?? Users;
             const style = STYLE[app.id];
-            const href = getAppHome(app.id, allowed, (profile?.role ?? "employee") as UserRole) ?? "/dashboard";
+            const href = getAppHome(app.id, allowed, role) ?? "/dashboard";
             return (
               <Link
                 key={app.id}
