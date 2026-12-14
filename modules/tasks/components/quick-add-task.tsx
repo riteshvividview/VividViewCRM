@@ -206,7 +206,6 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
   // With a team chosen, only its members can be assigned.
   const chosenTeam = teams.find((t) => t.id === teamId);
   const pickable = chosenTeam ? members.filter((m) => chosenTeam.member_ids.includes(m.id)) : members;
-  const pickableTeams = chosenTeam ? [chosenTeam] : teams;
   // The chosen team decides which fields are shown.
   const fields = chosenTeam?.task_fields ?? DEFAULT_TEAM_FIELDS;
   const on = (f: ToggleField) => !fields.hidden.includes(f);
@@ -350,9 +349,8 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
           </Field>
           <Field label="Assignee">
             <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-md border border-input bg-background px-2 py-1 shadow-sm">
-              <AssigneePicker emptyLabel="Unassigned" value={assignees} members={pickable} teams={pickableTeams}
+              <AssigneePicker emptyLabel="Unassigned" value={assignees} members={pickable}
                 onAddUsers={(ids) => setAssignees((p) => [...p, ...members.filter((m) => ids.includes(m.id) && !p.some((x) => x.id === m.id))])}
-                onAddTeam={(tid) => { const t = teams.find((x) => x.id === tid); if (t) setAssignees((p) => [...p, ...members.filter((m) => canBeAssigned(m) && t.member_ids.includes(m.id) && !p.some((x) => x.id === m.id))]); }}
                 onRemove={(id) => setAssignees((p) => p.filter((m) => m.id !== id))} />
             </div>
           </Field>

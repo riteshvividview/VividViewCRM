@@ -18,7 +18,8 @@ export async function GET(request: NextRequest) {
     .order("created_at", { ascending: false })
     .limit(limit);
 
-  if (entityType) query = query.eq("entity_type", entityType);
+  // Brand column changes (Tasks) share this table but are not HR records.
+  query = entityType ? query.eq("entity_type", entityType) : query.neq("entity_type", "task_brand_column");
 
   const { data, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });

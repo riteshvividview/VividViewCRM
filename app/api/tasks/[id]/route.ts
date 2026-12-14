@@ -10,7 +10,7 @@ import { NOT_YOURS_MESSAGE, TEAMS_MIGRATION_HINT, assigneesOutsideTeam, canAcces
 import { TASK_SELECT, attachRelations, type RawTask } from "../_lib/serialize";
 import { todayISO } from "@/modules/tasks/dates";
 import { cleanCustomValue, customValueText } from "@/modules/tasks/lib/team-fields";
-import { columnForStatus, ensureStatusColumn, ensureProjectBoard, type StatusKey } from "../_lib/board";
+import { BrokenColumnError, assertColumnWorks, columnForStatus, ensureStatusColumn, ensureProjectBoard, type StatusKey } from "../_lib/board";
 import { hideTrashed, purgeTask, trashReady } from "../_lib/trash";
 import { RECURRING_PATTERNS, nextOccurrence, shiftBy, type RecurringPattern } from "../_lib/recurrence";
 
@@ -158,11 +158,17 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const { boardId, columns } = await ensureProjectBoard(admin, ctx.workspaceId, projectId, ctx.userId);
     let col = "board_column_id" in updates ? columns.find((c) => c.id === updates.board_column_id) : undefined;
     if ("board_column_id" in updates && !col) return NextResponse.json({ error: "Status column not found" }, { status: 400 });
+    try {
+    if (col && col.id !== existing.board_column_id) assertColumnWorks(col);
     if (!col) {
       const wanted = (updates.status ?? existing.status) as StatusKey;
       const current = columns.find((c) => c.id === existing.board_column_id);
       // Moving project or changing status: keep the current column if it still matches.
       col = current && current.status_key === wanted && !("project_id" in updates) ? current : await ensureStatusColumn(admin, ctx.workspaceId, boardId, columns, wanted);
+    }
+    } catch (e) {
+      if (e instanceof BrokenColumnError) return NextResponse.json({ error: e.message, code: "column_broken" }, { status: 409 });
+      throw e;
     }
     updates.board_id = boardId;
     updates.board_column_id = col!.id;

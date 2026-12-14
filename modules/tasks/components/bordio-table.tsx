@@ -9,6 +9,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { toast } from "sonner";
 import type { BoardColumn, Task, TaskPriority, TaskStatus } from "../types";
+import { isBroken } from "../lib/columns";
 import { RECURRING_OPTIONS, STATUS_CONFIG } from "../types";
 import { customValueText, statusAllowed, type CustomField, type ToggleField } from "../lib/team-fields";
 import { ChangesInput, CustomFieldInput } from "./custom-field-input";
@@ -297,7 +298,7 @@ function TaskRow({ task: t, cols, columns, onOpen, selected }: { task: Task; col
       }>
         {columns?.length
           ? columns.filter((c) => statusAllowed(fields, c.status_key, t.status)).map((c) => (
-            <Item key={c.id} active={c.id === t.board_column_id} onSelect={() => setStatus({ board_column_id: c.id }, c.status_key as TaskStatus)}>
+            <Item key={c.id} active={c.id === t.board_column_id} onSelect={() => setStatus({ board_column_id: c.id }, isBroken(c) ? undefined : c.status_key as TaskStatus)}>
               <StatusIcon status={(c.status_key as TaskStatus) ?? "todo"} />{c.name}
             </Item>
           ))

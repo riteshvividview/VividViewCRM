@@ -19,6 +19,7 @@ import type { Task, TaskStatus, TaskPriority, TaskMember, TaskTeam, TaskProjectL
 import { STATUS_CONFIG, RECURRING_OPTIONS } from "../types";
 import { Linkify } from "../lib/links";
 import { DateInput } from "./date-input";
+import { columnOfStatus, isBroken } from "../lib/columns";
 import { AssigneePicker, AssigneeAvatar } from "./assignee-picker";
 import { BrandPicker } from "./brand-picker";
 import { RichTextEditor } from "./rich-text-editor";
@@ -187,8 +188,8 @@ export function TaskDetailModal(props: Props) {
   const canDelete = canDeleteProp && !locked;
   // "Move to": the teams the user may put a task in.
   const moveTargets = teams;
-  const doneColumn = columns.find((c) => c.status_key === "done");
-  const openColumn = columns.find((c) => c.status_key === "todo") ?? columns.find((c) => c.status_key !== "done");
+  const doneColumn = columnOfStatus(columns, "done");
+  const openColumn = columnOfStatus(columns, "todo") ?? columns.find((c) => c.status_key !== "done");
   const needsMain = (s: TaskStatus | undefined) => s === "done" && !task.has_main_file;
   const complete = async () => {
     if (!task.has_main_file) { toast.error("Upload the main file before completing this task"); return; }
@@ -334,7 +335,8 @@ export function TaskDetailModal(props: Props) {
                 <Row label="Status">
                   {columns.length > 0 ? (
                     <Select value={task.board_column_id ?? ""} onValueChange={(v) => {
-                      if (needsMain(columns.find((c) => c.id === v)?.status_key)) { toast.error("Upload the main file before completing this task"); return; }
+                      const to = columns.find((c) => c.id === v);
+                      if (to && !isBroken(to) && needsMain(to.status_key)) { toast.error("Upload the main file before completing this task"); return; }
                       save({ board_column_id: v });
                     }}>
                       <SelectTrigger className={trigger}>
@@ -378,9 +380,8 @@ export function TaskDetailModal(props: Props) {
                 </Row>}
                 <Row label="Assignee">
                   <div className="px-2">
-                    <AssigneePicker emptyLabel="Unassigned" value={task.assignees} members={taskTeam ? members.filter((m) => taskTeam.member_ids.includes(m.id)) : members} teams={taskTeam ? [taskTeam] : teams}
+                    <AssigneePicker emptyLabel="Unassigned" value={task.assignees} members={taskTeam ? members.filter((m) => taskTeam.member_ids.includes(m.id)) : members}
                       onAddUsers={(ids) => props.onAddAssignees(task.id, { user_ids: ids })}
-                      onAddTeam={(t) => props.onAddAssignees(task.id, { team_id: t })}
                       onRemove={(u) => props.onRemoveAssignee(task.id, u)} />
                   </div>
                 </Row>

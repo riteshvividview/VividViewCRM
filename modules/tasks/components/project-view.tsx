@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faSquareCheck, faCalendar, faNoteSticky, faUser, faFolderOpen } from "@fortawesome/free-regular-svg-icons";
 import {
-  faPlus, faCheck, faTableList, faTableColumns, faEllipsis, faChevronLeft, faChevronRight, faPen, faBoxArchive, faTrashCan, faSpinner, faXmark,
+  faPlus, faCheck, faTableList, faTableColumns, faEllipsis, faChevronLeft, faChevronRight, faPen, faBoxArchive, faTrashCan, faSpinner, faXmark, faWrench, faLock, faClockRotateLeft,
 } from "@fortawesome/free-solid-svg-icons";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ import { AssigneePicker } from "./assignee-picker";
 import { StatusIcon } from "./task-icons";
 import type { BoardColumn, Task, TaskMember, TaskStatus } from "../types";
 import { STATUS_CONFIG, TASK_COLORS, canBeAssigned } from "../types";
+import { isBroken, lockedStatus } from "../lib/columns";
 import { initials } from "../lib/bordio";
 import { cn } from "@/lib/utils";
 
@@ -60,6 +61,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const [showTools, setShowTools] = useState(true);
   const [filters, setFilters] = useState<TaskFilterState>(EMPTY_FILTERS);
   const [editOpen, setEditOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch(`/api/tasks/projects/${projectId}`);
@@ -168,6 +170,34 @@ export function ProjectView({ projectId }: { projectId: string }) {
   if (error) return <p className="py-16 text-center text-sm text-muted-foreground">{error}</p>;
   if (!project) return <div className="flex justify-center py-24"><FontAwesomeIcon icon={faSpinner} spin className="text-muted-foreground" /></div>;
 
+  // "Counts as": custom columns only. A standard column that was changed can be put back.
+  const countsAs = (c: BoardColumn) => {
+    const locked = lockedStatus(c, columns);
+    const n = projectTasks.filter((t) => t.board_column_id === c.id).length;
+    const set = (k: TaskStatus, ask: string) => { if (!n || window.confirm(ask)) colRun("", "PATCH", { id: c.id, status_key: k }); };
+    if (locked && isBroken(c)) return (
+      <DropdownMenuItem onSelect={() => set(locked, `"${c.name}" will count as ${STATUS_CONFIG[locked].label} again, and every task in this column goes back to ${STATUS_CONFIG[locked].label}. Continue?`)}>
+        <FontAwesomeIcon icon={faWrench} className="mr-2 h-3 w-3 text-amber-600" />Fix: count as {STATUS_CONFIG[locked].label}
+      </DropdownMenuItem>
+    );
+    if (locked) return (
+      <DropdownMenuLabel className="flex items-center text-[11px] font-normal text-muted-foreground" title="The standard columns always keep their meaning">
+        <FontAwesomeIcon icon={faLock} className="mr-2 h-3 w-3" />Counts as {STATUS_CONFIG[locked].label}
+      </DropdownMenuLabel>
+    );
+    return (
+      <>
+        <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">Counts as</DropdownMenuLabel>
+        {(Object.keys(STATUS_CONFIG) as TaskStatus[]).map((k) => (
+          <DropdownMenuItem key={k} onSelect={() => k !== c.status_key && set(k, `Every task in "${c.name}" will become ${STATUS_CONFIG[k].label}. Continue?`)}>
+            <StatusIcon status={k} className="mr-2" />{STATUS_CONFIG[k].label}
+            {c.status_key === k && <FontAwesomeIcon icon={faCheck} className="ml-auto h-3 w-3" />}
+          </DropdownMenuItem>
+        ))}
+      </>
+    );
+  };
+
   const kanbanColumns: KanbanColumn[] = columns.map((c, i) => ({
     id: c.id, name: c.name, status_key: c.status_key,
     menu: canManage ? (
@@ -178,13 +208,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
           <DropdownMenuItem disabled={i === 0} onSelect={() => { const o = columns.map((x) => x.id); [o[i - 1], o[i]] = [o[i], o[i - 1]]; colRun("", "PATCH", { order: o }); }}><FontAwesomeIcon icon={faChevronLeft} className="mr-2 h-3 w-3" />Move left</DropdownMenuItem>
           <DropdownMenuItem disabled={i === columns.length - 1} onSelect={() => { const o = columns.map((x) => x.id); [o[i + 1], o[i]] = [o[i], o[i + 1]]; colRun("", "PATCH", { order: o }); }}><FontAwesomeIcon icon={faChevronRight} className="mr-2 h-3 w-3" />Move right</DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">Counts as</DropdownMenuLabel>
-          {(Object.keys(STATUS_CONFIG) as TaskStatus[]).map((k) => (
-            <DropdownMenuItem key={k} onSelect={() => colRun("", "PATCH", { id: c.id, status_key: k })}>
-              <StatusIcon status={k} className="mr-2" />{STATUS_CONFIG[k].label}
-              {c.status_key === k && <FontAwesomeIcon icon={faCheck} className="ml-auto h-3 w-3" />}
-            </DropdownMenuItem>
-          ))}
+          {countsAs(c)}
           <DropdownMenuSeparator />
           <DropdownMenuItem className="text-red-600 focus:text-red-600" disabled={columns.length <= 1}
             onSelect={() => window.confirm(`Delete "${c.name}"? Its tasks move to another status.`) && colRun(`?column_id=${c.id}`, "DELETE")}>
@@ -264,6 +288,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
                 <DropdownMenuTrigger asChild><button className="flex h-9 w-9 items-center justify-center rounded-full border text-muted-foreground hover:bg-muted"><FontAwesomeIcon icon={faEllipsis} /></button></DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem onSelect={() => setEditOpen(true)}><FontAwesomeIcon icon={faPen} className="mr-2 h-3 w-3" />Edit brand</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setHistoryOpen(true)}><FontAwesomeIcon icon={faClockRotateLeft} className="mr-2 h-3 w-3" />Column history</DropdownMenuItem>
                   <DropdownMenuItem onSelect={async () => { if (await api("", "PATCH", { archived: !project.archived_at })) { load(); refreshProjects(); toast.success(project.archived_at ? "Brand restored" : "Brand archived"); } }}>
                     <FontAwesomeIcon icon={faBoxArchive} className="mr-2 h-3 w-3" />{project.archived_at ? "Restore brand" : "Archive brand"}
                   </DropdownMenuItem>
@@ -312,6 +337,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
         </div>
       </div>
 
+      <ColumnHistory open={historyOpen} onOpenChange={setHistoryOpen} projectId={projectId} />
       <EditProjectDialog open={editOpen} onOpenChange={setEditOpen} project={project}
         onSave={async (b) => { if (await api("", "PATCH", b)) { setEditOpen(false); load(); refreshProjects(); refreshTasks(); toast.success("Brand updated"); } }} />
     </div>
@@ -374,6 +400,39 @@ function MembersTool({ members, canManage, workspaceMembers, teams, onAdd, onRem
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** Who changed the brand's columns, newest first. */
+function ColumnHistory({ open, onOpenChange, projectId }: { open: boolean; onOpenChange: (o: boolean) => void; projectId: string }) {
+  const [rows, setRows] = useState<{ id: string; who: string; text: string; at: string }[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    setRows(null); setError(null);
+    fetch(`/api/tasks/projects/${projectId}/columns`)
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); if (live) setRows(j.history); })
+      .catch((e) => live && setError(e.message || "Could not load the history"));
+    return () => { live = false; };
+  }, [open, projectId]);
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader><DialogTitle>Column history</DialogTitle></DialogHeader>
+        {error ? <p className="py-6 text-center text-sm text-muted-foreground">{error}</p>
+          : !rows ? <p className="py-6 text-center text-muted-foreground"><FontAwesomeIcon icon={faSpinner} spin /></p>
+          : rows.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No column changes recorded yet.</p>
+          : <ul className="max-h-80 divide-y overflow-y-auto text-[13px]">
+            {rows.map((r) => (
+              <li key={r.id} className="py-2.5">
+                <p><span className="font-medium">{r.who}</span> {r.text}</p>
+                <p className="text-xs text-muted-foreground">{new Date(r.at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}</p>
+              </li>
+            ))}
+          </ul>}
+      </DialogContent>
+    </Dialog>
   );
 }
 

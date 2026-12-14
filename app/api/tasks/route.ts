@@ -3,7 +3,7 @@ import { NextResponse, after } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, readOnlyResponse, syncWorkspace } from "./_lib/helpers";
 import { TASK_LIST_SELECT, TASK_SELECT, attachRelations, relationFilters, shapeTasks, workspacePeople, type RawTask } from "./_lib/serialize";
-import { columnForStatus, ensureProjectBoard, type StatusKey } from "./_lib/board";
+import { BrokenColumnError, assertColumnWorks, ensureProjectBoard, ensureStatusColumn, type StatusKey } from "./_lib/board";
 import { RECURRING_PATTERNS } from "./_lib/recurrence";
 import { notifyUsers } from "./_lib/notify";
 import { hideTrashed, trashReady } from "./_lib/trash";
@@ -134,7 +134,14 @@ export async function POST(request: NextRequest) {
     if (!project) return NextResponse.json({ error: "Project not found" }, { status: 400 });
     const { boardId: bId, columns } = await ensureProjectBoard(admin, ctx.workspaceId, project.id, ctx.userId);
     boardId = bId;
-    const col = body.board_column_id ? columns.find((c) => c.id === body.board_column_id) : columnForStatus(columns, status);
+    let col;
+    try {
+      col = body.board_column_id ? columns.find((c) => c.id === body.board_column_id) : await ensureStatusColumn(admin, ctx.workspaceId, bId, columns, status);
+      if (col) assertColumnWorks(col);
+    } catch (e) {
+      if (e instanceof BrokenColumnError) return NextResponse.json({ error: e.message, code: "column_broken" }, { status: 409 });
+      throw e;
+    }
     if (!col) return NextResponse.json({ error: "Status column not found" }, { status: 400 });
     columnId = col.id;
     status = col.status_key;
