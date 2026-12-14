@@ -40,7 +40,11 @@ function r2(): S3Client {
   return client;
 }
 
-export const clean = (s: string, max = 60) => s.normalize("NFKD").replace(/[^\w.\- ]+/g, "").trim().replace(/\s+/g, " ").slice(0, max) || "untitled";
+/** Safe folder or file name. Dots in a row become one: the upload check refuses ".." in a path. */
+export const clean = (s: string, max = 60) => {
+  const name = s.normalize("NFKD").replace(/[^\w.\- ]+/g, "").trim().replace(/\s+/g, " ").replace(/\.{2,}/g, ".").slice(0, max);
+  return !name || name === "." ? "untitled" : name;
+};
 
 interface PathTask { id: string; title: string; number: number | null; created_at: string; project?: { name: string; key?: string | null } | null; team?: { name: string } | null }
 
