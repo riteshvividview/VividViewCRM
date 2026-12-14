@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { adminClient, getAuthContext, isHR, isMonthClosed, istDateTimeToISO, writeAuditLog } from "../../_lib/helpers";
+import { NO_SHIFT, adminClient, getActiveShifts, getAuthContext, isHR, isMonthClosed, istDateTimeToISO, writeAuditLog } from "../../_lib/helpers";
 import { runAttendanceProcessing } from "../../_lib/automation";
 import { notifyUsers } from "../../_lib/notifications";
 
@@ -94,12 +94,17 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
   let attendanceId = correction.attendance_id as string | null;
   const isPunchField = correction.field === "check_in" || correction.field === "check_out";
+  if (isPunchField && (await getActiveShifts(admin, ctx.workspaceId)).length === 0) {
+    return NextResponse.json({ error: NO_SHIFT }, { status: 400 });
+  }
 
   if (attendanceId) {
     const fields: Record<string, unknown> = { updated_at: nowISO };
     fields[correction.field] = isPunchField
       ? istDateTimeToISO(correction.date, correction.new_value)
       : correction.new_value;
+    // An earlier correction locks the day; unlock it so the hours are worked out again.
+    if (isPunchField) Object.assign(fields, { is_regularized: false, is_auto_generated: false });
     const { error: updErr } = await admin.from("hr_attendance").update(fields).eq("id", attendanceId);
     if (updErr) return NextResponse.json({ error: updErr.message }, { status: 400 });
   } else {
@@ -118,7 +123,15 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   // Recompute status/late/work minutes from the corrected punch before locking the
   // record — reprocessing only recomputes while is_regularized is still false.
   if (isPunchField) {
-    await runAttendanceProcessing(admin, ctx.workspaceId, correction.date, correction.date, ctx.userId, correction.employee_id);
+    await runAttendanceProcessing(admin, ctx.workspaceId, correction.date, correction.date, ctx.userId, correction.employee_id, true);
+    // The corrected time answers the day's open exceptions.
+    const { data: fixed } = await admin.from("hr_attendance").select("check_in, check_out").eq("id", attendanceId).single();
+    const answered = [...(fixed?.check_in ? ["auto_marked_absent"] : []), ...(fixed?.check_out ? ["missing_checkout"] : [])];
+    if (answered.length) {
+      await admin.from("hr_attendance_exceptions")
+        .update({ status: "resolved", resolution_note: "Correction approved", resolved_by: ctx.userId, resolved_at: nowISO, updated_at: nowISO })
+        .eq("attendance_id", attendanceId).eq("status", "open").in("exception_type", answered);
+    }
   }
 
   await admin

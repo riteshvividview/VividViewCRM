@@ -12,7 +12,7 @@ export function PayslipView({ slip }: { slip: Record<string, any> }) {
   ];
   const deductions: [string, number][] = [
     ["Provident Fund", slip.pf_employee], ["ESI", slip.esi_employee], ["Professional Tax", slip.professional_tax],
-    ["Income Tax (TDS)", slip.income_tax_tds], ["Loan / advance EMI", slip.other_deductions],
+    ["Income Tax (TDS)", slip.income_tax_tds], ...(Number(slip.other_deductions) > 0 ? [["Loan / advance EMI", slip.other_deductions]] as [string, unknown][] : []),
   ];
 
   return (

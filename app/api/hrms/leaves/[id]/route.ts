@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, isHR, istToday, writeAuditLog } from "../../attendance/_lib/helpers";
-import { notifyUsers } from "../../attendance/_lib/notifications";
-import { PENDING_STATUSES, adjustBalance, clearAttendanceOnLeave, countLeaveDays, markAttendanceOnLeave } from "../_lib";
+import { dayRange, daysText, employeeName, notifyHR, notifyUsers } from "../../attendance/_lib/notifications";
+import { PENDING_STATUSES, adjustBalance, clearAttendanceOnLeave, countLeaveDays, markAttendanceOnLeave, notifyTeamOfLeave } from "../_lib";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -22,7 +22,7 @@ export async function POST(request: NextRequest, { params }: Params) {
   const reason = typeof body.reason === "string" ? body.reason.trim() : "";
 
   const { data: leave } = await admin.from("hr_leave_applications")
-    .select("*, hr_leave_types(name, weekends_counted, holidays_counted, approval_levels), employee:hr_employees!employee_id(id, user_id, reporting_manager_id, profiles(role))")
+    .select("*, hr_leave_types(name, weekends_counted, holidays_counted, sandwich_rule, approval_levels), employee:hr_employees!employee_id(id, user_id, reporting_manager_id, profiles(role))")
     .eq("id", id).eq("workspace_id", ctx.workspaceId).maybeSingle();
   if (!leave) return NextResponse.json({ error: "Leave application not found" }, { status: 404 });
 
@@ -34,6 +34,9 @@ export async function POST(request: NextRequest, { params }: Params) {
   const year = Number(String(leave.from_date).slice(0, 4));
   const days = Number(leave.days_count);
   const now = new Date().toISOString();
+  const who = await employeeName(admin, emp.id);
+  const what = `${daysText(days)} of ${leave.hr_leave_types?.name ?? "leave"}, ${dayRange(leave.from_date, leave.to_date)}`;
+  const link = { entity_type: "leave_application", entity_id: id };
 
   if (action === "approve" || action === "reject") {
     if (!PENDING_STATUSES.includes(leave.status)) return NextResponse.json({ error: "This request has already been decided" }, { status: 409 });
@@ -49,12 +52,11 @@ export async function POST(request: NextRequest, { params }: Params) {
     const twoLevel = leave.hr_leave_types?.approval_levels === "l1_and_l2";
     if (action === "approve" && twoLevel && !atL2 && !hrCanDecide) {
       await admin.from("hr_leave_applications").update({ status: "pending_l2", approver_l1_id: ctx.userId, approver_l1_at: now, updated_at: now }).eq("id", id);
-      const { notifyHR } = await import("../../attendance/_lib/notifications");
       await notifyHR(admin, ctx.workspaceId, {
-        type: "leave_request", title: "Leave awaiting HR approval",
-        body: `A ${leave.hr_leave_types?.name ?? "leave"} request (${leave.from_date} → ${leave.to_date}) was approved by the manager and needs HR approval`,
+        type: "leave_request", title: `${who}'s leave needs your approval`,
+        body: `${what}. The manager has approved it`,
         entity_type: "leave_application", entity_id: id,
-      }).catch(() => {});
+      }, [ctx.userId]).catch(() => {});
       return NextResponse.json({ ok: true, status: "pending_l2" });
     }
 
@@ -67,19 +69,19 @@ export async function POST(request: NextRequest, { params }: Params) {
 
     if (action === "approve") {
       await adjustBalance(admin, emp.id, leave.leave_type_id, year, { pending: -days, used: days });
-      const { dates } = await countLeaveDays(admin, ctx.workspaceId, leave.hr_leave_types ?? {}, leave.from_date, leave.to_date, leave.is_half_day);
+      const { dates } = await countLeaveDays(admin, ctx.workspaceId, leave.hr_leave_types ?? {}, leave.from_date, leave.to_date, leave.is_half_day, emp.id);
       await markAttendanceOnLeave(admin, ctx.workspaceId, emp.id, dates);
     } else {
       await adjustBalance(admin, emp.id, leave.leave_type_id, year, { pending: -days });
     }
 
-    await notifyUsers(admin, ctx.workspaceId, [emp.user_id], {
-      type: "leave_decision",
-      title: action === "approve" ? "Leave approved" : "Leave rejected",
-      body: `Your ${leave.hr_leave_types?.name ?? "leave"} (${leave.from_date} → ${leave.to_date}) was ${action === "approve" ? "approved" : `rejected: ${reason}`}`,
-      entity_type: "leave_application",
-      entity_id: id,
-    }).catch(() => {});
+    const done = action === "approve" ? "approved" : "rejected";
+    const because = action === "reject" ? `. Reason: ${reason}` : "";
+    await notifyUsers(admin, ctx.workspaceId, [emp.user_id], { type: "leave_decision", title: `Your leave was ${done}`, body: `${what}${because}`, ...link }, [ctx.userId]).catch(() => {});
+    await notifyHR(admin, ctx.workspaceId, { type: "leave_decision", title: `${who}'s leave was ${done}`, body: `${what}${because}`, ...link }, [ctx.userId, emp.user_id]).catch(() => {});
+    if (action === "approve" && leave.notify_team_members) {
+      await notifyTeamOfLeave(admin, ctx.workspaceId, emp.id, who, dayRange(leave.from_date, leave.to_date), id, [ctx.userId]).catch(() => {});
+    }
   } else if (action === "cancel") {
     const started = leave.from_date <= istToday();
     const ownCancellable = isOwn && (PENDING_STATUSES.includes(leave.status) || (leave.status === "approved" && !started));
@@ -99,6 +101,9 @@ export async function POST(request: NextRequest, { params }: Params) {
     } else {
       await adjustBalance(admin, emp.id, leave.leave_type_id, year, { pending: -days });
     }
+    const because = reason ? `. Reason: ${reason}` : "";
+    await notifyHR(admin, ctx.workspaceId, { type: "leave_request", title: `${who}'s leave was cancelled`, body: `${what}${because}`, ...link }, [ctx.userId, emp.user_id]).catch(() => {});
+    await notifyUsers(admin, ctx.workspaceId, [emp.user_id], { type: "leave_decision", title: "Your leave was cancelled", body: `${what}${because}`, ...link }, [ctx.userId]).catch(() => {});
   } else {
     return NextResponse.json({ error: "Unknown action" }, { status: 400 });
   }

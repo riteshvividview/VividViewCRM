@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   Clock, CheckCircle2, XCircle, AlertCircle, ChevronLeft, ChevronRight,
   LogIn, LogOut, Coffee, Home, PartyPopper, Settings, Fingerprint, Wand2, Map as MapIcon, ClipboardEdit,
@@ -315,6 +316,7 @@ function fmtCorrectionValue(field: string, value: string | null) {
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function AttendancePage() {
+  const asked = useSearchParams().get("tab");
   const [role, setRole] = useState<UserRole>("employee");
   const [employeeId, setEmployeeId] = useState<string | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
@@ -347,13 +349,17 @@ export default function AttendancePage() {
     );
   }
 
+  // ?tab= opens one tab directly (links from notifications and the home page).
+  const tabs = ["my", "calendar", ...(isHRLevel ? ["dashboard", "reports"] : []), ...(isHRLevel || isTeamLead ? ["team", "corrections"] : [])];
+  const tab = asked && tabs.includes(asked) ? asked : isHRLevel ? "dashboard" : "my";
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Attendance"
         subtitle="Punches, shifts, calendar and team attendance"
         actions={isHRLevel && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Link href="/dashboard/hrms/attendance/shifts">
               <Button variant="outline" size="sm" className="gap-2"><Settings className="h-4 w-4" />Manage Shifts</Button>
             </Link>
@@ -370,7 +376,7 @@ export default function AttendancePage() {
         )}
       />
 
-      <Tabs defaultValue="my" className="w-full">
+      <Tabs key={tab} defaultValue={tab} className="w-full">
         <TabsList className="flex-wrap h-auto gap-1">
           <TabsTrigger value="my">My Attendance</TabsTrigger>
           <TabsTrigger value="calendar">Calendar</TabsTrigger>

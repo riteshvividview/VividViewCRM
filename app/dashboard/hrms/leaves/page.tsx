@@ -2,11 +2,12 @@
 
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   CheckCircle2, XCircle, Clock, CalendarDays, Plus,
   AlertCircle, ChevronRight, UserCheck, ClipboardList,
   TrendingUp, Ban, RotateCcw, Users, CalendarCheck,
-  ArrowRight, Umbrella, PartyPopper, Zap,
+  ArrowRight, Umbrella, PartyPopper,
 } from "@/components/shared/fa-icons";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
@@ -21,23 +22,21 @@ import { Label } from "@/components/ui/label";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { LeaveNav } from "@/components/hrms/leave-nav";
+import { LEAVES_CHANGED } from "@/components/hrms/use-pending-leaves";
 import type { UserRole } from "@/types";
 
-interface LeaveType {
-  id: string;
+interface LeaveBalance {
+  leave_type_id: string;
   name: string;
   code: string;
-  is_paid: boolean;
-  days_per_year: number;
-}
-
-interface LeaveBalance {
-  id: string;
-  total_days: number;
-  used_days: number;
-  pending_days: number;
-  carried_forward_days: number;
-  hr_leave_types: LeaveType | null;
+  total: number;
+  carried: number;
+  earned: number;
+  used: number;
+  pending: number;
+  available: number;
+  monthly: boolean;
 }
 
 interface LeaveApplication {
@@ -80,8 +79,8 @@ const STATUS_STYLE: Record<string, string> = {
 
 const STATUS_LABEL: Record<string, string> = {
   pending:    "Pending",
-  pending_l1: "Awaiting TL",
-  pending_l2: "Awaiting HR",
+  pending_l1: "Waiting for manager",
+  pending_l2: "Waiting for HR",
   approved:   "Approved",
   rejected:   "Rejected",
   cancelled:  "Cancelled",
@@ -116,20 +115,19 @@ function dateRange(from: string, to: string): string[] {
 
 // ── Balance Card ──────────────────────────────────────────────────────────────
 function BalanceCard({ balance }: { balance: LeaveBalance }) {
-  const total = Number(balance.total_days);
-  const used = Number(balance.used_days);
-  const pending = Number(balance.pending_days);
-  const remaining = Math.max(0, total - used - pending);
+  const { used, pending } = balance;
+  const total = balance.total + balance.carried;
+  const remaining = Math.max(0, balance.available);
   const pct = total > 0 ? Math.round(((used + pending) / total) * 100) : 0;
 
   return (
     <div className="bg-card border border-border rounded-xl p-4 space-y-3">
       <div className="flex items-center justify-between">
         <span className="text-sm font-semibold text-foreground">
-          {balance.hr_leave_types?.name ?? "Leave"}
+          {balance.name}
         </span>
         <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30 dark:text-indigo-400 font-medium">
-          {balance.hr_leave_types?.code ?? ""}
+          {balance.code}
         </span>
       </div>
 
@@ -155,15 +153,19 @@ function BalanceCard({ balance }: { balance: LeaveBalance }) {
         </div>
       </div>
 
-      <p className="text-[11px] text-muted-foreground/60 text-center">{total} days total this year</p>
+      <p className="text-[11px] text-muted-foreground/60 text-center">{total} days this year{balance.carried > 0 ? ` (${balance.carried} from last year)` : ""}{balance.monthly ? `, ${balance.earned} earned so far` : ""}</p>
     </div>
   );
 }
 
 // ── Leave Card ────────────────────────────────────────────────────────────────
 function LeaveCard({
-  leave, showActions, onDecide, currentRole,
+  leave, showActions, onDecide, currentRole, mine, highlight,
 }: {
+  /** The signed-in person's own request: they can cancel it, never decide it. */
+  mine?: boolean;
+  /** Opened from a notification. */
+  highlight?: boolean;
   leave: LeaveApplication;
   showActions?: boolean;
   onDecide?: (id: string, action: "approve" | "reject" | "cancel") => void;
@@ -173,14 +175,14 @@ function LeaveCard({
   const applicantRole = leave.hr_employees?.profiles?.role;
   const isApplicantHRLevel = applicantRole === "hr" || applicantRole === "super_admin";
   const canApprove =
-    showActions && isPending && (
+    showActions && !mine && isPending && (
       currentRole === "super_admin"
         ? true
         : (currentRole === "hr" || (currentRole === "team_lead" && leave.status !== "pending_l2")) && !isApplicantHRLevel
     );
 
   return (
-    <div className="flex items-start gap-3 p-4 bg-card border border-border rounded-xl hover:shadow-sm transition-shadow">
+    <div id={`leave-${leave.id}`} className={cn("flex flex-wrap items-start gap-3 p-4 bg-card border border-border rounded-xl hover:shadow-sm transition-shadow", highlight && "border-primary ring-2 ring-primary/30")}>
       <Avatar className="h-9 w-9 shrink-0 mt-0.5">
         <AvatarImage src={leave.hr_employees?.profiles?.avatar_url ?? undefined} />
         <AvatarFallback className="text-xs bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
@@ -208,10 +210,10 @@ function LeaveCard({
         </div>
 
         {leave.reason && (
-          <p className="text-xs text-muted-foreground/60 mt-1 italic line-clamp-1">"{leave.reason}"</p>
+          <p className="text-xs text-muted-foreground/60 mt-1 line-clamp-2">Reason: {leave.reason}</p>
         )}
         {leave.rejection_reason && (
-          <p className="text-xs text-red-500 mt-1 line-clamp-1">Reason: {leave.rejection_reason}</p>
+          <p className="text-xs text-red-500 mt-1 line-clamp-2">Rejected: {leave.rejection_reason}</p>
         )}
       </div>
 
@@ -235,7 +237,13 @@ function LeaveCard({
         </div>
       )}
 
-      {leave.status === "approved" && (currentRole === "super_admin" || (currentRole === "hr" && !isApplicantHRLevel)) && (
+      {mine && (isPending || (leave.status === "approved" && leave.from_date > new Date().toLocaleDateString("en-CA"))) && (
+        <Button size="sm" variant="outline" className="h-7 text-xs shrink-0" onClick={() => onDecide?.(leave.id, "cancel")}>
+          <Ban className="h-3 w-3 mr-1" /> Cancel request
+        </Button>
+      )}
+
+      {!mine && leave.status === "approved" && (currentRole === "super_admin" || (currentRole === "hr" && !isApplicantHRLevel)) && (
         <Button
           size="sm"
           variant="ghost"
@@ -308,6 +316,10 @@ export default function LeavesPage() {
   const [allLeaves, setAllLeaves] = useState<LeaveApplication[]>([]);
   const [teamOnLeave, setTeamOnLeave] = useState<TeamLeave[]>([]);
   const [loading, setLoading] = useState(true);
+  const [holidays, setHolidays] = useState<{ name: string; date: string }[]>([]);
+  const [tab, setTab] = useState("pending");
+  const [opened, setOpened] = useState<string | null>(null);
+  const asked = useSearchParams().get("request");
   const [workspaceMissing, setWorkspaceMissing] = useState(false);
   const [rejectTarget, setRejectTarget] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
@@ -316,7 +328,6 @@ export default function LeavesPage() {
   const isTeamLead = role === "team_lead";
 
   const load = useCallback(async () => {
-    setLoading(true);
     const supabase = createClient();
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -342,7 +353,6 @@ export default function LeavesPage() {
       const tlLevel = userRole === "team_lead";
 
       const wid = profile.workspace_id;
-      const year = new Date().getFullYear();
 
       // Find the hr_employee record for this user
       const { data: empRow } = await supabase
@@ -368,11 +378,7 @@ export default function LeavesPage() {
         const we = sun.toISOString().split("T")[0];
 
         const [balRes, myRes, teamRes] = await Promise.all([
-          supabase
-            .from("hr_leave_balances")
-            .select("id, total_days, used_days, pending_days, carried_forward_days, hr_leave_types(id, name, code, is_paid, days_per_year)")
-            .eq("employee_id", eid)
-            .eq("year", year),
+          fetch("/api/hrms/leaves/balances").then((x) => (x.ok ? x.json() : { balances: [] })),
           supabase
             .from("hr_leave_applications")
             .select(leaveSelect)
@@ -389,10 +395,13 @@ export default function LeavesPage() {
             .neq("employee_id", eid)
             .limit(8),
         ]);
-        setBalances((balRes.data ?? []) as unknown as LeaveBalance[]);
+        setBalances(balRes.balances ?? []);
         setMyLeaves((myRes.data ?? []) as unknown as LeaveApplication[]);
         setTeamOnLeave((teamRes.data ?? []) as unknown as TeamLeave[]);
       }
+
+      supabase.from("hr_holidays").select("name, date").eq("workspace_id", wid).gte("date", new Date().toLocaleDateString("en-CA")).order("date").limit(5)
+        .then(({ data }) => setHolidays(data ?? []));
 
       if (hrLevel || tlLevel) {
         let q = supabase
@@ -422,9 +431,26 @@ export default function LeavesPage() {
     }
   }, []); // No deps on role state — role is read fresh from DB each call
 
-  useEffect(() => { load(); }, [load]);
+  // Re-read when something new arrives, so a request shows up without refreshing the page.
+  useEffect(() => {
+    load();
+    window.addEventListener("vv:notification", load);
+    return () => window.removeEventListener("vv:notification", load);
+  }, [load]);
+
+  // Opened from a notification: show that request, in whichever list it is now.
+  useEffect(() => {
+    if (!asked || loading || opened === asked) return;
+    const l = allLeaves.find((x) => x.id === asked);
+    const own = myLeaves.some((x) => x.id === asked);
+    if (!l && !own) return;
+    setOpened(asked);
+    setTab(own ? "mine" : l && ["pending", "pending_l1", "pending_l2"].includes(l.status) ? "pending" : "all");
+    setTimeout(() => document.getElementById(`leave-${asked}`)?.scrollIntoView({ block: "center" }), 150);
+  }, [asked, loading, allLeaves, myLeaves, opened]);
 
   async function decide(id: string, action: "approve" | "reject" | "cancel", reason?: string) {
+    if (action === "cancel" && !window.confirm("Cancel this leave?")) return;
     if (action === "reject" && !reason) {
       setRejectTarget(id);
       return;
@@ -445,12 +471,16 @@ export default function LeavesPage() {
       action === "cancel" ? "Leave cancelled" : "Leave rejected"
     );
     setRejectTarget(null);
+    window.dispatchEvent(new Event(LEAVES_CHANGED));
     load();
   }
 
   const myPending  = myLeaves.filter((l) => ["pending", "pending_l1", "pending_l2"].includes(l.status));
   const myApproved = myLeaves.filter((l) => l.status === "approved");
   const myHistory  = myLeaves.filter((l) => ["rejected", "cancelled", "withdrawn"].includes(l.status));
+
+  const todayStr = new Date().toLocaleDateString("en-CA");
+  const offToday = allLeaves.filter((l) => l.status === "approved" && l.from_date <= todayStr && l.to_date >= todayStr);
 
   const skeletons = [...Array(3)].map((_, i) => (
     <div key={i} className="h-20 bg-muted rounded-xl animate-pulse" />
@@ -492,28 +522,19 @@ WHERE workspace_id IS NULL;`}
 
   return (
     <div className="space-y-6">
+      <LeaveNav />
       <PageHeader
-        title="Leave Management"
+        title="Leaves"
         subtitle={
-          isHRLevel ? `${pendingLeaves.length} pending approval` :
+          loading ? "Loading…" : isHRLevel ? (pendingLeaves.length ? `${pendingLeaves.length} waiting for a decision` : "Nothing is waiting for a decision") :
           isTeamLead ? `${pendingLeaves.length} team requests pending` :
           "Manage your leave requests"
         }
         actions={
           <div className="flex gap-2">
-            {(isHRLevel) && (
-              <>
-                <Button size="sm" variant="outline" asChild>
-                  <Link href="/dashboard/hrms/leaves/types">Leave Types</Link>
-                </Button>
-                <Button size="sm" variant="outline" asChild>
-                  <Link href="/dashboard/hrms/leaves/policies">Policies</Link>
-                </Button>
-              </>
-            )}
             <Button size="sm" asChild className="bg-indigo-600 hover:bg-indigo-700 text-white">
               <Link href="/dashboard/hrms/leaves/apply">
-                <Plus className="h-4 w-4 mr-1.5" />Apply Leave
+                <Plus className="h-4 w-4 mr-1.5" />{isHRLevel ? "Add leave" : "Apply for leave"}
               </Link>
             </Button>
           </div>
@@ -538,8 +559,8 @@ WHERE workspace_id IS NULL;`}
             </div>
           )}
 
-          <Tabs defaultValue="pending">
-            <TabsList className="w-full sm:w-auto">
+          <Tabs value={tab} onValueChange={setTab}>
+            <TabsList className="h-auto flex-wrap">
               <TabsTrigger value="pending">
                 Pending
                 {pendingLeaves.length > 0 && (
@@ -549,15 +570,16 @@ WHERE workspace_id IS NULL;`}
                 )}
               </TabsTrigger>
               <TabsTrigger value="approved">Approved ({allLeaves.filter(l => l.status === "approved").length})</TabsTrigger>
-              <TabsTrigger value="all">All History</TabsTrigger>
-              {employeeId && <TabsTrigger value="mine">My Leaves</TabsTrigger>}
+              <TabsTrigger value="all">All requests</TabsTrigger>
+              {isHRLevel && <TabsTrigger value="today">Off today ({offToday.length})</TabsTrigger>}
+              {employeeId && <TabsTrigger value="mine">My leaves</TabsTrigger>}
             </TabsList>
 
             <TabsContent value="pending" className="mt-4 space-y-3">
               {loading ? skeletons : pendingLeaves.length === 0
                 ? <EmptyState label="No pending leave requests" />
                 : pendingLeaves.map((l) => (
-                    <LeaveCard key={l.id} leave={l} showActions onDecide={decide} currentRole={role} />
+                    <LeaveCard key={l.id} leave={l} showActions mine={l.hr_employees?.id === employeeId} highlight={l.id === opened} onDecide={decide} currentRole={role} />
                   ))}
             </TabsContent>
 
@@ -565,7 +587,7 @@ WHERE workspace_id IS NULL;`}
               {loading ? skeletons : allLeaves.filter(l => l.status === "approved").length === 0
                 ? <EmptyState label="No approved leaves" />
                 : allLeaves.filter(l => l.status === "approved").map((l) => (
-                    <LeaveCard key={l.id} leave={l} onDecide={decide} currentRole={role} />
+                    <LeaveCard key={l.id} leave={l} showActions mine={l.hr_employees?.id === employeeId} highlight={l.id === opened} onDecide={decide} currentRole={role} />
                   ))}
             </TabsContent>
 
@@ -573,15 +595,26 @@ WHERE workspace_id IS NULL;`}
               {loading ? skeletons : allLeaves.length === 0
                 ? <EmptyState label="No leave records" />
                 : allLeaves.map((l) => (
-                    <LeaveCard key={l.id} leave={l} onDecide={decide} currentRole={role} />
+                    <LeaveCard key={l.id} leave={l} showActions mine={l.hr_employees?.id === employeeId} highlight={l.id === opened} onDecide={decide} currentRole={role} />
                   ))}
             </TabsContent>
 
+            {isHRLevel && (
+              <TabsContent value="today" className="mt-4 space-y-3">
+                {loading ? skeletons : offToday.length === 0
+                  ? <EmptyState label="Nobody is on leave today" />
+                  : offToday.map((l) => <LeaveCard key={l.id} leave={l} mine={l.hr_employees?.id === employeeId} onDecide={decide} currentRole={role} />)}
+              </TabsContent>
+            )}
+
             {employeeId && (
               <TabsContent value="mine" className="mt-4 space-y-3">
+                {balances.length > 0 && (
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{balances.map((b) => <BalanceCard key={b.leave_type_id} balance={b} />)}</div>
+                )}
                 {loading ? skeletons : myLeaves.length === 0
                   ? <EmptyState label="You have no leave applications" />
-                  : myLeaves.map((l) => <LeaveCard key={l.id} leave={l} />)}
+                  : myLeaves.map((l) => <LeaveCard key={l.id} leave={l} mine highlight={l.id === opened} onDecide={decide} />)}
               </TabsContent>
             )}
           </Tabs>
@@ -617,7 +650,7 @@ WHERE workspace_id IS NULL;`}
               </div>
               <div>
                 <p className="font-semibold text-sm text-foreground">
-                  {loading ? "—" : balances.reduce((s, b) => s + Math.max(0, Number(b.total_days) - Number(b.used_days) - Number(b.pending_days)), 0)} days available
+                  {loading ? "—" : balances.reduce((s, b) => s + Math.max(0, b.available), 0)} days available
                 </p>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   across {balances.length} leave type{balances.length !== 1 ? "s" : ""}
@@ -656,7 +689,7 @@ WHERE workspace_id IS NULL;`}
               </div>
             ) : (
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                {balances.map((b) => <BalanceCard key={b.id} balance={b} />)}
+                {balances.map((b) => <BalanceCard key={b.leave_type_id} balance={b} />)}
               </div>
             )}
           </div>
@@ -665,7 +698,7 @@ WHERE workspace_id IS NULL;`}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
             {/* My Leaves (takes 2/3 width on desktop) */}
             <div className="lg:col-span-2">
-              <Tabs defaultValue={myPending.length > 0 ? "pending" : "approved"}>
+              <Tabs defaultValue="pending">
                 <div className="flex items-center justify-between mb-3">
                   <h2 className="text-sm font-semibold text-foreground/80 uppercase tracking-wide">My Requests</h2>
                   <TabsList>
@@ -685,19 +718,19 @@ WHERE workspace_id IS NULL;`}
                 <TabsContent value="pending" className="space-y-3">
                   {loading ? skeletons : myPending.length === 0
                     ? <EmptyState label="No pending leave requests" />
-                    : myPending.map((l) => <LeaveCard key={l.id} leave={l} />)}
+                    : myPending.map((l) => <LeaveCard key={l.id} leave={l} mine highlight={l.id === opened} onDecide={decide} />)}
                 </TabsContent>
 
                 <TabsContent value="approved" className="space-y-3">
                   {loading ? skeletons : myApproved.length === 0
                     ? <EmptyState label="No approved leaves" />
-                    : myApproved.map((l) => <LeaveCard key={l.id} leave={l} />)}
+                    : myApproved.map((l) => <LeaveCard key={l.id} leave={l} mine highlight={l.id === opened} onDecide={decide} />)}
                 </TabsContent>
 
                 <TabsContent value="history" className="space-y-3">
                   {loading ? skeletons : myHistory.length === 0
                     ? <EmptyState label="No leave history" />
-                    : myHistory.map((l) => <LeaveCard key={l.id} leave={l} />)}
+                    : myHistory.map((l) => <LeaveCard key={l.id} leave={l} mine highlight={l.id === opened} onDecide={decide} />)}
                 </TabsContent>
               </Tabs>
             </div>
@@ -752,11 +785,18 @@ WHERE workspace_id IS NULL;`}
                   <PartyPopper className="h-4 w-4 text-indigo-400" />
                   <h3 className="text-sm font-semibold text-foreground">Upcoming Holidays</h3>
                 </div>
-                <div className="px-4 py-6 text-center">
-                  <Zap className="h-6 w-6 text-muted-foreground/30 mx-auto mb-2" />
-                  <p className="text-xs text-muted-foreground">Holiday calendar coming soon.</p>
-                  <p className="text-[10px] text-muted-foreground/50 mt-1">HR will publish the holiday list here.</p>
-                </div>
+                {holidays.length === 0 ? (
+                  <p className="px-4 py-8 text-center text-xs text-muted-foreground">No upcoming holidays.</p>
+                ) : (
+                  <div className="divide-y divide-border">
+                    {holidays.map((h) => (
+                      <div key={h.date + h.name} className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                        <span className="font-medium text-foreground">{h.name}</span>
+                        <span className="shrink-0 text-muted-foreground">{fmtDate(h.date)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>

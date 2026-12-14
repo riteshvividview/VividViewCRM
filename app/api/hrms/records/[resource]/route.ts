@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, isHR } from "../../attendance/_lib/helpers";
 import { RESOURCES } from "../_config";
-import { pickFields } from "../_lib";
+import { pickFields, resourceOff } from "../_lib";
+import { notifyCreated } from "../_notify";
 
 type Params = { params: Promise<{ resource: string }> };
 
@@ -13,6 +14,8 @@ export async function GET(request: NextRequest, { params }: Params) {
 
   const ctx = await getAuthContext();
   if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const off = await resourceOff(adminClient(), ctx.workspaceId, resource);
+  if (off) return off;
   const hr = isHR(ctx.role);
   if (cfg.read === "hr" && !hr) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
@@ -48,6 +51,8 @@ export async function POST(request: NextRequest, { params }: Params) {
 
   const ctx = await getAuthContext();
   if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const off = await resourceOff(adminClient(), ctx.workspaceId, resource);
+  if (off) return off;
   const hr = isHR(ctx.role);
   if (cfg.create === "hr" && !hr) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
@@ -82,5 +87,6 @@ export async function POST(request: NextRequest, { params }: Params) {
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  await notifyCreated(adminClient(), ctx, resource, data as unknown as Record<string, unknown>).catch(() => {});
   return NextResponse.json({ record: data });
 }

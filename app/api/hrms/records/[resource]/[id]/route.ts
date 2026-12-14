@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, isHR } from "../../../attendance/_lib/helpers";
 import { RESOURCES } from "../../_config";
-import { pickFields } from "../../_lib";
+import { pickFields, resourceOff } from "../../_lib";
+import { notifyUpdated } from "../../_notify";
 
 type Params = { params: Promise<{ resource: string; id: string }> };
 
@@ -13,6 +14,8 @@ async function load(resource: string, id: string) {
   if (!ctx) return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
 
   const admin = adminClient();
+  const off = await resourceOff(admin, ctx.workspaceId, resource);
+  if (off) return { error: off };
   const { data: existing } = await admin
     .from(cfg.table)
     .select("*")
@@ -86,6 +89,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     // A corrected declaration goes back to HR for verification.
     await admin.from(cfg.table).update({ status: "submitted" }).eq("id", id);
   }
+  await notifyUpdated(admin, ctx, resource, existing, data as unknown as Record<string, unknown>).catch(() => {});
   return NextResponse.json({ record: data });
 }
 

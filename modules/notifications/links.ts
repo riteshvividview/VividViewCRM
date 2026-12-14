@@ -1,0 +1,21 @@
+import type { Notification } from "./types";
+
+/** Page that shows an HRMS notification's subject (null when it isn't an HRMS one). */
+const HRMS_PAGES: Record<string, string> = {
+  hrms_expenses: "/dashboard/hrms/expenses",
+  hrms_loans: "/dashboard/hrms/loans",
+  hrms_tickets: "/dashboard/hrms/helpdesk",
+  hrms_exits: "/dashboard/hrms/exits",
+  "hrms_comp-offs": "/dashboard/hrms/comp-off",
+  "hrms_tax-declarations": "/dashboard/hrms/tax",
+  hrms_announcements: "/dashboard/hrms/announcements",
+  hrms_feedback: "/dashboard/hrms/praise",
+  hrms_reviews: "/dashboard/hrms/reviews",
+  attendance_correction: "/dashboard/hrms/attendance?tab=corrections",
+  attendance_monthly_processing: "/dashboard/hrms/attendance/automation",
+};
+
+export function hrmsNotificationHref(n: Pick<Notification, "type" | "entity_type" | "entity_id">): string | null {
+  if (n.entity_type === "leave_application") return `/dashboard/hrms/leaves${n.entity_id ? `?request=${n.entity_id}` : ""}`;
+  return HRMS_PAGES[n.entity_type ?? ""] ?? (n.type.startsWith("leave") ? "/dashboard/hrms/leaves" : null);
+}

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getDefaultShift, dayOfWeek, noPunchStatus, istToday, type Shift } from "./helpers";
+import { getDefaultShift, isDayOff, noPunchStatus, istToday, type Shift } from "./helpers";
 
 export interface MonthlyReportFilter {
   departmentId?: string | null;
@@ -73,7 +73,7 @@ export async function computeMonthlyReports(
   const [attendanceRes, holidaysRes, leavesRes, assignmentsRes, defaultShift] = await Promise.all([
     admin.from("hr_attendance").select("employee_id, date, status, work_minutes, overtime_minutes, late_minutes, is_regularized").eq("workspace_id", workspaceId).gte("date", monthStart).lte("date", monthEnd).in("employee_id", employeeIds),
     admin.from("hr_holidays").select("date, department_ids").eq("workspace_id", workspaceId).gte("date", monthStart).lte("date", monthEnd),
-    admin.from("hr_leave_applications").select("employee_id, from_date, to_date, hr_leave_types(is_paid)").eq("workspace_id", workspaceId).eq("status", "approved").lte("from_date", monthEnd).gte("to_date", monthStart).in("employee_id", employeeIds),
+    admin.from("hr_leave_applications").select("employee_id, from_date, to_date, is_half_day, hr_leave_types(is_paid)").eq("workspace_id", workspaceId).eq("status", "approved").lte("from_date", monthEnd).gte("to_date", monthStart).in("employee_id", employeeIds),
     admin.from("hr_shift_assignments").select("employee_id, effective_from, effective_to, hr_shifts(*)").eq("workspace_id", workspaceId).lte("effective_from", monthEnd).or(`effective_to.is.null,effective_to.gte.${monthStart}`).in("employee_id", employeeIds).order("effective_from", { ascending: true }),
     getDefaultShift(admin, workspaceId),
   ]);
@@ -85,11 +85,11 @@ export async function computeMonthlyReports(
     attendanceByEmployee.set(a.employee_id, map);
   }
 
-  const leavesByEmployee = new Map<string, { from_date: string; to_date: string; is_paid: boolean }[]>();
-  for (const l of (leavesRes.data ?? []) as unknown as Array<{ employee_id: string; from_date: string; to_date: string; hr_leave_types: { is_paid: boolean } | { is_paid: boolean }[] | null }>) {
+  const leavesByEmployee = new Map<string, { from_date: string; to_date: string; is_paid: boolean; half: boolean }[]>();
+  for (const l of (leavesRes.data ?? []) as unknown as Array<{ employee_id: string; from_date: string; to_date: string; is_half_day: boolean | null; hr_leave_types: { is_paid: boolean } | { is_paid: boolean }[] | null }>) {
     const list = leavesByEmployee.get(l.employee_id) ?? [];
     const leaveType = Array.isArray(l.hr_leave_types) ? l.hr_leave_types[0] : l.hr_leave_types;
-    list.push({ from_date: l.from_date, to_date: l.to_date, is_paid: leaveType?.is_paid ?? true });
+    list.push({ from_date: l.from_date, to_date: l.to_date, is_paid: leaveType?.is_paid ?? true, half: !!l.is_half_day });
     leavesByEmployee.set(l.employee_id, list);
   }
 
@@ -135,7 +135,7 @@ export async function computeMonthlyReports(
       const dateStr = `${year}-${pad(month)}-${pad(d)}`;
       const attendance = attendanceByDate.get(dateStr);
       const shift = resolveShift(dateStr);
-      const isWeekendDay = !shift ? false : !shift.working_days.includes(dayOfWeek(dateStr));
+      const isWeekendDay = isDayOff(shift, dateStr);
       const holidaysToday = holidaysByDate.get(dateStr) ?? [];
       const isHolidayDay = holidaysToday.some(
         (h) => !h.department_ids?.length || (!!emp.department_id && h.department_ids.includes(emp.department_id))
@@ -155,7 +155,7 @@ export async function computeMonthlyReports(
       }
 
       const isUnpaidLeave = status === "on_leave" && !!leaveMatch && !leaveMatch.is_paid;
-      if (isUnpaidLeave) unpaidLeaveDays++;
+      if (isUnpaidLeave) unpaidLeaveDays += leaveMatch.half ? 0.5 : 1;
 
       daily[dateStr] = { status, late_minutes: attendance?.late_minutes ?? 0, is_regularized: attendance?.is_regularized ?? false, is_unpaid_leave: isUnpaidLeave };
     }

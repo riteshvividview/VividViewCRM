@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { IndianRupee, Users, TrendingUp, CheckCircle, PlayCircle, Settings2, Eye, Trash2, Loader2, Printer } from "@/components/shared/fa-icons";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/page-header";
@@ -54,6 +55,9 @@ function HrPayroll() {
     setLoading(false);
   }, []);
   useEffect(() => { load(); }, [load]);
+  // Opened from HRMS settings.
+  const wantSettings = useSearchParams().get("settings") === "1";
+  useEffect(() => { if (wantSettings) openSettings(); }, [wantSettings]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function call(url: string, init: RequestInit, key: string, ok: string) {
     setBusy(key);
@@ -100,7 +104,7 @@ function HrPayroll() {
     <div className="space-y-6">
       <PageHeader
         title="Payroll"
-        subtitle="Process salaries with attendance LOP, PF, ESI, PT, TDS, reimbursements and loan recovery"
+        subtitle="Create the month, process it, check the payslips, then approve"
         actions={<>
           <Button size="sm" variant="outline" onClick={openSettings}><Settings2 className="h-4 w-4 mr-1.5" />Statutory settings</Button>
         </>}
@@ -131,7 +135,7 @@ function HrPayroll() {
         <Button size="sm" onClick={createRun} disabled={busy === "create"}>New payroll run</Button>
         <label className="flex items-center gap-2 text-sm ml-auto">
           <input type="checkbox" checked={useAttendance} onChange={(e) => setUseAttendance(e.target.checked)} />
-          Deduct loss-of-pay from attendance
+          Deduct unpaid and absent days (only once people check in)
         </label>
       </div>
 
@@ -170,7 +174,7 @@ function HrPayroll() {
                       )}
                       {run.status === "completed" && (
                         <Button size="sm" className="h-7 text-xs" disabled={busy === run.id}
-                          onClick={() => window.confirm("Approve and lock this run? Payslips become visible to employees, reimbursements are marked paid and loan EMIs are recovered.") &&
+                          onClick={() => window.confirm("Approve and lock this run? Payslips become visible to employees, and approved expenses are marked paid.") &&
                             call(`/api/hrms/payroll/runs/${run.id}`, { method: "POST", body: JSON.stringify({ action: "approve" }) }, run.id, "Payroll approved")}>
                           Approve
                         </Button>

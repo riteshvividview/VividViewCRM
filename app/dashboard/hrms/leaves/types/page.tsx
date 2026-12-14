@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Plus, Edit2, Tag } from "@/components/shared/fa-icons";
+import { Plus, Edit2, Tag } from "@/components/shared/fa-icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
+import { LeaveNav } from "@/components/hrms/leave-nav";
 
 interface LeaveType {
   id: string;
@@ -156,6 +156,7 @@ export default function LeaveTypesPage() {
     setSaving(true);
 
     const supabase = createClient();
+    let savedId = editingId;
     try {
       const payload = {
         name: form.name.trim(),
@@ -181,11 +182,18 @@ export default function LeaveTypesPage() {
         const { error } = await supabase.from("hr_leave_types").update(payload).eq("id", editingId);
         if (error) throw error;
       } else {
-        const { error } = await supabase
+        const { data, error } = await supabase
           .from("hr_leave_types")
-          .insert({ ...payload, workspace_id: workspaceId });
+          .insert({ ...payload, workspace_id: workspaceId }).select("id").single();
         if (error) throw error;
+        savedId = data.id;
       }
+      // Everyone gets these days straight away (people on a leave policy follow their policy).
+      const given = await fetch("/api/hrms/leaves/balances", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ leave_type_id: savedId, old_days: editingId ? leaveTypes.find((t) => t.id === editingId)?.days_per_year : null }),
+      });
+      if (!given.ok) toast.error("Saved, but the days could not be given to everyone. Open Balances to try again.");
 
       toast.success(editingId ? "Leave type updated" : "Leave type created");
       setShowDialog(false);
@@ -199,11 +207,9 @@ export default function LeaveTypesPage() {
   }
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="space-y-6">
+      <LeaveNav />
       <div className="flex items-center gap-3">
-        <Button variant="outline" size="sm" asChild>
-          <Link href="/dashboard/hrms/leaves"><ArrowLeft className="h-4 w-4" /></Link>
-        </Button>
         <div className="flex-1">
           <h1 className="text-xl font-semibold text-foreground">Leave Types</h1>
           <p className="text-sm text-muted-foreground mt-0.5">Configure leave categories and their rules</p>
@@ -350,9 +356,9 @@ export default function LeaveTypesPage() {
                 {[
                   { field: "is_paid" as const,                label: "Paid Leave",                 sub: "Employee is paid during this leave" },
                   { field: "requires_approval" as const,      label: "Requires Approval",           sub: "Must go through approval workflow" },
-                  { field: "encashable" as const,             label: "Encashment Allowed",          sub: "Unused balance can be encashed" },
-                  { field: "sandwich_rule" as const,          label: "Sandwich Rule",               sub: "Weekends between leave days are counted" },
-                  { field: "weekends_counted" as const,       label: "Count Weekends",              sub: "Saturdays/Sundays are counted in leave days" },
+                  { field: "encashable" as const,             label: "Encashment Allowed",          sub: "For information only: payouts are not calculated yet" },
+                  { field: "sandwich_rule" as const,          label: "Sandwich Rule",               sub: "Days off between two leave days count as leave" },
+                  { field: "weekends_counted" as const,       label: "Count Days Off",              sub: "Weekly days off count as leave days" },
                   { field: "holidays_counted" as const,       label: "Count Holidays",              sub: "Public holidays are counted as leave days" },
                   { field: "allow_negative_balance" as const, label: "Allow Negative Balance",      sub: "Employee can take more than available balance" },
                 ].map(({ field, label, sub }) => (

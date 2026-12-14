@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowLeft, Mail, Phone, MapPin, Calendar, Briefcase,
@@ -159,6 +159,7 @@ function mask(v: string | null) {
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export function EmployeeDetail({ id }: { id: string }) {
+  const openTab = useSearchParams().get("tab");
   const router = useRouter();
 
   const [employee, setEmployee] = useState<EmployeeDetail | null>(null);
@@ -257,11 +258,11 @@ export function EmployeeDetail({ id }: { id: string }) {
     try {
       const res = await fetch(`/api/hrms/employees/${id}`, { method: "DELETE" });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Failed to remove employee");
-      toast.success("Employee removed");
+      if (!res.ok) throw new Error(data.error ?? "Could not update the employee");
+      toast.success(`${fullName} marked as left`);
       router.push("/dashboard/hrms/employees");
     } catch (e: unknown) {
-      toast.error((e as Error).message ?? "Failed to remove employee");
+      toast.error((e as Error).message ?? "Could not update the employee");
       setDeleting(false);
     }
   }
@@ -280,7 +281,7 @@ export function EmployeeDetail({ id }: { id: string }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Failed to create login");
 
-      toast.success("Login created — credentials have been emailed");
+      toast.success("Login created. They can activate it from the sign-in page.");
       setLoginOpen(false);
       setLoginForm({ full_name: "", email: "" });
       await load();
@@ -361,7 +362,7 @@ export function EmployeeDetail({ id }: { id: string }) {
                   <Edit2 className="h-3.5 w-3.5 mr-1.5" />Edit
                 </Button>
                 <Button variant="outline" size="sm" className="text-red-600 hover:text-red-600 border-red-200 hover:bg-red-50" onClick={() => setDeleteOpen(true)}>
-                  <Trash2 className="h-3.5 w-3.5 mr-1.5" />Remove
+                  <Trash2 className="h-3.5 w-3.5 mr-1.5" />Mark as left
                 </Button>
                 </>}
               </div>
@@ -402,7 +403,7 @@ export function EmployeeDetail({ id }: { id: string }) {
       </div>
 
       {/* Tabs */}
-      <Tabs defaultValue="overview">
+      <Tabs defaultValue={["attendance", "leaves", "payroll", "policy", "background", "documents"].includes(openTab ?? "") ? openTab! : "overview"}>
         <TabsList className="bg-white border border-gray-100 flex-wrap h-auto gap-1">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="attendance">Attendance</TabsTrigger>
@@ -796,18 +797,15 @@ export function EmployeeDetail({ id }: { id: string }) {
       <Dialog open={deleteOpen} onOpenChange={(o) => { if (!deleting) setDeleteOpen(o); }}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>Remove Employee?</DialogTitle>
+            <DialogTitle>Mark as left?</DialogTitle>
           </DialogHeader>
-          <p className="text-sm text-gray-500">
-            This will permanently remove <span className="font-medium text-gray-900">{fullName}</span> from HRMS —
-            their department assignment, attendance, leave and payroll records will be deleted.
-            {employee.user_id && " Their login will also be disabled so they can no longer access the system."}
-            {" "}This cannot be undone.
+          <p className="text-sm text-muted-foreground">
+            <span className="font-medium text-foreground">{fullName}</span> will no longer be counted in HRMS from today. Their attendance, leave and payslips are kept, and their login still works. To switch off the login, use User Management.
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteOpen(false)} disabled={deleting}>Cancel</Button>
             <Button variant="destructive" onClick={handleDelete} disabled={deleting}>
-              {deleting ? "Removing…" : "Remove"}
+              {deleting ? "Saving…" : "Mark as left"}
             </Button>
           </DialogFooter>
         </DialogContent>

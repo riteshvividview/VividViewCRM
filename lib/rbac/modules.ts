@@ -199,7 +199,7 @@ export const MODULES: Module[] = [
     routePrefixes: ["/dashboard/hrms/leaves"],
     defaultRoles: ["super_admin", "hr", "team_lead", "employee"],
     nav: { groupId: "hrms_time", groupLabel: "Time & Pay", items: [
-      { id: "leaves", href: "/dashboard/hrms/leaves", icon: "CalendarOff", label: "Leave Management",
+      { id: "leaves", href: "/dashboard/hrms/leaves", icon: "CalendarOff", label: "Leaves",
         roleLabels: { employee: "My Leaves", team_lead: "Team Leaves" } },
     ]},
   },
@@ -230,6 +230,7 @@ export const MODULES: Module[] = [
       { id: "employees",   href: "/dashboard/hrms/employees",   icon: "UserRound",       label: "Employees" },
       { id: "departments", href: "/dashboard/hrms/departments", icon: "Building2",       label: "Departments" },
       { id: "assets",      href: "/dashboard/hrms/assets",      icon: "Laptop",          label: "Assets" },
+      { id: "hrms-settings", href: "/dashboard/hrms/settings",  icon: "Settings",        label: "Settings", roles: ["super_admin"] },
     ]},
   },
   {

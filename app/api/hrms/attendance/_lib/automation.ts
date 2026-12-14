@@ -7,7 +7,8 @@ import {
   computeCheckOut,
   noPunchStatus,
   pickShiftByTime,
-  dayOfWeek,
+  isDayOff,
+  NO_SHIFT,
   tsToISTMinutes,
   istToday,
   writeAuditLog,
@@ -73,11 +74,13 @@ export async function runAttendanceProcessing(
   fromDate: string,
   toDate: string,
   triggeredBy: string,
-  employeeId?: string | null
+  employeeId?: string | null,
+  /** Also today: for a correction approved on the same day. */
+  includeToday = false
 ): Promise<ProcessingSummary> {
   const today = istToday();
   const allDates = dateRange(fromDate, toDate);
-  const dates = allDates.filter((d) => d < today);
+  const dates = allDates.filter((d) => d < today || (includeToday && d === today));
   const skippedFutureDates = allDates.length - dates.length;
 
   const empty = (employeesProcessed: number): ProcessingSummary => ({
@@ -115,6 +118,8 @@ export async function runAttendanceProcessing(
     getDefaultShift(admin, workspaceId),
     getActiveShifts(admin, workspaceId),
   ]);
+
+  if (allActiveShifts.length === 0) throw new Error(NO_SHIFT);
 
   const holidaysByDate = new Map<string, { department_ids: string[] | null }[]>();
   for (const h of holidaysRes.data ?? []) {
@@ -209,7 +214,7 @@ export async function runAttendanceProcessing(
           });
         } else {
           updates.push({ id: existing.id, fields: { shift_id: shift.id, late_minutes, status: checkInStatus, processed_at: nowISO } });
-          exceptionsForExisting.push({
+          if (dateStr < today) exceptionsForExisting.push({
             attendance_id: existing.id, employee_id: emp.id, date: dateStr,
             exception_type: "missing_checkout",
             description: `No check-out recorded for ${dateStr}`,
@@ -221,7 +226,7 @@ export async function runAttendanceProcessing(
 
       // No real punch for this day.
       const shiftForDay = assignedShift ?? defaultShift ?? allActiveShifts[0] ?? null;
-      const isWeekendDay = shiftForDay ? !shiftForDay.working_days.includes(dayOfWeek(dateStr)) : false;
+      const isWeekendDay = isDayOff(shiftForDay, dateStr);
       const holidaysToday = holidaysByDate.get(dateStr) ?? [];
       const isHolidayDay = holidaysToday.some(
         (h) => !h.department_ids?.length || (!!emp.department_id && h.department_ids.includes(emp.department_id))

@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import { faBell, faComment, faCircleCheck, faMessage, faTrashCan } from "@fortawesome/free-regular-svg-icons";
-import { faArrowRightArrowLeft, faListCheck, faAt, faTriangleExclamation, faVolumeHigh, faDesktop, faCheck, faCirclePause, faCalendarWeek, faPlus } from "@fortawesome/free-solid-svg-icons";
+import { faArrowRightArrowLeft, faListCheck, faAt, faTriangleExclamation, faVolumeHigh, faDesktop, faCheck, faCirclePause, faCalendarWeek, faPlus, faUmbrellaBeach } from "@fortawesome/free-solid-svg-icons";
 import { useShellProfile } from "@/lib/supabase/profile-context";
+import { isComingSoonApp } from "@/lib/rbac/modules";
+import type { UserRole } from "@/types";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
@@ -51,7 +53,11 @@ function Box({ checked, disabled, onChange, label }: { checked: boolean; disable
 /** Notification preferences: what to be told about, and how. Saved on the account, applied straight away. */
 export function NotificationSettings() {
   const isCeo = useShellProfile()?.role === "super_admin";
-  const rows = isCeo ? CEO_ROWS : ROWS;
+  const role = (useShellProfile()?.role ?? "employee") as UserRole;
+  const rows = [...(isCeo ? CEO_ROWS : ROWS), ...(isComingSoonApp("hrms", role) ? [] : [{
+    key: "hrms" as const, icon: faUmbrellaBeach, label: "Leave and HR",
+    desc: isCeo ? "Leave requests, corrections, expenses and everything else people send to HR" : "Answers to your leave and other HR requests, and announcements",
+  }])];
   const [prefs, setPrefs] = useState<NotificationPrefs>(DEFAULT_NOTIFICATION_PREFS);
   const [permission, setPermission] = useState<NotificationPermission | "unsupported">("default");
 

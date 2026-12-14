@@ -192,8 +192,10 @@ export async function processRun(
   const lopByEmp = new Map<string, number>();
   if (useAttendance) {
     const reports = await computeMonthlyReports(admin, workspaceId, run.year, run.month, { employeeIds: ids });
+    // Nobody checked in all month: attendance isn't in use yet, so an empty day is not an absence.
+    const inUse = reports.some((r) => r.present_days > 0);
     for (const r of reports) {
-      lopByEmp.set(r.employee.id, (r.counts.absent ?? 0) + r.unpaid_leave_days + (r.counts.half_day ?? 0) * 0.5);
+      lopByEmp.set(r.employee.id, r.unpaid_leave_days + (inUse ? (r.counts.absent ?? 0) + (r.counts.half_day ?? 0) * 0.5 : 0));
     }
   }
 

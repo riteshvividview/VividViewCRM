@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft, Plus, ChevronDown, ChevronUp,
+  Plus, ChevronDown, ChevronUp,
   Edit2, Trash2, Users, CheckCircle2,
 } from "@/components/shared/fa-icons";
 import { Button } from "@/components/ui/button";
@@ -18,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
+import { LeaveNav } from "@/components/hrms/leave-nav";
 
 interface LeaveType {
   id: string;
@@ -215,12 +215,10 @@ export default function LeavePoliciesPage() {
   }
 
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="space-y-6">
+      <LeaveNav />
       {/* Header */}
       <div className="flex items-center gap-3">
-        <Button variant="outline" size="sm" asChild>
-          <Link href="/dashboard/hrms/leaves"><ArrowLeft className="h-4 w-4" /></Link>
-        </Button>
         <div className="flex-1">
           <h1 className="text-xl font-semibold text-foreground">Leave Policies</h1>
           <p className="text-sm text-muted-foreground mt-0.5">Define leave entitlements per employee group</p>

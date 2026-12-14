@@ -4,13 +4,15 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Cake, PartyPopper, Plane, CalendarDays, Megaphone, UserPlus, Users, LogIn, LogOut,
-  ArrowRight, Loader2, Receipt, LifeBuoy, CalendarPlus, Inbox,
+  ArrowRight, Loader2, Receipt, LifeBuoy, CalendarPlus, Inbox, CheckCircle2,
 } from "@/components/shared/fa-icons";
 import { toast } from "sonner";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faThumbtack } from "@fortawesome/free-solid-svg-icons";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useFeature } from "@/lib/supabase/profile-context";
+import { hrmsFeatureKey } from "@/lib/hrms/features";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Person { id: string; name: string; avatar_url: string | null; designation: string | null; department: string | null }
@@ -28,7 +30,8 @@ interface HomeData {
   leave_balances: { leave_type_id: string; name: string; code: string; total: number; used: number; pending: number; available: number }[];
   my_leaves: { id: string; from_date: string; to_date: string; days_count: number; status: string; hr_leave_types: { name: string } | null }[];
   pending_approvals: number;
-  stats: null | { headcount: number; present_today: number; on_leave_today: number; new_this_month: number; open_tickets: number; pending_expenses: number; pending_exits: number };
+  stats: null | { headcount: number; present_today: number; on_leave_today: number; new_this_month: number; open_tickets: number | null; pending_expenses: number; pending_exits: number; pending_corrections: number; pending_comp_offs: number };
+  setup: null | { label: string; desc: string; href: string; done: boolean }[];
 }
 interface Punch { attendance: { check_in: string | null; check_out: string | null; status: string } | null }
 
@@ -154,18 +157,32 @@ export default function HrmsHomePage() {
   const [data, setData] = useState<HomeData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const helpdesk = useFeature(hrmsFeatureKey("helpdesk"));
+
+  // Loaded again when a notification arrives, so new requests show up by themselves.
   useEffect(() => {
-    fetch("/api/hrms/home").then(async (r) => {
+    const load = () => fetch("/api/hrms/home").then(async (r) => {
       const json = await r.json();
       if (!r.ok) setError(json.error ?? "Failed to load");
       else setData(json);
-    });
+    }).catch(() => setError("Could not load. Check your connection and refresh."));
+    load();
+    window.addEventListener("vv:notification", load);
+    return () => window.removeEventListener("vv:notification", load);
   }, []);
 
   if (error) return <p className="text-sm text-muted-foreground py-12 text-center">{error}</p>;
   if (!data) return <div className="flex justify-center py-24"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
 
   const firstName = data.me?.name.split(" ")[0] ?? "there";
+  const waiting: [string, number, string][] = data.stats ? ([
+    ["Leave requests", data.pending_approvals, "/dashboard/hrms/leaves"],
+    ["Attendance corrections", data.stats.pending_corrections, "/dashboard/hrms/attendance?tab=corrections"],
+    ["Expense claims", data.stats.pending_expenses, "/dashboard/hrms/expenses"],
+    ["Comp-off requests", data.stats.pending_comp_offs, "/dashboard/hrms/comp-off"],
+    ["Resignations", data.stats.pending_exits, "/dashboard/hrms/exits"],
+    ["Open tickets", data.stats.open_tickets ?? 0, "/dashboard/hrms/helpdesk"],
+  ] as [string, number, string][]).filter(([, n]) => n > 0) : [];
   const teamOff = data.on_leave_today.filter((p) => p.in_my_team);
 
   return (
@@ -185,7 +202,7 @@ export default function HrmsHomePage() {
         <div className="flex flex-wrap gap-2">
           <Button size="sm" asChild><Link href="/dashboard/hrms/leaves/apply"><CalendarPlus className="h-4 w-4 mr-1.5" />Apply leave</Link></Button>
           <Button size="sm" variant="outline" asChild><Link href="/dashboard/hrms/expenses"><Receipt className="h-4 w-4 mr-1.5" />Claim expense</Link></Button>
-          <Button size="sm" variant="outline" asChild><Link href="/dashboard/hrms/helpdesk"><LifeBuoy className="h-4 w-4 mr-1.5" />Raise ticket</Link></Button>
+          {helpdesk && <Button size="sm" variant="outline" asChild><Link href="/dashboard/hrms/helpdesk"><LifeBuoy className="h-4 w-4 mr-1.5" />Raise ticket</Link></Button>}
         </div>
       </div>
 
@@ -196,24 +213,54 @@ export default function HrmsHomePage() {
         </div>
       )}
 
-      {/* HR overview */}
+      {/* First-time set-up: disappears once every step is done */}
+      {data.setup && data.setup.some((x) => !x.done) && (
+        <section className="rounded-lg border bg-card">
+          <header className="border-b px-4 py-3">
+            <h2 className="text-sm font-medium">Finish setting up HRMS</h2>
+            <p className="text-xs text-muted-foreground">{data.setup.filter((x) => x.done).length} of {data.setup.length} done</p>
+          </header>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-5">
+            {data.setup.map((x) => (
+              <Link key={x.label} href={x.href} className="flex items-start gap-2.5 p-4 transition-colors hover:bg-muted/50">
+                {x.done ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" /> : <ArrowRight className="mt-0.5 h-4 w-4 shrink-0 text-primary" />}
+                <span><span className={cn("block text-sm font-medium", x.done && "text-muted-foreground")}>{x.label}</span><span className="block text-xs text-muted-foreground">{x.done ? "Done" : x.desc}</span></span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* HR: what is waiting, then today's numbers. Every item opens the right list. */}
       {data.stats && (
-        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 rounded-lg border bg-card divide-x divide-y md:divide-y-0">
-          {[
-            ["Headcount", data.stats.headcount, "/dashboard/hrms/employees"],
-            ["Present today", data.stats.present_today, "/dashboard/hrms/attendance"],
-            ["On leave", data.stats.on_leave_today, "/dashboard/hrms/leaves"],
-            ["Joined this month", data.stats.new_this_month, "/dashboard/hrms/employees"],
-            ["Leave approvals", data.pending_approvals, "/dashboard/hrms/leaves"],
-            ["Expense claims", data.stats.pending_expenses, "/dashboard/hrms/expenses"],
-            ["Open tickets", data.stats.open_tickets, "/dashboard/hrms/helpdesk"],
-          ].map(([label, value, href]) => (
-            <Link key={label as string} href={href as string} className="p-4 hover:bg-muted/50 transition-colors">
-              <p className="text-xs text-muted-foreground">{label}</p>
-              <p className="text-xl font-semibold tabular-nums mt-1">{value}</p>
-            </Link>
-          ))}
-        </div>
+        <>
+          <section className="rounded-lg border bg-card">
+            <header className="flex h-11 items-center border-b px-4"><h2 className="flex items-center gap-2 text-sm font-medium"><Inbox className="h-4 w-4 text-muted-foreground" />Waiting for you</h2></header>
+            {waiting.length === 0 ? <Empty>Nothing is waiting. You&apos;re all caught up.</Empty> : (
+              <div className="divide-y">
+                {waiting.map(([label, n, href]) => (
+                  <Link key={label} href={href} className="flex items-center justify-between px-4 py-3 text-sm transition-colors hover:bg-muted/50">
+                    <span>{label}</span>
+                    <span className="flex items-center gap-3"><span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-primary">{n}</span><ArrowRight className="h-3.5 w-3.5 text-muted-foreground" /></span>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </section>
+          <div className="grid grid-cols-2 rounded-lg border bg-card md:grid-cols-4 md:divide-x">
+            {([
+              ["People", data.stats.headcount, "/dashboard/hrms/employees"],
+              ["Present today", data.stats.present_today, "/dashboard/hrms/attendance?tab=dashboard"],
+              ["On leave today", data.stats.on_leave_today, "/dashboard/hrms/leaves"],
+              ["Joined this month", data.stats.new_this_month, "/dashboard/hrms/employees"],
+            ] as [string, number, string][]).map(([label, value, href]) => (
+              <Link key={label} href={href} className="p-4 transition-colors hover:bg-muted/50">
+                <p className="text-xs text-muted-foreground">{label}</p>
+                <p className="mt-1 text-xl font-semibold tabular-nums">{value}</p>
+              </Link>
+            ))}
+          </div>
+        </>
       )}
 
       {!data.stats && data.pending_approvals > 0 && (
@@ -232,7 +279,7 @@ export default function HrmsHomePage() {
               <section className="rounded-lg border bg-card">
                 <header className="flex items-center justify-between px-4 h-11 border-b">
                   <h2 className="text-sm font-medium">Leave balance</h2>
-                  <Link href="/dashboard/hrms/leaves" className="text-xs text-muted-foreground hover:text-foreground">View all</Link>
+                  <Link href="/dashboard/hrms/leaves" className="inline-flex items-center text-xs text-muted-foreground hover:text-foreground">View all</Link>
                 </header>
                 {data.leave_balances.length === 0 ? (
                   <Empty>No leave allocated yet.</Empty>
@@ -252,7 +299,7 @@ export default function HrmsHomePage() {
           )}
 
           <Section title="Announcements" icon={Megaphone}
-            action={<Link href="/dashboard/hrms/announcements" className="text-xs text-muted-foreground hover:text-foreground">View all</Link>}>
+            action={<Link href="/dashboard/hrms/announcements" className="inline-flex items-center text-xs text-muted-foreground hover:text-foreground">View all</Link>}>
             {data.announcements.length === 0 ? <Empty>No announcements.</Empty> : data.announcements.map((a) => (
               <article key={a.id} className="px-2 py-2.5 border-b last:border-0">
                 <p className="text-sm font-medium">{a.pinned && <FontAwesomeIcon icon={faThumbtack} className="mr-1.5 h-3 w-3 text-muted-foreground" />}{a.title}</p>

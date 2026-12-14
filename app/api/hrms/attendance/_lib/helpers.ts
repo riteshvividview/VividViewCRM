@@ -328,6 +328,13 @@ export async function isOnApprovedLeave(
 // ── Status computation ────────────────────────────────────────────────────────
 
 /** Default status for a day with no punch yet. */
+export const NO_SHIFT = "Add a shift first (HRMS > Attendance > Manage Shifts). It sets the working hours and days off.";
+
+/** A weekly day off. Without a shift it is Saturday and Sunday, the same as leave counts them. */
+export function isDayOff(shift: Shift | null | undefined, dateStr: string): boolean {
+  return !(shift?.working_days?.length ? shift.working_days : [1, 2, 3, 4, 5]).includes(dayOfWeek(dateStr));
+}
+
 export function noPunchStatus(opts: {
   isHoliday: boolean;
   isWeekend: boolean;

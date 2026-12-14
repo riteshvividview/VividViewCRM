@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
 import {
   Clock, Plus, Pencil, Trash2, Star, Moon, ArrowRightLeft, CalendarDays,
 } from "@/components/shared/fa-icons";
 import { HRGuard } from "@/components/hrms/hr-guard";
+import { LeaveNav } from "@/components/hrms/leave-nav";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -109,11 +111,22 @@ export default function ShiftsHolidaysPage() {
 }
 
 function ShiftsHolidaysContent() {
+  const asked = useSearchParams().get("tab");
+  const tab = asked && ["shifts", "assignments", "holidays"].includes(asked) ? asked : "shifts";
+  if (usePathname() === "/dashboard/hrms/leaves/holidays") {
+    return (
+      <div className="space-y-6">
+        <LeaveNav />
+        <PageHeader title="Holidays" subtitle="The company's holiday calendar. Holidays are not counted as leave." />
+        <HolidaysTab />
+      </div>
+    );
+  }
   return (
     <div className="space-y-6">
       <PageHeader title="Shifts & Holidays" subtitle="Manage shift schedules, employee shift assignments, and the holiday calendar" />
 
-      <Tabs defaultValue="shifts" className="w-full">
+      <Tabs key={tab} defaultValue={tab} className="w-full">
         <TabsList className="flex-wrap h-auto gap-1">
           <TabsTrigger value="shifts">Shifts</TabsTrigger>
           <TabsTrigger value="assignments">Assignments</TabsTrigger>

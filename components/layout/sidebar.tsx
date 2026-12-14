@@ -13,7 +13,7 @@ import {
   Star, Award, Briefcase, ClipboardCheck, FolderKanban, Tag,
   HardDrive, Trash2, PauseCircle,
 } from "@/components/shared/fa-icons";
-import { APPS, getAppForPath } from "@/lib/rbac/modules";
+import { APPS, getAppForPath, isComingSoonApp } from "@/lib/rbac/modules";
 import { AppSwitcher } from "./app-switcher";
 import { TaskProjectsNav } from "./task-projects-nav";
 import { TaskTeamsNav } from "./task-teams-nav";
@@ -26,6 +26,7 @@ import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Separator } from "@/components/ui/separator";
 import { useMemo } from "react";
+import { usePendingLeaves } from "@/components/hrms/use-pending-leaves";
 import { usePendingTaskCount } from "@/modules/tasks/hooks/use-pending-task-count";
 
 const ICON_MAP: Record<string, React.ElementType> = {
@@ -102,6 +103,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const role = (profile?.role ?? "employee") as UserRole;
   const hasTasks = allowedModuleIds.includes("tasks" as ModuleId);
   const pendingTaskCount = usePendingTaskCount(hasTasks);
+  const pendingLeaves = usePendingLeaves(getAppForPath(pathname) === "hrms" && !isComingSoonApp("hrms", role));
 
   const allowedSet = useMemo(
     () => new Set<ModuleId>(allowedModuleIds),
@@ -110,8 +112,8 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const currentApp = getAppForPath(pathname);
   const appDef = APPS.find((a) => a.id === currentApp);
   const navGroupsMemo = useMemo(
-    () => getNavGroups(allowedSet, role, currentApp),
-    [allowedSet, role, currentApp]
+    () => getNavGroups(allowedSet, role, currentApp, profile?.features),
+    [allowedSet, role, currentApp, profile?.features]
   );
   const navGroups = navGroupsMemo;
   const activeHref = useMemo(() => {
@@ -174,7 +176,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                   badge={
                     item.id === "actions" && hasTasks && pendingTaskCount > 0
                       ? pendingTaskCount
-                      : undefined
+                      : item.id === "leaves" && pendingLeaves > 0 ? pendingLeaves : undefined
                   }
                 />
               ))}

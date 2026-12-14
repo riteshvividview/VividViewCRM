@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { adminClient, getAuthContext, isHR, getDefaultShift, dayOfWeek, noPunchStatus, type Shift } from "../_lib/helpers";
+import { adminClient, getAuthContext, isHR, getDefaultShift, isDayOff, noPunchStatus, type Shift } from "../_lib/helpers";
 
 export async function GET(request: NextRequest) {
   const ctx = await getAuthContext();
@@ -73,7 +73,7 @@ export async function GET(request: NextRequest) {
     const dateStr = `${year}-${pad(month)}-${pad(d)}`;
     const attendance = attendanceByDate.get(dateStr);
     const shift = resolveShift(dateStr);
-    const isWeekendDay = !shift ? false : !shift.working_days.includes(dayOfWeek(dateStr));
+    const isWeekendDay = isDayOff(shift, dateStr);
     const holidaysToday = holidaysByDate.get(dateStr) ?? [];
     const isHolidayDay = holidaysToday.some(
       (h) => !h.department_ids?.length || (!!departmentId && h.department_ids.includes(departmentId))

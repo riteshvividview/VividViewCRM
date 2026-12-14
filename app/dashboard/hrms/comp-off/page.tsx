@@ -1,13 +1,14 @@
 "use client";
 
 import { ResourceManager, StatusPill, fmtDate, empName, type Row, type Me } from "@/components/hrms/resource-manager";
+import { LeaveNav } from "@/components/hrms/leave-nav";
 
 const STATUSES = [{ value: "pending", label: "Pending" }, { value: "approved", label: "Approved" }, { value: "rejected", label: "Rejected" }];
 const ownPending = (r: Row, me: Me) => r.status === "pending" && (me.isHR || r.employee_id === me.employeeId);
 
 export default function CompOffPage() {
   return (
-    <ResourceManager
+    <><LeaveNav /><ResourceManager
       resource="comp-offs"
       title="Comp-off"
       subtitle="Worked on a weekend or holiday? Request a compensatory day off. Approved days are added to your Comp-off leave balance."
@@ -32,6 +33,6 @@ export default function CompOffPage() {
         { label: "Approve", variant: "default", patch: { status: "approved" }, show: (r, me) => me.isHR && r.status === "pending" },
         { label: "Reject", patch: { status: "rejected" }, show: (r, me) => me.isHR && r.status === "pending" },
       ]}
-    />
+    /></>
   );
 }

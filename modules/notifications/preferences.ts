@@ -4,11 +4,13 @@ import type { Notification } from "./types";
 export type NotificationCategory =
   | "task_assigned" | "task_status" | "task_completed" | "task_deleted" | "task_deadlines" | "task_messages" | "task_mentions"
   // CEO only: the whole workspace, not "your tasks"
-  | "task_on_hold" | "hold_summary" | "ceo_created" | "ceo_completed" | "ceo_overdue";
+  | "task_on_hold" | "hold_summary" | "ceo_created" | "ceo_completed" | "ceo_overdue"
+  // Leave, attendance corrections, expenses and everything else from HRMS
+  | "hrms";
 
 export const NOTIFICATION_CATEGORIES: NotificationCategory[] = [
   "task_assigned", "task_status", "task_completed", "task_deleted", "task_deadlines", "task_messages", "task_mentions",
-  "task_on_hold", "hold_summary", "ceo_created", "ceo_completed", "ceo_overdue",
+  "task_on_hold", "hold_summary", "ceo_created", "ceo_completed", "ceo_overdue", "hrms",
 ];
 
 /**
@@ -36,6 +38,8 @@ export interface NotificationPrefs {
   ceo_completed: boolean;
   /** CEO: once a day, how many tasks are overdue across the workspace. */
   ceo_overdue: boolean;
+  /** Leave and other HR requests and decisions. */
+  hrms: boolean;
   /** Desktop alerts from the browser while the app is in the background, per category. */
   browser: Record<NotificationCategory, boolean>;
   /** Show the popup in the corner (the bell still collects notifications when off). */
@@ -57,9 +61,10 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
   ceo_created: false,
   ceo_completed: true,
   ceo_overdue: true,
+  hrms: true,
   browser: {
     task_assigned: true, task_status: false, task_completed: false, task_deleted: false, task_deadlines: false, task_messages: true, task_mentions: true,
-    task_on_hold: true, hold_summary: false, ceo_created: false, ceo_completed: false, ceo_overdue: false,
+    task_on_hold: true, hold_summary: false, ceo_created: false, ceo_completed: false, ceo_overdue: false, hrms: true,
   },
   popups: true,
   sound: true,
@@ -93,7 +98,7 @@ export function saveNotificationPrefs(prefs: NotificationPrefs) {
   import("@/lib/user-prefs").then((m) => m.saveAccountMeta({ notification_prefs: prefs })).catch(() => {});
 }
 
-/** Which preference a notification falls under (null = always shown, e.g. HR notices). */
+/** Which preference a notification falls under (null = always shown). */
 export function notificationCategory(n: Pick<Notification, "type" | "entity_type">): NotificationCategory | null {
   if (n.entity_type === "task_ceo_created") return "ceo_created";
   if (n.entity_type === "task_ceo_completed") return "ceo_completed";
@@ -110,6 +115,7 @@ export function notificationCategory(n: Pick<Notification, "type" | "entity_type
     if (n.entity_type === "task_status" || n.entity_type === "task_update") return "task_status";
     return "task_assigned";
   }
+  if (n.type.startsWith("leave_") || n.type.startsWith("attendance_") || n.type === "hr_request") return "hrms";
   return null;
 }
 

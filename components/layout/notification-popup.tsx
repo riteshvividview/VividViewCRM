@@ -94,7 +94,7 @@ export function NotificationPopup({ n, toastId, onRead, onOpen }: { n: Notificat
           <FontAwesomeIcon icon={faCheck} className="h-3 w-3" />Mark as read
         </button>
         <button type="button" onClick={() => { onOpen(); close(); }} className="rounded-md px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10">
-          {n.entity_id ? "Open task" : "Open"}
+          {n.entity_id && n.entity_type?.startsWith("task") ? "Open task" : "Open"}
         </button>
       </div>
     </div>

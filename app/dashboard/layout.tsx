@@ -5,9 +5,10 @@ import { headers } from "next/headers";
 import { Shell } from "@/components/layout/shell";
 import type { Profile, UserRole } from "@/types";
 import {
-  getEffectiveModules, canAccessRoute, MODULES,
+  getEffectiveModules, canAccessRoute, isComingSoonApp, MODULES,
   type ModuleId, type ModuleOverride,
 } from "@/lib/rbac/modules";
+import { hrmsFeatureKey } from "@/lib/hrms/features";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -90,6 +91,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const [isDev, allowed] = await Promise.all([isDeveloper(supabaseAdmin, user.id), featuresFor(supabaseAdmin, user.id)]);
   // Game settings only reach people the game is on for (nobody else even sees their names).
   const features = allowed.filter((k) => !k.startsWith("game_") || allowed.includes("draw_guess"));
+  // Optional HRMS parts a super admin switched on (only looked up for people who can open HRMS).
+  if (!isComingSoonApp("hrms", role)) {
+    const { getHrmsFeatures } = await import("@/lib/hrms/settings");
+    const on = await getHrmsFeatures(supabaseAdmin, profile.workspace_id);
+    features.push(...Object.keys(on).filter((k) => on[k]).map(hrmsFeatureKey));
+  }
   // The console is for its owner only; anyone else gets a plain "not found".
 
   // Route-level access check using x-pathname injected by middleware

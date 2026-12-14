@@ -1,12 +1,27 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, isHR, isValidDateString, isMonthClosed } from "../attendance/_lib/helpers";
-import { notifyHR, notifyUsers } from "../attendance/_lib/notifications";
-import { PENDING_STATUSES, adjustBalance, countLeaveDays, markAttendanceOnLeave } from "./_lib";
+import { dayRange, daysText, notifyHR, notifyUsers } from "../attendance/_lib/notifications";
+import { COMP_OFF_CODE, PENDING_STATUSES, adjustBalance, countLeaveDays, ensureYearBalances, genderFits, markAttendanceOnLeave, notifyTeamOfLeave, readBalances } from "./_lib";
+
+/** How many leave requests are waiting for the signed-in person to decide (the number next to "Leaves"). */
+export async function GET() {
+  const ctx = await getAuthContext();
+  if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const admin = adminClient();
+  let q = admin.from("hr_leave_applications").select("id, hr_employees!employee_id!inner(reporting_manager_id)", { count: "exact", head: true }).eq("workspace_id", ctx.workspaceId);
+  if (isHR(ctx.role)) q = q.in("status", PENDING_STATUSES);
+  else if (ctx.employeeId) q = q.in("status", ["pending", "pending_l1"]).eq("hr_employees.reporting_manager_id", ctx.employeeId);
+  else return NextResponse.json({ pending: 0 });
+  // Nobody decides their own leave.
+  if (ctx.employeeId) q = q.neq("employee_id", ctx.employeeId);
+  return NextResponse.json({ pending: (await q).count ?? 0 });
+}
 
 /**
  * Apply for leave. Employees apply for themselves; HR may apply on behalf of anyone.
  * Status, day count and balance checks are decided here, never by the browser.
+ * With `preview: true` nothing is saved: it only answers how many days the request takes.
  */
 export async function POST(request: NextRequest) {
   const ctx = await getAuthContext();
@@ -28,12 +43,16 @@ export async function POST(request: NextRequest) {
   }
 
   const [{ data: employee }, { data: leaveType }] = await Promise.all([
-    admin.from("hr_employees").select("id, user_id, reporting_manager_id, status, profiles(full_name)")
+    admin.from("hr_employees").select("id, user_id, reporting_manager_id, status, gender, profiles(full_name)")
       .eq("id", employeeId).eq("workspace_id", ctx.workspaceId).maybeSingle(),
     admin.from("hr_leave_types").select("*").eq("id", body.leave_type_id ?? "").eq("workspace_id", ctx.workspaceId).maybeSingle(),
   ]);
   if (!employee) return NextResponse.json({ error: "Employee not found" }, { status: 404 });
   if (!leaveType) return NextResponse.json({ error: "Select a valid leave type" }, { status: 400 });
+  if (!["active", "on_notice"].includes(employee.status)) return NextResponse.json({ error: "This person has left, so leave can't be added" }, { status: 400 });
+  if (!genderFits(leaveType.applicable_gender, employee.gender)) {
+    return NextResponse.json({ error: `${leaveType.name} is ${String(leaveType.applicable_gender).replace("_", " ")}. Check the gender on the employee's profile.` }, { status: 400 });
+  }
 
   if (leaveType.max_consecutive_days && !isHalfDay) {
     const span = (new Date(to).getTime() - new Date(from).getTime()) / 86400000 + 1;
@@ -44,12 +63,12 @@ export async function POST(request: NextRequest) {
   if (!hr && leaveType.min_advance_notice_days) {
     const notice = (new Date(from).getTime() - Date.now()) / 86400000;
     if (notice < Number(leaveType.min_advance_notice_days) - 1) {
-      return NextResponse.json({ error: `${leaveType.name} must be applied ${leaveType.min_advance_notice_days} day(s) in advance` }, { status: 400 });
+      return NextResponse.json({ error: `${leaveType.name} must be applied ${daysText(leaveType.min_advance_notice_days)} in advance` }, { status: 400 });
     }
   }
 
-  const { days, dates } = await countLeaveDays(admin, ctx.workspaceId, leaveType, from, to, isHalfDay);
-  if (days <= 0) return NextResponse.json({ error: "The selected dates are all weekends or holidays" }, { status: 400 });
+  const { days, dates } = await countLeaveDays(admin, ctx.workspaceId, leaveType, from, to, isHalfDay, employeeId);
+  if (days <= 0) return NextResponse.json({ error: "The selected dates are all days off or holidays" }, { status: 400 });
 
   // No overlapping active request
   const { data: overlap } = await admin.from("hr_leave_applications").select("id")
@@ -58,19 +77,30 @@ export async function POST(request: NextRequest) {
   if (overlap?.length) return NextResponse.json({ error: "You already have leave applied for some of these dates" }, { status: 409 });
 
   const year = Number(from.slice(0, 4));
-  const { data: balance } = await admin.from("hr_leave_balances").select("total_days, used_days, pending_days, carried_forward_days")
-    .eq("employee_id", employeeId).eq("leave_type_id", leaveType.id).eq("year", year).maybeSingle();
-  if (balance && !leaveType.allow_negative_balance) {
-    const available = Number(balance.total_days ?? 0) + Number(balance.carried_forward_days ?? 0)
-      - Number(balance.used_days ?? 0) - Number(balance.pending_days ?? 0);
-    if (days > available) {
-      return NextResponse.json({ error: `Insufficient balance: ${available} day(s) available` }, { status: 400 });
+  await ensureYearBalances(admin, ctx.workspaceId, year, [employeeId]);
+  const [balances, { data: policy }] = await Promise.all([
+    readBalances(admin, ctx.workspaceId, from, [employeeId]),
+    admin.from("hr_employee_leave_policy").select("policy_id").eq("employee_id", employeeId).eq("is_active", true).limit(1).maybeSingle(),
+  ]);
+  const { data: rule } = policy
+    ? await admin.from("hr_leave_policy_rules").select("approval_required").eq("policy_id", policy.policy_id).eq("leave_type_id", leaveType.id).maybeSingle()
+    : { data: null };
+  const balance = balances.find((b) => b.leave_type_id === leaveType.id);
+  const available = balance?.available ?? null;
+  if (!leaveType.allow_negative_balance) {
+    if (balance && days > balance.available) {
+      return NextResponse.json({ error: `Not enough ${leaveType.name} left: this takes ${daysText(days).toLowerCase()}, ${Math.max(0, balance.available)} available`, days, available }, { status: 400 });
+    }
+    // No balance row: fine for leave without a quota (e.g. unpaid), not for comp-off or a type outside their policy.
+    if (!balance && (leaveType.code === COMP_OFF_CODE || (policy && !rule && Number(leaveType.days_per_year) > 0))) {
+      return NextResponse.json({ error: leaveType.code === COMP_OFF_CODE ? "No comp-off earned yet" : `${leaveType.name} is not part of this person's leave policy` }, { status: 400 });
     }
   }
+  if (body.preview) return NextResponse.json({ days, available });
 
   // approval_levels: none | l1_only (manager) | l1_and_l2 (manager → HR) | l2_only (HR)
   const levels: string = leaveType.approval_levels ?? (leaveType.requires_approval ? "l1_only" : "none");
-  const autoApprove = levels === "none" || !leaveType.requires_approval || (hr && body.employee_id && body.employee_id !== ctx.employeeId);
+  const autoApprove = levels === "none" || !leaveType.requires_approval || rule?.approval_required === false || (hr && body.employee_id && body.employee_id !== ctx.employeeId);
   const pendingStatus = levels === "l2_only" || !employee.reporting_manager_id ? "pending_l2" : "pending_l1";
   const now = new Date().toISOString();
   const { data: app, error } = await admin.from("hr_leave_applications").insert({
@@ -91,24 +121,26 @@ export async function POST(request: NextRequest) {
   }).select("id, status").single();
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
+  const name = (Array.isArray(employee.profiles) ? employee.profiles[0] : employee.profiles)?.full_name ?? "An employee";
+  const what = `${daysText(days)} of ${leaveType.name}, ${dayRange(from, to)}`;
+  const link = { entity_type: "leave_application", entity_id: app.id as string };
   if (autoApprove) {
     await adjustBalance(admin, employeeId, leaveType.id, year, { used: days });
     await markAttendanceOnLeave(admin, ctx.workspaceId, employeeId, dates);
+    await notifyHR(admin, ctx.workspaceId, { type: "leave_request", title: `${name} is on leave`, body: `${what} (approved automatically)`, ...link }, [ctx.userId, employee.user_id]).catch(() => {});
+    if (employee.user_id !== ctx.userId) {
+      await notifyUsers(admin, ctx.workspaceId, [employee.user_id], { type: "leave_decision", title: "Leave added for you", body: what, ...link }).catch(() => {});
+    }
+    if (body.notify_team_members) await notifyTeamOfLeave(admin, ctx.workspaceId, employeeId, name, dayRange(from, to), app.id, [ctx.userId]).catch(() => {});
   } else {
     await adjustBalance(admin, employeeId, leaveType.id, year, { pending: days });
-    const name = (Array.isArray(employee.profiles) ? employee.profiles[0] : employee.profiles)?.full_name ?? "An employee";
-    const notice = {
-      type: "leave_request" as const,
-      title: "Leave request",
-      body: `${name} applied for ${days} day(s) of ${leaveType.name} (${from}${to !== from ? ` → ${to}` : ""})`,
-      entity_type: "leave_application",
-      entity_id: app.id,
-    };
-    if (pendingStatus === "pending_l1" && employee.reporting_manager_id) {
-      const { data: mgr } = await admin.from("hr_employees").select("user_id").eq("id", employee.reporting_manager_id).maybeSingle();
-      await notifyUsers(admin, ctx.workspaceId, [mgr?.user_id], notice).catch(() => {});
-    }
-    if (pendingStatus === "pending_l2" || levels === "l1_only") await notifyHR(admin, ctx.workspaceId, notice).catch(() => {});
+    // Every super admin and HR person hears about every request, whoever approves it first.
+    const notice = { type: "leave_request" as const, title: `${name} asked for leave`, body: `${what}${body.reason ? `. Reason: ${String(body.reason).trim().slice(0, 200)}` : ""}`, ...link };
+    const { data: mgr } = employee.reporting_manager_id
+      ? await admin.from("hr_employees").select("user_id").eq("id", employee.reporting_manager_id).maybeSingle()
+      : { data: null };
+    await notifyHR(admin, ctx.workspaceId, notice, [ctx.userId, mgr?.user_id]).catch(() => {});
+    await notifyUsers(admin, ctx.workspaceId, [mgr?.user_id], notice, [ctx.userId]).catch(() => {});
   }
 
   return NextResponse.json({ application: app, days });

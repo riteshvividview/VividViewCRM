@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -32,10 +32,7 @@ interface LeaveType {
 }
 
 interface LeaveBalance {
-  leave_type_id: string;
-  total_days: number;
-  used_days: number;
-  pending_days: number;
+  leave_type_id: string; earned: number; carried: number; used: number; pending: number; available: number; monthly: boolean;
 }
 
 interface TeamMember {
@@ -70,22 +67,6 @@ const DURATION_OPTIONS: { value: DurationType; label: string }[] = [
 
 function initials(name: string) {
   return name.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase();
-}
-
-function countWorkDays(from: string, to: string, isHalfDay: boolean): number {
-  if (!from || !to) return 0;
-  if (isHalfDay) return 0.5;
-  const start = new Date(from);
-  const end   = new Date(to);
-  if (end < start) return 0;
-  let count = 0;
-  const cur = new Date(start);
-  while (cur <= end) {
-    const day = cur.getDay();
-    if (day !== 0 && day !== 6) count++;
-    cur.setDate(cur.getDate() + 1);
-  }
-  return count;
 }
 
 function fmtDate(d: string) {
@@ -129,22 +110,28 @@ export default function ApplyLeavePage() {
   const [creatingProfile, setCreatingProfile] = useState(false);
 
   const isHalfDay = duration !== "full_day";
-  const daysCount = countWorkDays(fromDate, toDate || fromDate, isHalfDay);
+  // The server counts the days (days off, holidays, sandwich rule) and checks the balance.
+  const [check, setCheck] = useState<{ days: number; error: string | null } | null>(null);
+  const daysCount = check?.days ?? 0;
+  const problem = check?.error ?? null;
+  useEffect(() => {
+    if (!selectedEmployeeId || !leaveTypeId || !fromDate || (!isHalfDay && !toDate)) { setCheck(null); return; }
+    const stop = new AbortController();
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/hrms/leaves", {
+          method: "POST", headers: { "Content-Type": "application/json" }, signal: stop.signal,
+          body: JSON.stringify({ preview: true, employee_id: selectedEmployeeId, leave_type_id: leaveTypeId, from_date: fromDate, to_date: isHalfDay ? fromDate : toDate, is_half_day: isHalfDay }),
+        });
+        const json = await res.json();
+        setCheck({ days: json.days ?? 0, error: res.ok ? null : json.error ?? "This leave can't be requested" });
+      } catch { /* a newer check replaced this one */ }
+    }, 250);
+    return () => { clearTimeout(t); stop.abort(); };
+  }, [selectedEmployeeId, leaveTypeId, fromDate, toDate, isHalfDay]);
 
-  // Selected leave type
   const selectedType = leaveTypes.find((lt) => lt.id === leaveTypeId);
   const selectedBalance = balances.find((b) => b.leave_type_id === leaveTypeId);
-
-  const remaining = useMemo(() => {
-    if (!selectedBalance) return null;
-    return Math.max(0,
-      Number(selectedBalance.total_days) -
-      Number(selectedBalance.used_days) -
-      Number(selectedBalance.pending_days)
-    );
-  }, [selectedBalance]);
-
-  const balanceWarning = remaining !== null && daysCount > remaining;
 
   // Initial load
   useEffect(() => {
@@ -203,6 +190,7 @@ export default function ApplyLeavePage() {
               .from("hr_employees")
               .select("id, employee_code, department_id, profiles(full_name)")
               .eq("workspace_id", wid)
+              .in("status", ["active", "on_notice"])
               .order("employee_code"),
             supabase
               .from("hr_departments")
@@ -244,20 +232,14 @@ export default function ApplyLeavePage() {
     }
 
     async function loadBalances() {
-      const supabase = createClient();
-      const year = new Date().getFullYear();
-      const { data } = await supabase
-        .from("hr_leave_balances")
-        .select("leave_type_id, total_days, used_days, pending_days")
-        .eq("employee_id", selectedEmployeeId as string)
-        .eq("year", year);
-      setBalances((data ?? []) as LeaveBalance[]);
+      const res = await fetch(`/api/hrms/leaves/balances?employee_id=${selectedEmployeeId}${fromDate ? `&date=${fromDate}` : ""}`);
+      setBalances(res.ok ? (await res.json()).balances ?? [] : []);
     }
     loadBalances();
 
     const emp = allEmployees.find((e) => e.id === selectedEmployeeId);
     if (emp) setDepartmentId(emp.department_id);
-  }, [selectedEmployeeId, workspaceId, allEmployees]);
+  }, [selectedEmployeeId, workspaceId, allEmployees, fromDate]);
 
   // Load team availability when dates change
   useEffect(() => {
@@ -358,12 +340,7 @@ export default function ApplyLeavePage() {
     if (!leaveTypeId) { toast.error("Please select a leave type"); return; }
     if (!fromDate)    { toast.error("Please select a start date"); return; }
     if (!toDate && !isHalfDay) { toast.error("Please select an end date"); return; }
-    if (daysCount <= 0) { toast.error("Invalid date range or duration"); return; }
-
-    if (balanceWarning) {
-      toast.error(`Insufficient balance. You have ${remaining} day(s) available.`);
-      return;
-    }
+    if (problem) { toast.error(problem); return; }
 
     setSubmitting(true);
     // Day count, balance, status and approvals are decided server-side.
@@ -376,6 +353,7 @@ export default function ApplyLeavePage() {
         from_date: fromDate,
         to_date: toDate || fromDate,
         is_half_day: isHalfDay,
+        half_day_session: isHalfDay ? duration : null,
         reason: reason.trim(),
         notify_team_members: notifyTeam,
       }),
@@ -465,7 +443,7 @@ export default function ApplyLeavePage() {
         </Button>
         <div>
           <h1 className="text-xl font-semibold text-foreground">Apply for Leave</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">Submit your leave request for approval</p>
+          <p className="text-sm text-muted-foreground mt-0.5">Choose the leave and the dates. The days and balance are checked for you.</p>
         </div>
       </div>
 
@@ -546,11 +524,10 @@ export default function ApplyLeavePage() {
                 <SelectValue placeholder="Select leave type…" />
               </SelectTrigger>
               <SelectContent>
+                {leaveTypes.length === 0 && <div className="px-3 py-2 text-sm text-muted-foreground">No leave types yet.</div>}
                 {leaveTypes.map((lt) => {
                   const bal = balances.find((b) => b.leave_type_id === lt.id);
-                  const avail = bal
-                    ? Math.max(0, Number(bal.total_days) - Number(bal.used_days) - Number(bal.pending_days))
-                    : 0;
+                  const avail = bal ? Math.max(0, bal.available) : 0;
                   return (
                     <SelectItem key={lt.id} value={lt.id}>
                       <span className="flex items-center gap-2">
@@ -571,27 +548,28 @@ export default function ApplyLeavePage() {
             {selectedBalance && selectedType && (
               <div className="mt-2 flex flex-wrap gap-3 text-xs">
                 <span className="text-muted-foreground">
-                  Total: <strong className="text-foreground">{selectedBalance.total_days}</strong>
+                  {selectedBalance.monthly ? "Earned so far" : "Total"}: <strong className="text-foreground">{selectedBalance.earned + selectedBalance.carried}</strong>
                 </span>
                 <span className="text-muted-foreground">
-                  Used: <strong className="text-foreground">{selectedBalance.used_days}</strong>
+                  Used: <strong className="text-foreground">{selectedBalance.used}</strong>
                 </span>
                 <span className="text-muted-foreground">
-                  Pending: <strong className="text-orange-500">{selectedBalance.pending_days}</strong>
+                  Pending: <strong className="text-orange-500">{selectedBalance.pending}</strong>
                 </span>
                 <span className="text-muted-foreground">
-                  Available: <strong className={cn("text-foreground", remaining === 0 && "text-red-500")}>
-                    {remaining}
+                  Available: <strong className={cn("text-foreground", selectedBalance.available <= 0 && "text-red-500")}>
+                    {Math.max(0, selectedBalance.available)}
                   </strong>
                 </span>
               </div>
             )}
-            {leaveTypeId && !selectedBalance && (
-              <p className="text-xs text-amber-600 mt-1 flex items-center gap-1">
-                <AlertCircle className="h-3 w-3" />No balance record found for this year. Contact HR to allocate.
-              </p>
-            )}
           </div>
+
+          {leaveTypes.length === 0 && isHROrAdmin && (
+            <p className="text-sm text-muted-foreground">
+              Leave types have to be added first. <Link href="/dashboard/hrms/leaves/types" className="font-medium text-primary hover:underline">Add leave types</Link>
+            </p>
+          )}
 
           {/* Duration type */}
           <div className="space-y-1.5">
@@ -619,7 +597,7 @@ export default function ApplyLeavePage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>From Date *</Label>
-              <Input type="date" min={today} value={fromDate} onChange={(e) => {
+              <Input type="date" min={isHROrAdmin ? undefined : today} value={fromDate} onChange={(e) => {
                 setFromDate(e.target.value);
                 if (!isHalfDay && toDate && e.target.value > toDate) setToDate(e.target.value);
               }} />
@@ -628,7 +606,7 @@ export default function ApplyLeavePage() {
               <Label>To Date {isHalfDay ? "(same as from)" : "*"}</Label>
               <Input
                 type="date"
-                min={fromDate || today}
+                min={fromDate || (isHROrAdmin ? undefined : today)}
                 value={isHalfDay ? fromDate : toDate}
                 disabled={isHalfDay}
                 onChange={(e) => setToDate(e.target.value)}
@@ -637,19 +615,15 @@ export default function ApplyLeavePage() {
           </div>
 
           {/* Duration summary */}
-          {daysCount > 0 && (
+          {check && (
             <div className={cn(
               "flex items-center gap-2 p-3 rounded-lg text-sm",
-              balanceWarning
+              problem
                 ? "bg-red-50 text-red-700 dark:bg-red-900/20 dark:text-red-400"
                 : "bg-indigo-50 text-indigo-700 dark:bg-indigo-900/20 dark:text-indigo-400"
             )}>
-              {balanceWarning
-                ? <AlertCircle className="h-4 w-4 shrink-0" />
-                : <CheckCircle2 className="h-4 w-4 shrink-0" />}
-              {balanceWarning
-                ? `Insufficient balance. Requesting ${daysCount} day(s), only ${remaining} available.`
-                : `${daysCount} working day(s) — ${fromDate === (toDate || fromDate) ? fmtDate(fromDate) : `${fmtDate(fromDate)} to ${fmtDate(toDate)}`}`}
+              {problem ? <AlertCircle className="h-4 w-4 shrink-0" /> : <CheckCircle2 className="h-4 w-4 shrink-0" />}
+              {problem ?? `${daysCount === 0.5 ? "Half a day" : `${daysCount} ${daysCount === 1 ? "day" : "days"}`} of leave, ${fromDate === (toDate || fromDate) ? fmtDate(fromDate) : `${fmtDate(fromDate)} to ${fmtDate(toDate)}`}`}
             </div>
           )}
         </div>
@@ -744,7 +718,7 @@ export default function ApplyLeavePage() {
         <Button variant="outline" asChild><Link href="/dashboard/hrms/leaves">Cancel</Link></Button>
         <Button
           onClick={submit}
-          disabled={submitting || balanceWarning || !leaveTypeId || !fromDate || daysCount <= 0 || !selectedEmployeeId}
+          disabled={submitting || !!problem || !leaveTypeId || !fromDate || daysCount <= 0 || !selectedEmployeeId}
           className="bg-indigo-600 hover:bg-indigo-700 text-white min-w-[140px]"
         >
           {submitting ? (

@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useNotifications } from "@/modules/notifications/hooks/use-notifications";
 import type { Notification, NotificationType } from "@/modules/notifications/types";
+import { hrmsNotificationHref } from "@/modules/notifications/links";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { NotificationPopup, isTaskMessage, playNotificationSound } from "./notification-popup";
@@ -97,7 +98,10 @@ export function NotificationBell() {
       setOpen(false);
       // A full navigation, so the Tasks app opens this task from the ?task= link.
       window.location.assign(`/dashboard/actions/tasks?task=${n.entity_id}`);
-    } else if (n.type.startsWith("leave")) { setOpen(false); router.push("/dashboard/hrms/leaves"); }
+      return;
+    }
+    const hrms = hrmsNotificationHref(n);
+    if (hrms) { setOpen(false); router.push(hrms); }
   }
 
   actions.current = { read: markRead, open: openNotification };

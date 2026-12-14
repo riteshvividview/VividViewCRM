@@ -38,12 +38,8 @@ interface PolicyRule {
 }
 
 interface Balance {
-  leave_type_id: string;
-  total_days: number;
-  used_days: number;
-  pending_days: number;
-  carried_forward_days: number;
-  hr_leave_types: { name: string; code: string; is_paid: boolean } | null;
+  leave_type_id: string; name: string; code: string; is_paid: boolean;
+  total: number; carried: number; used: number; pending: number; available: number;
 }
 
 interface BalanceHistory {
@@ -110,11 +106,7 @@ export function EmployeeLeavePolicyTab({
             .eq("is_active", true)
             .order("name")
         : Promise.resolve({ data: [], error: null }),
-      supabase
-        .from("hr_leave_balances")
-        .select("leave_type_id, total_days, used_days, pending_days, carried_forward_days, hr_leave_types(name, code, is_paid)")
-        .eq("employee_id", employeeId)
-        .eq("year", year),
+      fetch(`/api/hrms/leaves/balances?employee_id=${employeeId}`).then((r) => (r.ok ? r.json() : { balances: [] })),
       supabase
         .from("hr_leave_balance_history")
         .select("id, change_days, change_type, note, created_at, hr_leave_types(name, code)")
@@ -126,7 +118,7 @@ export function EmployeeLeavePolicyTab({
 
     setCurrentAssignment((assignRes.data ?? null) as PolicyAssignment | null);
     setAllPolicies((polRes.data ?? []) as Policy[]);
-    setBalances((balRes.data ?? []) as unknown as Balance[]);
+    setBalances((balRes.balances ?? []) as Balance[]);
     // Gracefully ignore history if table doesn't exist
     if (!histRes.error || !histRes.error.message?.includes("does not exist")) {
       setHistory((histRes.data ?? []) as unknown as BalanceHistory[]);
@@ -290,7 +282,7 @@ export function EmployeeLeavePolicyTab({
             <AlertCircle className="h-4 w-4 text-amber-500 shrink-0" />
             <p className="text-sm text-amber-700 dark:text-amber-400">
               No leave policy assigned.
-              {isHR ? " Assign a policy below to automatically allocate leave balances." : " Contact HR to assign a leave policy."}
+              {isHR ? " The standard days of each leave type apply. Assign a policy below only if this person gets different days." : " Contact HR to assign a leave policy."}
             </p>
           </div>
         )}
@@ -401,26 +393,26 @@ export function EmployeeLeavePolicyTab({
             <p className="text-sm text-muted-foreground">No leave balances allocated yet.</p>
             {isHR && !currentAssignment && (
               <p className="text-xs text-muted-foreground/60 mt-1">
-                Assign a leave policy above to automatically create balances.
+                Add leave types first, or assign a leave policy above.
               </p>
             )}
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
             {balances.map((b) => {
-              const total   = Number(b.total_days);
-              const used    = Number(b.used_days);
-              const pending = Number(b.pending_days);
-              const avail   = Math.max(0, total - used - pending);
+              const total   = b.total + b.carried;
+              const used    = b.used;
+              const pending = b.pending;
+              const avail   = Math.max(0, b.available);
               const pct     = total > 0 ? Math.round(((used + pending) / total) * 100) : 0;
 
               return (
                 <div key={b.leave_type_id} className="bg-card border border-border rounded-xl p-4 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-muted-foreground font-mono">
-                      {b.hr_leave_types?.code ?? "—"}
+                      {b.code || "—"}
                     </span>
-                    {b.hr_leave_types?.is_paid && (
+                    {b.is_paid && (
                       <span className="text-[10px] bg-green-50 text-green-600 dark:bg-green-900/20 px-1.5 py-0.5 rounded">
                         Paid
                       </span>
@@ -428,7 +420,7 @@ export function EmployeeLeavePolicyTab({
                   </div>
                   <div>
                     <p className="text-2xl font-bold text-foreground">{avail}</p>
-                    <p className="text-xs text-muted-foreground">{b.hr_leave_types?.name ?? "Leave"}</p>
+                    <p className="text-xs text-muted-foreground">{b.name}</p>
                   </div>
                   <div className="h-1.5 bg-muted rounded-full overflow-hidden">
                     <div

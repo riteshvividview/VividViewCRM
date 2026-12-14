@@ -101,12 +101,12 @@ export default function EmployeesPage() {
     try {
       const res = await fetch(`/api/hrms/employees/${removeTarget.id}`, { method: "DELETE" });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Failed to remove employee");
-      toast.success(`${removeTarget.profiles?.full_name ?? "Employee"} removed`);
-      setEmployees((prev) => prev.filter((e) => e.id !== removeTarget.id));
+      if (!res.ok) throw new Error(data.error ?? "Could not update the employee");
+      toast.success(`${removeTarget.profiles?.full_name ?? "Employee"} marked as left`);
+      setEmployees((prev) => prev.map((e) => (e.id === removeTarget.id ? { ...e, status: "terminated" } : e)));
       setRemoveTarget(null);
     } catch (e: unknown) {
-      toast.error((e as Error).message ?? "Failed to remove employee");
+      toast.error((e as Error).message ?? "Could not update the employee");
     } finally {
       setRemoving(false);
     }
@@ -262,7 +262,7 @@ export default function EmployeesPage() {
                               className="text-red-600 focus:text-red-600"
                               onClick={() => setRemoveTarget(emp)}
                             >
-                              <Trash2 className="h-3.5 w-3.5 mr-2" />Remove Employee
+                              <Trash2 className="h-3.5 w-3.5 mr-2" />Mark as left
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -337,7 +337,7 @@ export default function EmployeesPage() {
                       className="text-red-600 focus:text-red-600"
                       onClick={() => setRemoveTarget(emp)}
                     >
-                      <Trash2 className="h-3.5 w-3.5 mr-2" />Remove Employee
+                      <Trash2 className="h-3.5 w-3.5 mr-2" />Mark as left
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -349,19 +349,15 @@ export default function EmployeesPage() {
       <Dialog open={!!removeTarget} onOpenChange={(o) => { if (!o && !removing) setRemoveTarget(null); }}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>Remove Employee?</DialogTitle>
+            <DialogTitle>Mark as left?</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            This will permanently remove{" "}
-            <span className="font-medium text-foreground">{removeTarget?.profiles?.full_name ?? "this employee"}</span>{" "}
-            from HRMS — their department assignment, attendance, leave and payroll records will be deleted.
-            {removeTarget?.user_id && " Their login will also be disabled so they can no longer access the system."}
-            {" "}This cannot be undone.
+            <span className="font-medium text-foreground">{removeTarget?.profiles?.full_name ?? "this employee"}</span> will no longer be counted in HRMS from today. Their attendance, leave and payslips are kept, and their login still works. To switch off the login, use User Management.
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRemoveTarget(null)} disabled={removing}>Cancel</Button>
             <Button variant="destructive" onClick={confirmRemove} disabled={removing}>
-              {removing ? "Removing…" : "Remove"}
+              {removing ? "Saving…" : "Mark as left"}
             </Button>
           </DialogFooter>
         </DialogContent>

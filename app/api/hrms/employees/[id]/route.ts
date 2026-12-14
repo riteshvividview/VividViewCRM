@@ -1,11 +1,10 @@
-import { isProtectedUser, PROTECTED_MESSAGE } from "@/lib/dev/server";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { isComingSoonApp } from "@/lib/rbac/modules";
-import { getAuthContext, isHR, writeAuditLog } from "../../attendance/_lib/helpers";
+import { getAuthContext, isHR, istToday, writeAuditLog } from "../../attendance/_lib/helpers";
 
 function adminClient() {
   return createAdminClient(
@@ -15,10 +14,10 @@ function adminClient() {
   );
 }
 
-// Permanently removes an employee from HRMS: deletes their hr_employees row
-// (cascading to attendance, leave applications/balances and payslips, and
-// clearing any department-head / reporting-manager references per the DB
-// schema), and disables their login so they can no longer access the system.
+// Marks an employee as having left: status "terminated" with today as the exit date.
+// Their attendance, leave and payslips are kept, and their login is not touched
+// (logins are switched off in User Management only). Setting the status back to
+// Active in "Edit details" undoes it.
 export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -70,26 +69,17 @@ export async function DELETE(
     if (employee.workspace_id !== callerProfile.workspace_id) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
-    if (employee.user_id && (await isProtectedUser(supabaseAdmin, employee.user_id))) {
-      return NextResponse.json({ error: PROTECTED_MESSAGE }, { status: 400 });
-    }
     if (employee.user_id === user.id) {
       return NextResponse.json({ error: "You cannot remove your own employee record" }, { status: 400 });
     }
 
-    const { error: deleteError } = await supabaseAdmin.from("hr_employees").delete().eq("id", id);
-    if (deleteError) return NextResponse.json({ error: deleteError.message }, { status: 400 });
+    const { error: leftError } = await supabaseAdmin.from("hr_employees")
+      .update({ status: "terminated", date_of_exit: istToday(), updated_at: new Date().toISOString() }).eq("id", id);
+    if (leftError) return NextResponse.json({ error: leftError.message }, { status: 400 });
 
-    if (employee.user_id) {
-      const { error: disableError } = await supabaseAdmin
-        .from("profiles")
-        .update({ disabled: true })
-        .eq("user_id", employee.user_id);
-
-      if (disableError) {
-        console.error("Failed to disable login after removing employee:", disableError);
-      }
-    }
+    await writeAuditLog(supabaseAdmin, callerProfile.workspace_id, {
+      entity_type: "employee", entity_id: id, action: "marked_left", performed_by: user.id,
+    }).catch(() => {});
 
     return NextResponse.json({ success: true });
   } catch (err) {

@@ -154,7 +154,7 @@ export async function POST(request: NextRequest) {
     body: `${requesterName} requested a correction to ${field.replace(/_/g, " ")} for ${date}.`,
     entity_type: "attendance_correction",
     entity_id: correction.id,
-  });
+  }, [ctx.userId]).catch(() => {});
 
   return NextResponse.json({ correction });
 }
