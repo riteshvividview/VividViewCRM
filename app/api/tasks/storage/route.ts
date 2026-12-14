@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminClient, getAuthContext, syncWorkspace, type AuthContext } from "../_lib/helpers";
 import { clean, deleteR2, keepReady, listR2, moveR2, presignPut, presignR2, putFolderMarker, r2Enabled, r2Exists, type R2Object } from "../_lib/files";
 import { UNATTACHED_GRACE_MS, cleanupPlan, storageSummary } from "../_lib/storage-stats";
+import { assetChecker, assetsMoved } from "../_lib/brand-assets";
 
 /**
  * Cloudflare R2 browser for the CEO. Paths in and out are relative to the
@@ -182,6 +183,8 @@ export async function GET(request: NextRequest) {
     return true;
   });
 
+  const isAsset = await assetChecker(admin, ctx.workspaceId);
+
   // When each reference / chat file will be cleaned up (and which are kept).
   const plan = await cleanupPlan(admin, ctx.workspaceId);
   const planByKey = new Map(plan.items.map((i) => [i.key, i]));
@@ -189,14 +192,14 @@ export async function GET(request: NextRequest) {
   if (cleanupFilter === "kept") candidates = candidates.filter((o) => !!planByKey.get(o.key)?.keep);
   if (cleanupFilter === "unattached") {
     const known = await attachmentsFor(admin, ctx.workspaceId, candidates.map((o) => o.key));
-    candidates = candidates.filter((o) => !known.has(o.key));
+    candidates = candidates.filter((o) => !known.has(o.key) && !isAsset(o.key));
   }
 
   // Linked / not linked needs the task records, so look them up for all candidates (in chunks).
   let links = new Map<string, Linked>();
   if (linkedFilter) {
     links = await attachmentsFor(admin, ctx.workspaceId, candidates.map((o) => o.key));
-    candidates = candidates.filter((o) => (linkedFilter === "yes") === links.has(o.key));
+    candidates = candidates.filter((o) => (linkedFilter === "yes" ? links.has(o.key) : !links.has(o.key) && !isAsset(o.key)));
   }
 
   const sorters: Record<string, (a: R2Object, b: R2Object) => number> = {
@@ -232,6 +235,7 @@ export async function GET(request: NextRequest) {
       section: SECTION_OF[path.split("/").slice(-2, -1)[0] ?? ""] ?? null,
       cleanup: planByKey.has(o.key) ? { deletes_on: planByKey.get(o.key)!.deletes_on, keep: planByKey.get(o.key)!.keep } : null,
       created_at: a?.created_at ?? null,
+      brand_asset: isAsset(o.key),
       linked: a ? {
         attachment_id: a.id, kind: a.kind, mime_type: a.mime_type,
         uploaded_by: a.uploaded_by ? nameById.get(a.uploaded_by) ?? null : null,
@@ -287,14 +291,15 @@ export async function POST(request: NextRequest) {
   }
 
   if (body.action === "clean_unattached") {
-    const [{ objects }, { data: known }] = await Promise.all([
+    const [{ objects }, { data: known }, isAsset] = await Promise.all([
       listR2(root, 50000),
       admin.from("task_attachments").select("file_path").eq("workspace_id", ctx.workspaceId).eq("storage", "r2").not("file_path", "is", null).limit(50000),
+      assetChecker(admin, ctx.workspaceId),
     ]);
     const set = new Set((known ?? []).map((k) => k.file_path as string));
     // Not right after upload: a task file may still be finishing.
     const cutoff = new Date(Date.now() - UNATTACHED_GRACE_MS).toISOString();
-    const keys = objects.filter((o) => !set.has(o.key) && o.modified < cutoff).map((o) => o.key);
+    const keys = objects.filter((o) => !set.has(o.key) && !isAsset(o.key) && o.modified < cutoff).map((o) => o.key);
     if (!keys.length) return NextResponse.json({ ok: true, deleted: 0, bytes: 0 });
     const failed = new Set(await deleteR2(keys));
     const bytes = objects.filter((o) => keys.includes(o.key) && !failed.has(o.key)).reduce((sum, o) => sum + o.size, 0);
@@ -366,6 +371,7 @@ export async function POST(request: NextRequest) {
       .eq("workspace_id", ctx.workspaceId).eq("storage", "r2").eq("file_path", root + path).select("task_id");
     await logOnTasks(admin, ctx, rows ?? [], "storage_renamed", { to: display });
     if (rows?.length) syncWorkspace(ctx.workspaceId);
+    await assetsMoved(admin, ctx.workspaceId, [{ from: root + path, to: root + target, name: display }]);
     return NextResponse.json({ ok: true, path: target });
   }
 
@@ -421,6 +427,7 @@ export async function POST(request: NextRequest) {
     }
     await logOnTasks(admin, ctx, touched, "storage_removed");
     if (touched.length) syncWorkspace(ctx.workspaceId);
+    await assetsMoved(admin, ctx.workspaceId, gone.map((from) => ({ from })));
     return NextResponse.json({ ok: true, deleted: gone.length, failed: failed.size, task_files: touched.length });
   }
 
@@ -458,6 +465,7 @@ async function relocate(
   });
   await logOnTasks(admin, ctx, touched, "storage_moved", { to: target.replace(/\/$/, "") || "the top folder" });
   if (touched.length) syncWorkspace(ctx.workspaceId);
+  await assetsMoved(admin, ctx.workspaceId, done);
   return NextResponse.json({ ok: true, moved: done.length, failed, path: target });
 }
 

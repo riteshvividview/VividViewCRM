@@ -44,14 +44,12 @@ const EMPTY_TASK: Omit<Task, "id" | "created_at" | "updated_at"> = {
   linked_entity_name: null,
   parent_task_id: null,
   sub_tasks: [],
-  recurring_pattern: null,
   tags: [],
   project_id: null,
   board_id: null,
   board_column_id: null,
   planned_date: null,
   color: null,
-  recurrence_parent_id: null,
   type_id: null,
   type: null,
   number: null,
@@ -207,7 +205,6 @@ export function useTasks() {
           linked_entity_name: optimistic.linked_entity_name,
           parent_task_id: optimistic.parent_task_id,
           sub_tasks: optimistic.sub_tasks,
-          recurring_pattern: optimistic.recurring_pattern,
           tags: optimistic.tags,
           project_id: optimistic.project_id,
           board_column_id: optimistic.board_column_id,
@@ -244,23 +241,20 @@ export function useTasks() {
         const next = { ...t, ...updates, updated_at: new Date().toISOString() };
         // Own fields are sent one at a time; keep the others.
         if (updates.custom_fields) next.custom_fields = { ...(t.custom_fields ?? {}), ...updates.custom_fields };
-        // The deadline never falls before the scheduled day: moving the task later moves the deadline too.
+        // The planner day never falls after the deadline: whichever changes moves the other along.
         if (updates.planned_date && next.due_date && next.due_date < updates.planned_date) next.due_date = updates.planned_date;
+        else if (updates.due_date && next.planned_date && next.planned_date > updates.due_date) next.planned_date = updates.due_date;
         return next;
       });
     });
     try {
-      const { task, next_task } = await apiFetch<{ task: Task; next_task: Task | null }>(`/api/tasks/${id}`, {
+      const { task } = await apiFetch<{ task: Task }>(`/api/tasks/${id}`, {
         method: "PATCH",
         // Moving a task to another team can change who sees it: that one is re-read.
         headers: "team_id" in updates ? undefined : OWN,
         body: JSON.stringify(updates),
       });
-      // Completing a recurring task returns its next occurrence.
-      setTasks((prev) => {
-        const updated = prev.map((t) => t.id === id ? task : t);
-        return next_task && !updated.some((t) => t.id === next_task.id) ? [next_task, ...updated] : updated;
-      });
+      setTasks((prev) => prev.map((t) => (t.id === id ? task : t)));
       return task;
     } catch (e) {
       console.error("[useTasks] updateTask failed, reverting:", e);

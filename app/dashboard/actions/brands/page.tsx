@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { useTasksContext } from "@/modules/tasks/context/tasks-context";
 import { AssigneePicker } from "@/modules/tasks/components/assignee-picker";
 import { TASK_COLORS, type TaskMember, type TaskProjectListItem } from "@/modules/tasks/types";
+import { BrandLogo } from "@/modules/tasks/components/brand-logo";
 import { FavoriteStar } from "@/modules/tasks/components/favorite-star";
 import { useFavoriteBrands } from "@/modules/tasks/lib/favorite-brands";
 import { cn } from "@/lib/utils";
@@ -100,9 +101,7 @@ export default function ProjectsPage() {
               <Link key={p.id} href={`/dashboard/actions/brands/${p.id}`}
                 className="group rounded-2xl border bg-card p-5 transition-all hover:-translate-y-0.5 hover:shadow-md">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-10 w-10 items-center justify-center rounded-xl text-white" style={{ backgroundColor: p.color ?? "#6366f1" }}>
-                    <Tag className="h-5 w-5" />
-                  </span>
+                  <BrandLogo brand={p} />
                   <div className="min-w-0 flex-1">
                     <h3 className="truncate font-semibold">{p.name}</h3>
                     <p className="text-xs text-muted-foreground">{openCount} open · {done} done</p>

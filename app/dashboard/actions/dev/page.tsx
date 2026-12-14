@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faCode, faBug, faToggleOn, faDatabase, faArrowsRotate, faCheck, faRotateLeft, faTrashCan, faSpinner,
-  faUserShield, faCircleExclamation, faArrowUpRightFromSquare,
+  faUserShield, faCircleExclamation, faArrowUpRightFromSquare, faBullhorn,
 } from "@fortawesome/free-solid-svg-icons";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { NewFeature } from "@/components/dev/new-feature";
 import { switchOffNow } from "@/lib/game/online";
 
 interface Person { id: string; name: string; email: string; role: string; disabled: boolean; game_notify?: { off: boolean; locked: boolean } }
@@ -30,7 +31,7 @@ interface Db {
 }
 interface Data { me: string; people: Person[]; features: Feature[]; reports: Report[]; db: Db | null }
 
-type Tab = "reports" | "features" | "database" | "console";
+type Tab = "reports" | "features" | "new" | "database" | "console";
 const DB_LIMIT = 500 * 1024 * 1024; // Supabase free plan database space
 const CONN_LIMIT = 60; // max_connections on the current Supabase plan
 
@@ -73,6 +74,7 @@ export default function DevConsolePage() {
   const tabs: { id: Tab; label: string; icon: typeof faBug; badge?: number }[] = [
     { id: "reports", label: "Reports", icon: faBug, badge: open },
     { id: "features", label: "Features", icon: faToggleOn },
+    { id: "new", label: "New Feature", icon: faBullhorn },
     { id: "database", label: "Database", icon: faDatabase },
     { id: "console", label: "Console owner", icon: faUserShield },
   ];
@@ -106,6 +108,8 @@ export default function DevConsolePage() {
         <Reports data={data} reload={() => load()} />
       ) : tab === "features" ? (
         <Features data={data} reload={() => load()} />
+      ) : tab === "new" ? (
+        <NewFeature people={data.people} />
       ) : tab === "database" ? (
         <Database db={data.db} />
       ) : (

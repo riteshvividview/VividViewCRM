@@ -34,6 +34,7 @@ interface FileRow {
   /** Reference / chat files: when the automatic clean-up removes it (null = waits for its task), or kept. */
   cleanup: null | { deletes_on: string | null; keep: boolean };
   created_at: string | null;
+  brand_asset?: boolean;
   linked: null | {
     attachment_id: string; kind: string; mime_type: string | null; uploaded_by: string | null;
     task: { id: string; title: string; status: string; code: string | null } | null;
@@ -493,7 +494,7 @@ export function StorageBrowser() {
                   dragKeys={dragPayload(`f:${f.path}`)} cleanup={f.cleanup}
                   icon={<FontAwesomeIcon icon={meta.icon} className={cn("h-4 w-4", meta.color)} />}
                   name={f.name} sub={data.searching ? f.folder.split("/").join(" / ") : undefined}
-                  section={f.section} task={f.linked?.task ?? null} unlinked={!f.linked} bytes={f.size} modified={f.modified}
+                  section={f.section} task={f.linked?.task ?? null} unlinked={!f.linked && !f.brand_asset} brandAsset={f.brand_asset} bytes={f.size} modified={f.modified}
                   menu={<>
                     <DropdownMenuItem onClick={() => setDialog({ type: "preview", file: f })}><FontAwesomeIcon icon={faEye} className="mr-2 h-3.5 w-3.5" />Preview</DropdownMenuItem>
                     <DropdownMenuItem onClick={() => download(f)}><FontAwesomeIcon icon={faDownload} className="mr-2 h-3.5 w-3.5" />Download</DropdownMenuItem>
@@ -537,9 +538,9 @@ function FilterSelect({ label, value, options, onChange }: { label: string; valu
   );
 }
 
-function Row({ checked, onCheck, onOpen, icon, name, sub, section, task, unlinked, bytes, modified, menu, dragKeys, drop, dropActive, cleanup }: {
+function Row({ checked, onCheck, onOpen, icon, name, sub, section, task, unlinked, brandAsset, bytes, modified, menu, dragKeys, drop, dropActive, cleanup }: {
   checked: boolean; onCheck: () => void; onOpen: () => void; icon: React.ReactNode; name: string; sub?: string;
-  section: Section | null; task: { id: string; title: string; code: string | null } | null; unlinked?: boolean;
+  section: Section | null; task: { id: string; title: string; code: string | null } | null; unlinked?: boolean; brandAsset?: boolean;
   bytes: number; modified: string; menu: React.ReactNode;
   /** What is dragged when this row is picked up (the selection, or just this row). */
   dragKeys?: string[];
@@ -578,6 +579,8 @@ function Row({ checked, onCheck, onOpen, icon, name, sub, section, task, unlinke
             <FontAwesomeIcon icon={faLink} className="h-2.5 w-2.5 shrink-0 text-muted-foreground" />
             <span className="truncate">{task.code ? <span className="font-medium">{task.code} </span> : null}{task.title}</span>
           </Link>
+        ) : brandAsset ? (
+          <span className="text-xs text-muted-foreground">Brand Assets</span>
         ) : unlinked ? (
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground" title="No task points to this file any more">
             <FontAwesomeIcon icon={faLinkSlash} className="h-2.5 w-2.5" />Not attached
@@ -614,7 +617,7 @@ function PreviewDialog({ file, onClose, onDownload, onChanged, keepAvailable }: 
   }
   const details: [string, React.ReactNode][] = [
     ["Section", file.section ? SECTION_META[file.section].label : "—"],
-    ["Task", file.linked?.task ? <Link key="t" href={`/dashboard/actions/tasks?task=${file.linked.task.id}`} className="font-medium text-primary hover:underline">{file.linked.task.code ? `${file.linked.task.code} ` : ""}{file.linked.task.title}</Link> : file.linked ? "—" : "Not attached to a task"],
+    ["Task", file.linked?.task ? <Link key="t" href={`/dashboard/actions/tasks?task=${file.linked.task.id}`} className="font-medium text-primary hover:underline">{file.linked.task.code ? `${file.linked.task.code} ` : ""}{file.linked.task.title}</Link> : file.linked ? "—" : file.brand_asset ? "Brand Assets" : "Not attached to a task"],
     ["Uploaded by", file.linked?.uploaded_by ?? "—"],
     ["Uploaded", file.created_at ? when(file.created_at) : when(file.modified)],
     ["Size", size(file.size)],

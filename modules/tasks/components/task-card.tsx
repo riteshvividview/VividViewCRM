@@ -2,7 +2,7 @@
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faComment } from "@fortawesome/free-regular-svg-icons";
-import { faPaperclip, faRepeat, faCheck, faCircleCheck, faPenToSquare } from "@fortawesome/free-solid-svg-icons";
+import { faPaperclip, faCheck, faCircleCheck, faPenToSquare } from "@fortawesome/free-solid-svg-icons";
 import type { Task } from "../types";
 import { cn } from "@/lib/utils";
 import { cardColor, dueLabel, initials } from "../lib/bordio";
@@ -99,12 +99,11 @@ export function TaskCard({ task, onOpen, onDone, compact, draggable = true, show
         </div>
       )}
 
-      {(done || due || task.comment_count > 0 || task.attachment_count > 0 || task.recurring_pattern) && (
+      {(done || due || task.comment_count > 0 || task.attachment_count > 0) && (
         <div className={cn("flex items-center gap-2.5 text-white/75", compact ? "mt-1.5 text-[10px]" : "mt-2 text-[11.5px]")}>
           {done && <span className="inline-flex items-center gap-1 font-medium text-emerald-300"><FontAwesomeIcon icon={faCircleCheck} className="h-3 w-3" />Completed</span>}
           {due && <span className="truncate">{due}</span>}
           <span className="ml-auto flex items-center gap-2.5">
-            {task.recurring_pattern && <FontAwesomeIcon icon={faRepeat} className="h-3 w-3" title="Repeats" />}
             {task.comment_count > 0 && (
               <span className="inline-flex items-center gap-1"><FontAwesomeIcon icon={faComment} className="h-3 w-3" />{task.comment_count}</span>
             )}

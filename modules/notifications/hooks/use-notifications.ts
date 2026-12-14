@@ -55,11 +55,13 @@ export function useNotifications(onNew?: (fresh: Notification[]) => void) {
       .on("broadcast", { event: "game" }, (m) => { window.dispatchEvent(new CustomEvent("vv:game", { detail: m.payload })); })
       // The developer changed a switch: re-read what this person may see.
       .on("broadcast", { event: "refresh" }, () => { window.dispatchEvent(new Event("vv:refresh")); })
+      // A New Feature announcement was added, removed or confirmed.
+      .on("broadcast", { event: "announce" }, () => { window.dispatchEvent(new Event("vv:announce")); })
       .subscribe((status) => {
         const was = live;
         live = status === "SUBSCRIBED";
         // After a reconnection, catch up on anything missed while it was down.
-        if (live && !was) { if (connectedBefore) load(); connectedBefore = true; }
+        if (live && !was) { if (connectedBefore) { load(); window.dispatchEvent(new Event("vv:announce")); } connectedBefore = true; }
       });
     const t = setInterval(() => { if (!live && document.visibilityState === "visible") load(); }, 60000);
     return () => { clearInterval(t); clearTimeout(soon); supabase.removeChannel(channel); };

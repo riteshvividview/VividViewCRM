@@ -41,7 +41,6 @@ export async function purgeTask(admin: SupabaseClient, id: string): Promise<stri
     admin.from("task_activity_log").delete().eq("task_id", id),
     admin.from("task_time_entries").delete().eq("task_id", id),
     admin.from("task_time_blocks").delete().eq("task_id", id),
-    admin.from("task_recurrence_rules").delete().eq("task_id", id),
     admin.from("task_attachments").delete().eq("task_id", id),
   ]);
   const { error } = await admin.from("tasks").delete().eq("id", id);

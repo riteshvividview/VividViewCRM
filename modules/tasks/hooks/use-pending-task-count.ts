@@ -15,7 +15,7 @@ interface Countable {
 }
 
 /**
- * Open tasks of this person that need attention today: scheduled for today (or an
+ * Open tasks of this person that need attention today: on the planner for today (or an
  * earlier day and still open), or with a deadline today or already passed.
  */
 export function countPending(tasks: Countable[], userId: string | null): number {

@@ -4,7 +4,6 @@ import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, readOnlyResponse, syncWorkspace } from "./_lib/helpers";
 import { TASK_LIST_SELECT, TASK_SELECT, attachRelations, relationFilters, shapeTasks, workspacePeople, type RawTask } from "./_lib/serialize";
 import { ensureProjectBoard, ensureStatusColumn, type StatusKey } from "./_lib/board";
-import { RECURRING_PATTERNS } from "./_lib/recurrence";
 import { notifyUsers } from "./_lib/notify";
 import { hideTrashed, trashReady } from "./_lib/trash";
 import { TEAMS_MIGRATION_HINT, assigneesOutsideTeam, canUseTeam, myTeamIds, taskEditable, taskVisible, teamFieldsOf, teamMemberIds } from "./_lib/teams";
@@ -113,16 +112,13 @@ export async function POST(request: NextRequest) {
     const { data: type } = await adminClient().from("task_types").select("id").eq("id", body.type_id).eq("workspace_id", ctx.workspaceId).maybeSingle();
     if (!type) return NextResponse.json({ error: "Task type not found" }, { status: 400 });
   }
-  if (body.recurring_pattern && !RECURRING_PATTERNS.includes(body.recurring_pattern)) {
-    return NextResponse.json({ error: "Invalid repeat pattern" }, { status: 400 });
-  }
 
   const admin = adminClient();
   if (body.team_id && !(await canUseTeam(admin, ctx, body.team_id))) {
     return NextResponse.json({ error: "You can only create tasks in a team you belong to" }, { status: 403 });
   }
-  // The deadline can never be earlier than the day the task is scheduled for.
-  if (body.planned_date && body.due_date && body.due_date < body.planned_date) body.due_date = body.planned_date;
+  // The planner day never falls after the deadline.
+  if (body.planned_date && body.due_date && body.due_date < body.planned_date) body.planned_date = body.due_date;
   let status: StatusKey = STATUSES.includes(body.status) ? body.status : "todo";
   let boardId: string | null = null;
   let columnId: string | null = null;
@@ -172,7 +168,6 @@ export async function POST(request: NextRequest) {
     linked_entity_name: body.linked_entity_name ?? null,
     parent_task_id: body.parent_task_id ?? null,
     sub_tasks: Array.isArray(body.sub_tasks) ? body.sub_tasks : [],
-    recurring_pattern: body.recurring_pattern || null,
     tags: Array.isArray(body.tags) ? body.tags : [],
     project_id: body.project_id ?? null,
     board_id: boardId,

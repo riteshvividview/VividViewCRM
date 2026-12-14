@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCalendar, faCircleCheck as faCircleCheckRegular, faEye } from "@fortawesome/free-regular-svg-icons";
+import { faCircleCheck as faCircleCheckRegular, faEye } from "@fortawesome/free-regular-svg-icons";
 import {
-  faXmark, faEllipsis, faLink, faTrashCan, faCopy, faAlignLeft, faArrowsRotate, faBullseye, faRotateLeft, faCircleCheck,
+  faXmark, faEllipsis, faLink, faTrashCan, faCopy, faAlignLeft, faBullseye, faRotateLeft, faCircleCheck,
   faArrowRightToBracket, faSpinner, faLock, faTableColumns, faWindowRestore, faExpand, faCheck, faUserGroup,
-  faCirclePause, faCirclePlay,
+  faCirclePause, faCirclePlay, faPalette,
 } from "@fortawesome/free-solid-svg-icons";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -15,8 +16,8 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
   DropdownMenuSub, DropdownMenuSubTrigger, DropdownMenuSubContent,
 } from "@/components/ui/dropdown-menu";
-import type { Task, TaskStatus, TaskPriority, TaskMember, TaskTeam, TaskProjectListItem, BoardColumn, RecurringPattern, TaskType } from "../types";
-import { STATUS_CONFIG, RECURRING_OPTIONS } from "../types";
+import type { Task, TaskStatus, TaskPriority, TaskMember, TaskTeam, TaskProjectListItem, BoardColumn, TaskType } from "../types";
+import { STATUS_CONFIG } from "../types";
 import { Linkify } from "../lib/links";
 import { DateInput } from "./date-input";
 import { columnOfStatus, isBroken } from "../lib/columns";
@@ -95,6 +96,7 @@ const blockInput = { onPointerDownCapture: stopEvent, onMouseDownCapture: stopEv
 
 export function TaskDetailModal(props: Props) {
   const { task, open, onClose, onUpdate, onDelete, onDuplicate, onRefresh, members, teams, knownColumns, fields, types, projects, currentUserId, isLead, canDelete: canDeleteProp } = props;
+  const router = useRouter();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [fetched, setColumns] = useState<BoardColumn[]>([]);
@@ -218,11 +220,17 @@ export function TaskDetailModal(props: Props) {
                 <span className="truncate font-medium text-foreground">{task.project.name}</span>
               </span>
             ) : <span className="truncate">No brand</span>}
-            {key && <><span>/</span><span className="font-medium text-foreground">{key}</span></>}
+            {key && <><span>/</span><span className="whitespace-nowrap font-medium text-foreground">{key}</span></>}
             {viewOnly && <span className="ml-1 inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"><FontAwesomeIcon icon={faEye} className="h-3 w-3" />View only</span>}
             {held && <span className="ml-1 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-400"><FontAwesomeIcon icon={faCirclePause} className="h-3 w-3" />On hold</span>}
             {done && <span className="ml-1 inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"><FontAwesomeIcon icon={faCircleCheck} className="h-3 w-3" />Completed</span>}
-            <div className="ml-auto flex items-center gap-1">
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+              {task.project && (
+                <Button variant="outline" size="sm" className="mr-1 h-8 gap-1.5 px-2.5 text-[13px] text-foreground" title={`Open the brand assets of ${task.project.name}`}
+                  onClick={() => { onClose(); router.push(`/dashboard/actions/brands/${task.project!.id}?tool=assets`); }}>
+                  <FontAwesomeIcon icon={faPalette} className="h-3.5 w-3.5 text-muted-foreground" /><span><span className="hidden sm:inline">Brand assets</span><span className="sm:hidden">Assets</span></span>
+                </Button>
+              )}
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button className="rounded p-2 hover:bg-muted hover:text-foreground" aria-label="More"><FontAwesomeIcon icon={faEllipsis} /></button>
@@ -370,6 +378,19 @@ export function TaskDetailModal(props: Props) {
                     </SelectContent>
                   </Select>
                 </Row>}
+                <div className="col-span-full my-2 border-t" />
+                <Row label="Created by">
+                  <span className="flex items-center gap-2 px-2 text-[13px] font-medium">
+                    {task.reporter ? <><AssigneeAvatar member={task.reporter} size="xs" />{task.reporter.id === currentUserId ? "Me" : task.reporter.full_name}</> : "—"}
+                  </span>
+                </Row>
+                <Row label="Assignee">
+                  <div className="px-2">
+                    <AssigneePicker emptyLabel="Unassigned" value={task.assignees} members={taskTeam ? members.filter((m) => taskTeam.member_ids.includes(m.id)) : members}
+                      onAddUsers={(ids) => props.onAddAssignees(task.id, { user_ids: ids })}
+                      onRemove={(u) => props.onRemoveAssignee(task.id, u)} />
+                  </div>
+                </Row>
                 {on("priority", task.priority !== "none") && <Row label="Priority">
                   <Select value={task.priority} onValueChange={(v) => save({ priority: v as TaskPriority })}>
                     <SelectTrigger className={trigger}><PriorityLabel priority={task.priority} /></SelectTrigger>
@@ -378,45 +399,14 @@ export function TaskDetailModal(props: Props) {
                     </SelectContent>
                   </Select>
                 </Row>}
-                <Row label="Assignee">
-                  <div className="px-2">
-                    <AssigneePicker emptyLabel="Unassigned" value={task.assignees} members={taskTeam ? members.filter((m) => taskTeam.member_ids.includes(m.id)) : members}
-                      onAddUsers={(ids) => props.onAddAssignees(task.id, { user_ids: ids })}
-                      onRemove={(u) => props.onRemoveAssignee(task.id, u)} />
-                  </div>
-                </Row>
-                <Row label="Created by">
-                  <span className="flex items-center gap-2 px-2 text-[13px] font-medium">
-                    {task.reporter ? <><AssigneeAvatar member={task.reporter} size="xs" />{task.reporter.id === currentUserId ? "Me" : task.reporter.full_name}</> : "—"}
-                  </span>
-                </Row>
-                {on("planned", !!task.planned_date) && <Row label="Scheduled for">
-                  <label className="flex h-8 cursor-pointer items-center gap-2 rounded px-2 text-[13px] font-medium hover:bg-muted">
-                    <FontAwesomeIcon icon={faCalendar} className="h-3.5 w-3.5 text-muted-foreground" />
-                    <DateInput label="Scheduled for" className="bg-transparent focus:outline-none" value={task.planned_date} onCommit={(v) => save({ planned_date: v })} />
-                    {!task.planned_date && <span className="font-normal text-muted-foreground">Waiting list</span>}
-                  </label>
-                </Row>}
                 {on("deadline", !!task.due_date) && <Row label="Deadline">
                   <div className="min-w-0">
                     <label className="flex h-8 cursor-pointer items-center gap-2 rounded px-2 text-[13px] font-medium hover:bg-muted">
                       <FontAwesomeIcon icon={faBullseye} className={cn("h-3.5 w-3.5", overdue ? "text-red-500" : "text-muted-foreground")} />
-                      <DateInput label="Deadline" min={task.planned_date ?? undefined} className="bg-transparent focus:outline-none" value={task.due_date} onCommit={(v) => save({ due_date: v })} />
+                      <DateInput label="Deadline" className="bg-transparent focus:outline-none" value={task.due_date} onCommit={(v) => save({ due_date: v })} />
                     </label>
                     {overdue && <p className="px-2 pb-1 text-xs capitalize text-red-500">{overdue}</p>}
                   </div>
-                </Row>}
-                {on("repeat", !!task.recurring_pattern) && <Row label="Repeats">
-                  <Select value={task.recurring_pattern ?? "__none__"} onValueChange={(v) => save({ recurring_pattern: v === "__none__" ? null : (v as RecurringPattern) })}>
-                    <SelectTrigger className={trigger}>
-                      <FontAwesomeIcon icon={faArrowsRotate} className="h-3.5 w-3.5 text-muted-foreground" />
-                      {RECURRING_OPTIONS.find((o) => o.value === task.recurring_pattern)?.label ?? "Does not repeat"}
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__none__">Does not repeat</SelectItem>
-                      {RECURRING_OPTIONS.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
                 </Row>}
                 {fields.custom.map((f) => (
                   <Row key={`${task.id}-${f.id}`} label={f.label}>

@@ -4,6 +4,7 @@ import { ensureProjectBoard } from "../../_lib/board";
 import { loadProject, peoplePerBrand } from "../_lib";
 import { trashReady } from "../../_lib/trash";
 import { readOnlyResponse, syncWorkspace } from "../../_lib/helpers";
+import { deleteR2, r2Enabled } from "../../_lib/files";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -78,7 +79,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   return NextResponse.json({ project: data });
 }
 
-/** Permanently deletes the project. Its tasks are kept but unlinked from the project. */
+/** Permanently deletes the project and its Brand Assets. Its tasks are kept but unlinked from the project. */
 export async function DELETE(_request: NextRequest, { params }: Params) {
   const { id } = await params;
   const r = await loadProject(id);
@@ -87,8 +88,10 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
   syncWorkspace(r.ctx.workspaceId);
   if (!r.canManage) return NextResponse.json({ error: "Only the project owner or HR can delete a project" }, { status: 403 });
 
+  const { data: assets } = await r.admin.from("brand_assets").select("file_path").eq("project_id", id);
   await r.admin.from("tasks").update({ project_id: null, board_id: null, board_column_id: null }).eq("project_id", id);
   const { error } = await r.admin.from("task_projects").delete().eq("id", id);
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  if (assets?.length && r2Enabled()) await deleteR2(assets.map((a) => a.file_path as string)).catch(() => {});
   return NextResponse.json({ ok: true });
 }

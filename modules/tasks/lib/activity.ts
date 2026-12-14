@@ -3,7 +3,7 @@ import type { TaskActivityEntry, TaskMember, TaskStatus, TaskPriority } from "..
 import { STATUS_CONFIG, PRIORITY_CONFIG } from "../types";
 
 // Internal bookkeeping fields never shown in the activity feed.
-const HIDDEN_FIELDS = new Set(["updated_at", "board_id", "board_column_id", "completed_at", "position", "started_at", "assignee_id", "assignee_name"]);
+const HIDDEN_FIELDS = new Set(["updated_at", "board_id", "board_column_id", "completed_at", "position", "started_at", "assignee_id", "assignee_name", "recurring_pattern"]);
 
 function describeUpdate(newValue: Record<string, unknown>, metadata?: Record<string, unknown> | null): string[] {
   const parts: string[] = [];
@@ -17,8 +17,8 @@ function describeUpdate(newValue: Record<string, unknown>, metadata?: Record<str
         const day = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString(dateLocale(), { day: "numeric", month: "short" });
         const from = metadata?.from_planned_date as string | null | undefined;
         if (!value) parts.push("moved the task to the waiting list");
-        else if (from) parts.push(`rescheduled the task from ${day(from)} to ${day(value as string)}`);
-        else parts.push(`scheduled the task for ${day(value as string)}`);
+        else if (from) parts.push(`moved the task from ${day(from)} to ${day(value as string)} in the planner`);
+        else parts.push(`put the task on ${day(value as string)} in the planner`);
         break;
       }
       case "type_id":
@@ -59,9 +59,6 @@ function describeUpdate(newValue: Record<string, unknown>, metadata?: Record<str
         break;
       case "story_points":
         parts.push(`set story points to ${value}`);
-        break;
-      case "recurring_pattern":
-        parts.push(value ? `set this task to repeat ${value}` : "removed the recurrence");
         break;
       case "sub_tasks":
         parts.push("updated the sub-tasks");

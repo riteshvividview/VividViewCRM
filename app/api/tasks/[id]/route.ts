@@ -8,16 +8,14 @@ import { notifyUsers } from "../_lib/notify";
 import { getTaskSettings } from "../_lib/settings";
 import { NOT_YOURS_MESSAGE, TEAMS_MIGRATION_HINT, assigneesOutsideTeam, canAccessTask, canEditTask, canReadTask, canUseTeam, teamFieldsOf } from "../_lib/teams";
 import { TASK_SELECT, attachRelations, type RawTask } from "../_lib/serialize";
-import { todayISO } from "@/modules/tasks/dates";
 import { cleanCustomValue, customValueText } from "@/modules/tasks/lib/team-fields";
-import { columnForStatus, ensureStatusColumn, ensureProjectBoard, type StatusKey } from "../_lib/board";
+import { ensureStatusColumn, ensureProjectBoard, type StatusKey } from "../_lib/board";
 import { hideTrashed, purgeTask, trashReady } from "../_lib/trash";
-import { RECURRING_PATTERNS, nextOccurrence, shiftBy, type RecurringPattern } from "../_lib/recurrence";
 
 const PATCHABLE_FIELDS = [
   "title", "description", "status", "priority", "due_date", "planned_date", "color", "type_id",
   "linked_entity_type", "linked_entity_id", "linked_entity_name",
-  "parent_task_id", "sub_tasks", "recurring_pattern", "tags",
+  "parent_task_id", "sub_tasks", "tags",
   "project_id", "board_column_id", "position", "story_points", "start_date",
   "estimated_hours", "actual_hours", "started_at", "completed_at",
   "brief_note", "reference_note", "main_note", "changes_count",
@@ -43,12 +41,10 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 }
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  let nextTask: RawTask | null = null;
   const ctx = await getAuthContext();
   if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (ctx.readOnly) return readOnlyResponse();
-  // This task, plus the next occurrence when completing a repeating task creates one.
-  syncWorkspace(ctx.workspaceId, () => ({ tasks: [id, ...(nextTask ? [nextTask.id as string] : [])] }));
+  syncWorkspace(ctx.workspaceId, () => ({ tasks: [id] }));
 
   const { id } = await params;
   { const held = await heldResponse(id); if (held) return held; } // on hold: no changes until it is resumed
@@ -91,9 +87,6 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   if ("status" in updates && !STATUSES.includes(updates.status as StatusKey)) {
     return NextResponse.json({ error: "Invalid status" }, { status: 400 });
   }
-  if (updates.recurring_pattern && !RECURRING_PATTERNS.includes(updates.recurring_pattern as RecurringPattern)) {
-    return NextResponse.json({ error: "Invalid repeat pattern" }, { status: 400 });
-  }
   if ("priority" in updates && !["none", "low", "medium", "high", "urgent"].includes(String(updates.priority))) {
     return NextResponse.json({ error: "Invalid priority" }, { status: 400 });
   }
@@ -105,17 +98,20 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     return NextResponse.json({ error: "Title is required" }, { status: 400 });
   }
 
-  // The deadline can never be earlier than the day the task is scheduled for:
-  // moving the task past its deadline pushes the deadline along with it.
+  // The planner day never falls after the deadline. Moving the task past its deadline in the
+  // planner takes the deadline along; an earlier deadline quietly takes the planner day along.
   const nextPlanned = ("planned_date" in updates ? updates.planned_date : existing.planned_date) as string | null;
   const nextDue = ("due_date" in updates ? updates.due_date : existing.due_date) as string | null;
   let deadlineMoved = false;
+  let dayFollowed = false;
   if (nextPlanned && nextDue && nextDue < nextPlanned) {
     if ("due_date" in updates && !("planned_date" in updates)) {
-      return NextResponse.json({ error: "The deadline cannot be before the day the task is scheduled for" }, { status: 400 });
+      updates.planned_date = nextDue;
+      dayFollowed = true;
+    } else if ("planned_date" in updates) {
+      updates.due_date = nextPlanned;
+      deadlineMoved = true;
     }
-    updates.due_date = nextPlanned;
-    deadlineMoved = true;
   }
 
   if ("changes_count" in updates) {
@@ -192,7 +188,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const { data: task, error } = await admin.from("tasks").update(updates).eq("id", id).select(TASK_SELECT).single();
   if (error) return NextResponse.json({ error: /team_id/.test(error.message) ? TEAMS_MIGRATION_HINT : error.message }, { status: 400 });
 
-  await logUpdate(admin, ctx, id, existing, updates, logMeta);
+  await logUpdate(admin, ctx, id, existing, dayFollowed ? { ...updates, planned_date: existing.planned_date } : updates, logMeta);
 
   // A new brand or team means a new Cloudflare folder: move the task's files there.
   const brandChanged = "project_id" in updates && updates.project_id !== existing.project_id;
@@ -216,10 +212,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const completed = newStatus === "done" && existing.status !== "done";
     const changes: string[] = [];
     if (statusChanged && !completed) changes.push(`moved it to ${(logMeta.column_name as string | undefined) ?? STATUS_LABELS[newStatus]}`);
-    if ("planned_date" in updates && updates.planned_date !== existing.planned_date) {
-      changes.push(!existing.planned_date ? `scheduled it for ${day(updates.planned_date as string | null)}`
+    if ("planned_date" in updates && !dayFollowed && updates.planned_date !== existing.planned_date) {
+      changes.push(!existing.planned_date ? `put it on ${day(updates.planned_date as string | null)} in the planner`
         : !updates.planned_date ? "moved it to the waiting list"
-        : `rescheduled it from ${day(existing.planned_date)} to ${day(updates.planned_date as string)}`);
+        : `moved it from ${day(existing.planned_date)} to ${day(updates.planned_date as string)} in the planner`);
     }
     if ("due_date" in updates && updates.due_date !== existing.due_date) {
       changes.push(updates.due_date ? `${deadlineMoved ? "the deadline moved with it to" : "changed the deadline to"} ${day(updates.due_date as string)}` : "removed the deadline");
@@ -243,8 +239,6 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       ]);
       const receivers = [existing.created_by, existing.assignee_id, ...(assignees ?? []).map((a) => a.user_id)].filter((u) => u && u !== ctx.userId);
       const who = actor?.full_name ?? "Someone";
-      const lastDay = !completed && task.planned_date && task.due_date && task.planned_date === task.due_date
-        && ("planned_date" in updates || "due_date" in updates);
       if (completed) {
         await notifyUsers(admin, ctx.workspaceId, receivers, { type: "task_completed", title: `${who} completed a task`, body: task.title, entity_type: "task", entity_id: id }).catch(() => {});
         // CEOs hear about every completed task (unless they switched it off).
@@ -253,7 +247,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         await notifyUsers(admin, ctx.workspaceId, receivers, {
           type: "task_assigned",
           title: `${who} ${changes.join(", ")}`,
-          body: lastDay ? `${task.title}\nThe scheduled day is now the deadline day.` : task.title,
+          body: task.title,
           entity_type: statusChanged ? "task_status" : "task_update",
           entity_id: id,
         }).catch(() => {});
@@ -261,49 +255,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     });
   }
 
-  // ── Recurring: completing a repeating task schedules the next occurrence ────
-  nextTask = null;
-  const pattern = (task.recurring_pattern ?? null) as RecurringPattern | null;
-  if (newStatus === "done" && existing.status !== "done" && pattern) {
-    const anchor = (task.planned_date ?? task.due_date ?? todayISO()) as string;
-    const next = nextOccurrence(pattern, anchor);
-    const { data: already } = await admin.from("tasks").select("id")
-      .eq("recurrence_parent_id", id).limit(1).maybeSingle();
-    if (!already) {
-      let columnId: string | null = null;
-      if (task.project_id) {
-        const { columns } = await ensureProjectBoard(admin, ctx.workspaceId, task.project_id, ctx.userId);
-        columnId = columnForStatus(columns, "todo")?.id ?? null;
-      }
-      const { data: created } = await admin.from("tasks").insert({
-        title: task.title, description: task.description, status: "todo", priority: task.priority,
-        planned_date: task.planned_date ? next : null,
-        due_date: task.planned_date ? shiftBy(task.due_date, anchor, next) : task.due_date ? next : null,
-        color: task.color, type_id: task.type_id, recurring_pattern: pattern, tags: task.tags ?? [],
-        sub_tasks: (Array.isArray(task.sub_tasks) ? task.sub_tasks : []).map((s: { checked?: boolean }) => ({ ...s, checked: false })),
-        project_id: task.project_id, board_id: task.board_id, board_column_id: columnId,
-        brief_note: task.brief_note, reference_note: task.reference_note, recurrence_parent_id: id,
-        // The next occurrence stays in the same team, so it stays private to that team.
-        ...((("team_id" in updates ? updates.team_id : existing.team_id) ?? null) ? { team_id: "team_id" in updates ? updates.team_id : existing.team_id } : {}),
-        assignee_id: task.assignee_id, assignee_name: task.assignee_name,
-        created_by: ctx.userId, workspace_id: ctx.workspaceId,
-      }).select(TASK_SELECT).single();
-      if (created) {
-        const [{ data: assignees }, { data: labels }] = await Promise.all([
-          admin.from("task_assignees").select("user_id").eq("task_id", id),
-          admin.from("task_label_assignments").select("label_id").eq("task_id", id),
-        ]);
-        await Promise.all([
-          assignees?.length ? admin.from("task_assignees").insert(assignees.map((a) => ({ task_id: created.id, user_id: a.user_id, assigned_by: ctx.userId }))) : null,
-          labels?.length ? admin.from("task_label_assignments").insert(labels.map((l) => ({ task_id: created.id, label_id: l.label_id, assigned_by: ctx.userId }))) : null,
-        ]);
-        nextTask = created as RawTask;
-      }
-    }
-  }
-
-  const serialized = await attachRelations(admin, nextTask ? [task as RawTask, nextTask] : [task as RawTask]);
-  return NextResponse.json({ task: serialized[0], next_task: serialized[1] ?? null });
+  const serialized = await attachRelations(admin, [task as RawTask]);
+  return NextResponse.json({ task: serialized[0] });
 }
 
 export async function DELETE(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -357,7 +310,7 @@ const MERGE_MS = 10 * 60 * 1000;
 /**
  * Writes one activity line for a change, with only the fields that really changed.
  * Dragging a task back and forth between days is folded into the line before it,
- * so the feed reads "rescheduled from 17 Nov to 18 Nov" once instead of five times;
+ * so the feed reads "moved from 17 Nov to 18 Nov" once instead of five times;
  * if it ends up back on the day it started, the line disappears.
  */
 async function logUpdate(

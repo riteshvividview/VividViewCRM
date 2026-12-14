@@ -283,11 +283,11 @@ export async function deleteR2(keys: string[]): Promise<string[]> {
   return failed;
 }
 
-/** 10-minute link to view (inline) or download (under `name`) one object. */
-export async function presignR2(key: string, download?: string): Promise<string> {
+/** Link (10 minutes unless told otherwise) to view (inline) or download (under `name`) one object. */
+export async function presignR2(key: string, download?: string, seconds = 600): Promise<string> {
   const name = download?.replace(/["\\\r\n]/g, "_");
   return getSignedUrl(r2(), new GetObjectCommand({
     Bucket: env().bucket, Key: key,
     ResponseContentDisposition: name ? `attachment; filename="${name.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}` : undefined,
-  }), { expiresIn: 600 });
+  }), { expiresIn: seconds });
 }

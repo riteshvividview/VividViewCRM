@@ -6,7 +6,8 @@ const OWN = { [TAB_HEADER]: TAB_ID };
 
 const SERVER_MAX_BYTES = 25 * 1024 * 1024;
 
-function putWithProgress(url: string, file: File, onProgress?: (pct: number) => void): Promise<void> {
+/** Sends a file straight from the browser to storage. */
+export function putWithProgress(url: string, file: File, onProgress?: (pct: number) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", url);

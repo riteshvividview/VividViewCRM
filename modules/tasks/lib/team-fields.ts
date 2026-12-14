@@ -5,7 +5,7 @@ import type { TaskStatus } from "../types";
  * The same setup drives Add Task, the task view, the table and the board cards.
  * Title, brand, team, status, assignee and the main file are always there.
  */
-export type ToggleField = "description" | "brief" | "reference" | "type" | "priority" | "planned" | "deadline" | "repeat";
+export type ToggleField = "description" | "brief" | "reference" | "type" | "priority" | "deadline";
 export type CustomFieldType = "text" | "number" | "date" | "select" | "checkbox";
 export interface CustomField { id: string; label: string; type: CustomFieldType; options?: string[] }
 export interface TeamFields { hidden: ToggleField[]; custom: CustomField[]; show_changes: boolean;
@@ -17,9 +17,7 @@ export type CustomValues = Record<string, CustomValue>;
 export const TOGGLE_FIELDS: { id: ToggleField; label: string }[] = [
   { id: "type", label: "Type" },
   { id: "priority", label: "Priority" },
-  { id: "planned", label: "Schedule" },
   { id: "deadline", label: "Deadline" },
-  { id: "repeat", label: "Repeat" },
   { id: "description", label: "Description" },
   { id: "brief", label: "Brief" },
   { id: "reference", label: "References" },

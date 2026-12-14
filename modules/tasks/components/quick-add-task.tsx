@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCalendar, faFlag } from "@fortawesome/free-regular-svg-icons";
-import { faArrowsRotate, faXmark, faSpinner, faLink, faBullseye } from "@fortawesome/free-solid-svg-icons";
+import { faXmark, faSpinner, faLink, faBullseye } from "@fortawesome/free-solid-svg-icons";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
-import type { TaskPriority, TaskMember, TaskTeam, TaskProjectListItem, TaskType, BoardColumn, RecurringPattern, TaskStatus, Task } from "../types";
-import { RECURRING_OPTIONS, STATUS_CONFIG } from "../types";
+import type { TaskPriority, TaskMember, TaskTeam, TaskProjectListItem, TaskType, BoardColumn, TaskStatus, Task } from "../types";
+import { STATUS_CONFIG } from "../types";
 import { DateInput } from "./date-input";
 import { AssigneePicker } from "./assignee-picker";
 import { BrandPicker } from "./brand-picker";
@@ -138,7 +138,6 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
   const [planned, setPlanned] = useState<string>("");
   const [due, setDue] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("none");
-  const [repeat, setRepeat] = useState<string>("");
   const [briefNote, setBriefNote] = useState("");
   const [briefFiles, setBriefFiles] = useState<File[]>([]);
   const [refNote, setRefNote] = useState("");
@@ -158,13 +157,13 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
     setAssignees([]); setBriefFiles([]); setRefFiles([]); setRefLinks([]); setBriefLinks([]); setMainFiles([]); setMainLinks([]);
     setCustom({});
     if (!open) return;
-    setTitle(""); setDescription(""); setRepeat(""); setBriefNote(""); setRefNote(""); setMainNote("");
+    setTitle(""); setDescription(""); setBriefNote(""); setRefNote(""); setMainNote("");
     setProjectId(defaults.project_id ?? "");
     setTeamId(defaults.team_id ?? "");
     setTypeId(defaults.type_id ?? "");
     setColumnId(defaults.board_column_id ?? "");
     setStatus(defaults.status && STATUSES.includes(defaults.status as TaskStatus) ? (defaults.status as TaskStatus) : "todo");
-    // Not asked in the form: a new task is scheduled for the day it is made (or the planner day it was added on).
+    // Not asked in the form: the planner shows a new task on the day it is made (or the day it was added on).
     setPlanned(defaults.planned_date || todayISO());
     setDue(defaults.due_date ?? "");
     setPriority((defaults.priority as TaskPriority) ?? "none");
@@ -230,7 +229,6 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
       due_date: on("deadline") ? due || null : null,
       priority: on("priority") ? priority : "none",
       custom_fields: Object.fromEntries(fields.custom.filter((f) => (custom[f.id] ?? null) !== null).map((f) => [f.id, custom[f.id]])),
-      recurring_pattern: ((on("repeat") && repeat) || null) as RecurringPattern,
       brief_note: on("brief") ? briefNote.trim() || null : null,
       reference_note: on("reference") ? refNote.trim() || null : null,
       main_note: mainNote.trim() || null,
@@ -357,24 +355,13 @@ export function QuickAddTask({ open, onClose, onAdd, onUploaded, members, teams,
           {on("deadline") && <Field label="Deadline">
             <label className={cn(box, "cursor-pointer")}>
               <FontAwesomeIcon icon={faBullseye} className="h-3.5 w-3.5 text-muted-foreground" />
-              <DateInput label="Deadline" min={planned} value={due} onCommit={(v) => setDue(v ?? "")} className="flex-1 bg-transparent focus:outline-none" />
+              <DateInput label="Deadline" min={todayISO()} value={due} onCommit={(v) => setDue(v ?? "")} className="flex-1 bg-transparent focus:outline-none" />
             </label>
           </Field>}
           {on("priority") && <Field label="Priority">
             <Select value={priority} onValueChange={(v) => setPriority(v as TaskPriority)}>
               <SelectTrigger className={trigger}><T>{priority === "none" ? <><FontAwesomeIcon icon={faFlag} className="h-3 w-3 text-muted-foreground" /><span className="text-muted-foreground">No priority</span></> : <PriorityLabel priority={priority} />}</T></SelectTrigger>
               <SelectContent>{PRIORITIES.map((p) => <SelectItem key={p} value={p}><PriorityLabel priority={p} /></SelectItem>)}</SelectContent>
-            </Select>
-          </Field>}
-          {on("repeat") && <Field label="Repeat">
-            <Select value={repeat || NONE} onValueChange={(v) => setRepeat(v === NONE ? "" : v)}>
-              <SelectTrigger className={trigger}>
-                <T><FontAwesomeIcon icon={faArrowsRotate} className="h-3 w-3 text-muted-foreground" />{RECURRING_OPTIONS.find((o) => o.value === repeat)?.label ?? <span className="text-muted-foreground">Does not repeat</span>}</T>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE}>Does not repeat</SelectItem>
-                {RECURRING_OPTIONS.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
-              </SelectContent>
             </Select>
           </Field>}
           {fields.custom.map((f) => (

@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, isLead, readOnlyResponse, syncWorkspace } from "../_lib/helpers";
 import { trashReady } from "../_lib/trash";
 import { ensureProjectBoard } from "../_lib/board";
+import { brandLogos } from "../_lib/brand-assets";
 import { peoplePerBrand } from "./_lib";
 
 const PROJECT_SELECT = "id, name, description, status, color, icon, team_id, archived_at, owner_id, created_at, key";
@@ -26,14 +27,15 @@ export async function GET(request: NextRequest) {
   let q = withoutTrash(admin.from("task_projects").select(`${PROJECT_SELECT}, total:tasks!tasks_project_id_fkey(count), open:tasks!tasks_project_id_fkey(count)`), trash)
     .neq("open.status", "done").eq("workspace_id", ctx.workspaceId);
   if (request.nextUrl.searchParams.get("archived") !== "1") q = q.is("archived_at", null);
-  const [{ data, error }, people] = await Promise.all([
+  const [{ data, error }, people, logos] = await Promise.all([
     q.order("position").order("created_at"),
     withPeople ? peoplePerBrand(admin, ctx.workspaceId, trash) : null,
+    brandLogos(admin, ctx.workspaceId),
   ]);
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
   return NextResponse.json({
-    projects: (data ?? []).map(({ total, open, ...p }) => ({ ...p, task_count: countOf(total), open_count: countOf(open), ...(people ? { people_count: people.get(p.id)?.size ?? 0 } : {}) })),
+    projects: (data ?? []).map(({ total, open, ...p }) => ({ ...p, logo: logos.get(p.id) ?? null, task_count: countOf(total), open_count: countOf(open), ...(people ? { people_count: people.get(p.id)?.size ?? 0 } : {}) })),
   });
 }
 

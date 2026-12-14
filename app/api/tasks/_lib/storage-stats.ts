@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { keepReady, listR2 } from "./files";
 import { getTaskSettings } from "./settings";
+import { assetChecker } from "./brand-assets";
 
 /**
  * Storage numbers for the CEO, read from Cloudflare itself (so Settings and the
@@ -57,19 +58,22 @@ export async function cleanupPlan(admin: SupabaseClient, workspaceId: string) {
 /** Totals from Cloudflare, by section, plus files no task points to, and the allowance. */
 export async function storageSummary(admin: SupabaseClient, workspaceId: string) {
   const root = `${workspaceId}/`;
-  const [{ objects, truncated }, { data: linked }, settings, plan] = await Promise.all([
+  const [{ objects, truncated }, { data: linked }, settings, plan, isAsset] = await Promise.all([
     listR2(root, 50000),
     admin.from("task_attachments").select("file_path").eq("workspace_id", workspaceId).eq("storage", "r2").not("file_path", "is", null).limit(50000),
     getTaskSettings(admin, workspaceId),
     cleanupPlan(admin, workspaceId),
+    assetChecker(admin, workspaceId),
   ]);
   const known = new Set((linked ?? []).map((r) => r.file_path as string));
   const empty = () => ({ files: 0, bytes: 0 });
   const by: Record<Section | "other", { files: number; bytes: number }> = { brief: empty(), reference: empty(), main: empty(), chat: empty(), other: empty() };
+  const assets = empty();
   const unattached = empty();
   const total = empty();
   for (const o of objects) {
     total.files++; total.bytes += o.size;
+    if (isAsset(o.key)) { assets.files++; assets.bytes += o.size; continue; }
     if (!known.has(o.key)) { unattached.files++; unattached.bytes += o.size; continue; }
     const s = sectionOfKey(o.key) ?? "other";
     by[s].files++; by[s].bytes += o.size;
@@ -79,7 +83,7 @@ export async function storageSummary(admin: SupabaseClient, workspaceId: string)
   const within = (days: number) => scheduled.filter((i) => new Date(i.deletes_on!).getTime() <= now + days * 864e5);
   const sum = (l: CleanupItem[]) => ({ files: l.length, bytes: l.reduce((s, i) => s + i.size, 0) });
   return {
-    total, by, unattached, truncated,
+    total, by, assets, unattached, truncated,
     limit_bytes: Math.round(settings.storage_limit_gb * 1024 ** 3),
     limit_gb: settings.storage_limit_gb,
     cleanup: {

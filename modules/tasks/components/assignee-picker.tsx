@@ -4,15 +4,8 @@ import { useState } from "react";
 import { useShellProfile } from "@/lib/supabase/profile-context";
 import { Plus, X, Users } from "@/components/shared/fa-icons";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuCheckboxItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuItem,
-} from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { PeopleList } from "./people-list";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { canBeAssigned, type TaskMember, type TaskTeam } from "../types";
@@ -83,50 +76,37 @@ export function AssigneePicker({ value, members: allMembers, teams = [], onAddUs
           </button>
         </div>
       ))}
-      <DropdownMenu open={open} onOpenChange={setOpen}>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="h-6 w-6 rounded-full border border-dashed border-border">
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button type="button" variant="ghost" size="icon" aria-label="Add people" className="h-6 w-6 rounded-full border border-dashed border-border">
             <Plus className="h-3.5 w-3.5" />
           </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-56 max-h-72 overflow-y-auto">
-          {teams.length > 0 && (
-            <>
-              <DropdownMenuLabel className="text-[10px] uppercase tracking-wide text-muted-foreground flex items-center gap-1">
-                <Users className="h-3 w-3" />Teams
-              </DropdownMenuLabel>
-              {teams.map((t) => (
-                <DropdownMenuItem key={t.id} onClick={() => onAddTeam?.(t.id)} className="text-sm justify-between">
-                  {t.name}
-                  <span className="text-xs text-muted-foreground">{t.member_ids.length}</span>
-                </DropdownMenuItem>
-              ))}
-              <DropdownMenuSeparator />
-            </>
-          )}
-          <DropdownMenuLabel className="text-[10px] uppercase tracking-wide text-muted-foreground flex items-center justify-between">
-            Members
-            {value.length > 0 && (
-              <button type="button" className="normal-case tracking-normal text-[11px] font-normal hover:text-foreground" onClick={() => value.forEach((v) => onRemove(v.id))}>Clear all</button>
-            )}
-          </DropdownMenuLabel>
-          {members.map((m) => (
-            <DropdownMenuCheckboxItem
-              key={m.id}
-              checked={selectedIds.has(m.id)}
-              onCheckedChange={(checked) => {
-                if (checked) onAddUsers([m.id]);
-                else onRemove(m.id);
-              }}
-              onSelect={(e) => e.preventDefault()}
-              className="text-sm gap-2"
-            >
-              <AssigneeAvatar member={m} size="xs" />
-              {m.full_name}
-            </DropdownMenuCheckboxItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-60 p-0">
+          <PeopleList people={members} selected={selectedIds} onToggle={(id, on) => (on ? onAddUsers([id]) : onRemove(id))} onDone={() => setOpen(false)}
+            heading={
+              <>
+                {teams.length > 0 && (
+                  <div className="max-h-40 overflow-y-auto border-b p-1">
+                    <p className="flex items-center gap-1 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground"><Users className="h-3 w-3" />Teams</p>
+                    {teams.map((t) => (
+                      <button key={t.id} type="button" onClick={() => { onAddTeam?.(t.id); setOpen(false); }} className="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-[13px] hover:bg-accent">
+                        <span className="truncate">{t.name}</span>
+                        <span className="text-xs text-muted-foreground">{t.member_ids.length}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <p className="flex items-center justify-between px-3 pt-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Members
+                  {value.length > 0 && (
+                    <button type="button" className="text-[11px] font-normal normal-case tracking-normal hover:text-foreground" onClick={() => value.forEach((v) => onRemove(v.id))}>Clear all</button>
+                  )}
+                </p>
+              </>
+            } />
+        </PopoverContent>
+      </Popover>
       {value.length === 0 && emptyLabel && <span className="select-none text-[13px] text-muted-foreground">{emptyLabel}</span>}
     </div>
   );

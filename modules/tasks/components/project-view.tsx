@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faSquareCheck, faCalendar, faNoteSticky, faUser, faFolderOpen } from "@fortawesome/free-regular-svg-icons";
 import {
-  faPlus, faCheck, faTableList, faTableColumns, faEllipsis, faChevronLeft, faChevronRight, faPen, faBoxArchive, faTrashCan, faSpinner, faXmark, faLock, faClockRotateLeft,
+  faPlus, faCheck, faPalette, faTableList, faTableColumns, faEllipsis, faChevronLeft, faChevronRight, faPen, faBoxArchive, faTrashCan, faSpinner, faXmark, faLock, faClockRotateLeft,
 } from "@fortawesome/free-solid-svg-icons";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ import { BordioTable } from "./bordio-table";
 import { ProjectNotes } from "./project-notes";
 import { FavoriteStar } from "./favorite-star";
 import { BrandFiles } from "./brand-files";
+import { BrandAssets } from "./brand-assets";
 import { WeeklyPlanner } from "./weekly-planner";
 import { TaskFilters, applyTaskFilters, EMPTY_FILTERS, type TaskFilterState } from "./task-filters";
 import { AssigneePicker } from "./assignee-picker";
@@ -30,13 +31,14 @@ import { lockedStatus } from "../lib/columns";
 import { initials } from "../lib/bordio";
 import { cn } from "@/lib/utils";
 
-type Tool = "tasks" | "files" | "calendar" | "notes" | "members";
+type Tool = "tasks" | "files" | "assets" | "calendar" | "notes" | "members";
 interface ProjectInfo { id: string; name: string; description: string | null; color: string | null; archived_at: string | null; owner_id: string | null; key: string | null }
 interface ProjectMember extends TaskMember { role: "owner" | "admin" | "member" | "assigned"; email: string | null; disabled?: boolean }
 
 const TOOLS: { id: Tool; label: string; icon: typeof faSquareCheck }[] = [
   { id: "tasks", label: "Tasks", icon: faSquareCheck },
   { id: "files", label: "Files", icon: faFolderOpen },
+  { id: "assets", label: "Brand Assets", icon: faPalette },
   { id: "calendar", label: "Calendar", icon: faCalendar },
   { id: "notes", label: "Notes", icon: faNoteSticky },
   { id: "members", label: "Members", icon: faUser },
@@ -75,6 +77,10 @@ export function ProjectView({ projectId }: { projectId: string }) {
   // Read again when Members is opened, so new assignees are listed.
   const onMembers = tool === "members";
   useEffect(() => { load(); }, [load, onMembers]);
+
+  // A link to another section of this same brand (e.g. "Brand assets" in a task) switches to it.
+  const wantedTool = search.get("tool") as Tool | null;
+  useEffect(() => { if (wantedTool && TOOLS.some((t) => t.id === wantedTool)) setTool(wantedTool); }, [wantedTool]);
 
   // Keep tool/view in the URL (shareable, survives refresh)
   useEffect(() => {
@@ -289,7 +295,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem className="text-red-600 focus:text-red-600" onSelect={async () => {
-                    if (!window.confirm(`Delete "${project.name}"? Its tasks are kept but no longer belong to a brand.`)) return;
+                    if (!window.confirm(`Delete "${project.name}"? Its tasks are kept but no longer belong to a brand. Its Brand Assets (files, logo, colours) are deleted.`)) return;
                     if (await api("", "DELETE")) { await Promise.all([refreshProjects(), refreshTasks()]); router.push("/dashboard/actions/brands"); }
                   }}><FontAwesomeIcon icon={faTrashCan} className="mr-2 h-3 w-3" />Delete brand</DropdownMenuItem>
                 </DropdownMenuContent>
@@ -299,8 +305,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
         </div>
 
         {/* Mobile tool switcher */}
-        <div className="flex gap-1 border-b px-3 py-2 md:hidden">
-          {TOOLS.map((t) => <button key={t.id} onClick={() => setTool(t.id)} className={cn("rounded-full px-3 py-1 text-xs", tool === t.id ? "bg-muted font-medium" : "text-muted-foreground")}>{t.label}</button>)}
+        <div className="flex gap-1 overflow-x-auto border-b px-3 py-2 md:hidden">
+          {TOOLS.map((t) => <button key={t.id} onClick={() => setTool(t.id)} className={cn("shrink-0 rounded-full px-3 py-1 text-xs", tool === t.id ? "bg-muted font-medium" : "text-muted-foreground")}>{t.label}</button>)}
         </div>
 
         <div className="min-h-0 flex-1 overflow-auto p-4">
@@ -319,6 +325,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
             <BordioTable tasks={visible} columns={columns} olderClosed={{ has: brandHasOlder, load: loadOlderBrandClosed }} onOpen={openTask} onCreate={() => openQuickAdd({ project_id: projectId, board_column_id: firstCol?.id })} />
           )}
           {tool === "files" && <BrandFiles projectId={projectId} onOpenTask={openTaskById} />}
+          {tool === "assets" && <BrandAssets projectId={projectId} brandName={project.name} />}
           {tool === "calendar" && <WeeklyPlanner projectId={projectId} title={project.name} tasks={projectTasks} onWeek={showFrom} />}
           {tool === "notes" && <ProjectNotes projectId={projectId} />}
           {tool === "members" && (

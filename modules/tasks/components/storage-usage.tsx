@@ -17,6 +17,8 @@ type Amount = { files: number; bytes: number };
 export interface StorageSummary {
   total: Amount;
   by: { brief: Amount; reference: Amount; main: Amount; chat: Amount; other: Amount };
+  /** Brand Assets: files, logos (kept forever). */
+  assets: Amount;
   unattached: Amount;
   truncated: boolean;
   limit_bytes: number;
@@ -59,6 +61,7 @@ export function StorageUsage({ data, onChanged, manage = true, compact = false }
     { key: "reference", label: "References", icon: faImages, tint: "text-amber-500", a: data.by.reference, note: "cleaned up" },
     { key: "chat", label: "Chat media", icon: faMessage, tint: "text-violet-500", a: data.by.chat, note: "cleaned up" },
   ];
+  if (data.assets.files) parts.push({ key: "assets", label: "Brand Assets", icon: faStar, tint: "text-primary", a: data.assets, note: "kept forever" });
   if (data.by.other.files) parts.push({ key: "other", label: "Other", icon: faFile, tint: "text-muted-foreground", a: data.by.other, note: "in other folders" });
 
   async function keep(key: string, value: boolean) {

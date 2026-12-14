@@ -4,7 +4,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCloudMoon, faSunPlantWilt } from "@fortawesome/free-solid-svg-icons";
 import { useState, useEffect } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { Search, Moon, Sun, LogOut, User, Settings, ChevronRight, Menu, LayoutGrid, Code2 } from "@/components/shared/fa-icons";
+import { Moon, Sun, LogOut, User, Settings, ChevronRight, Menu, LayoutGrid, Code2 } from "@/components/shared/fa-icons";
 import { APPS, getAppForPath, getAppHome } from "@/lib/rbac/modules";
 import { useTheme } from "next-themes";
 import { createClient } from "@/lib/supabase/client";
@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { NotificationBell } from "@/components/layout/notification-bell";
+import { WhatsNew } from "@/components/layout/whats-new";
 import { getInitials } from "@/lib/utils";
 import { toast } from "sonner";
 import type { Profile, UserRole } from "@/types";
@@ -136,17 +137,9 @@ export function Topbar({ profile, onMenuOpen }: TopbarProps) {
         </ol>
       </nav>
 
-      {/* Global search hint */}
-      <button className="hidden lg:flex items-center gap-2 text-sm text-muted-foreground bg-muted hover:bg-muted/80 rounded-lg px-3 py-1.5 transition-colors border border-border">
-        <Search className="h-3.5 w-3.5" />
-        <span>Search…</span>
-        <kbd className="ml-2 inline-flex h-5 items-center gap-1 rounded border bg-background px-1.5 font-mono text-[10px] font-medium text-muted-foreground">
-          ⌘K
-        </kbd>
-      </button>
-
       {/* Actions */}
       <div className="flex items-center gap-1">
+        <WhatsNew />
         {mounted && (
           <Button
             variant="ghost"

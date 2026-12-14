@@ -196,6 +196,11 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         else p.tasks.forEach((id) => (p.by === TAB_ID ? own : pending).add(id));
         soon();
       })
+      // Files, logo or colours of one brand changed: its open Brand Assets tab re-reads, and a new logo shows on the Brands page.
+      .on("broadcast", { event: "assets" }, ({ payload }) => {
+        if (payload?.logo) refreshProjects();
+        window.dispatchEvent(new CustomEvent("tasks:assets", { detail: payload }));
+      })
       .subscribe((status) => {
         if (status !== "SUBSCRIBED") return;
         if (connectedBefore) { full = true; soon(); }
@@ -203,7 +208,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
       });
     document.addEventListener("visibilitychange", run);
     return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", run); supabase.removeChannel(channel); };
-  }, [workspaceId, fetchTasks, refreshTaskIds, loadBootstrap]);
+  }, [workspaceId, fetchTasks, refreshTaskIds, loadBootstrap, refreshProjects]);
 
   const openTaskById = async (id: string) => {
     // One this person may work on joins their list (so changes show at once); another team's is only shown.
@@ -292,7 +297,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
           const copy = await value.addTask({
             // A fresh copy: same details, back to To do, no dates and no files (it gets its own folder).
             title: `${t.title} (copy)`, description: t.description, project_id: t.project_id, status: "todo",
-            type_id: t.type_id, priority: t.priority, due_date: null, planned_date: null, recurring_pattern: t.recurring_pattern,
+            type_id: t.type_id, priority: t.priority, due_date: null, planned_date: null,
             brief_note: t.brief_note, reference_note: t.reference_note, team_id: t.team_id,
             assignee_ids: t.assignees.map((a) => a.id),
           });

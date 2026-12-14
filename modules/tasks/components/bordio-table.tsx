@@ -8,14 +8,16 @@ import {
   faPaperclip, faChevronDown, faPlus, faGear, faPen, faXmark, faCheck, faLock, faRotateLeft, faCalendar, faBullseye, faUsers, faSort, faArrowDownWideShort, faArrowUpShortWide,
 } from "@fortawesome/free-solid-svg-icons";
 import { toast } from "sonner";
-import type { BoardColumn, Task, TaskPriority, TaskStatus } from "../types";
+import type { BoardColumn, Task, TaskMember, TaskPriority, TaskStatus } from "../types";
 import { isBroken } from "../lib/columns";
-import { RECURRING_OPTIONS, STATUS_CONFIG } from "../types";
+import { STATUS_CONFIG } from "../types";
 import { customValueText, statusAllowed, type CustomField, type ToggleField } from "../lib/team-fields";
 import { ChangesInput, CustomFieldInput } from "./custom-field-input";
 import { dueLabel, isOverdue } from "../lib/bordio";
 import { PriorityLabel, StatusIcon } from "./task-icons";
 import { AssigneeAvatar } from "./assignee-picker";
+import { PeopleList } from "./people-list";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useTasksContext } from "../context/tasks-context";
 import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -38,7 +40,7 @@ interface Props {
 interface OlderClosed { has: boolean; load: () => Promise<void> }
 
 // ── Columns: widths can be dragged, columns switched on and off; saved per browser ──
-type BuiltIn = "title" | "status" | "changes" | "type" | "assignee" | "planned" | "deadline" | "priority" | "repeat" | "brand" | "team";
+type BuiltIn = "title" | "status" | "changes" | "type" | "assignee" | "deadline" | "priority" | "brand" | "team";
 /** A built-in column, or a team's own field ("f:<field id>"). */
 type ColId = BuiltIn | `f:${string}`;
 interface Col { id: ColId; label: string; width: number; min: number; fixed?: boolean; field?: CustomField }
@@ -48,16 +50,13 @@ const COLUMNS: (Col & { id: BuiltIn })[] = [
   { id: "changes",  label: "Changes",       width: 90,  min: 70 },
   { id: "type",     label: "Type",          width: 115, min: 80 },
   { id: "assignee", label: "Assignee",      width: 155, min: 80 },
-  { id: "planned",  label: "Scheduled",     width: 125, min: 100 },
   { id: "deadline", label: "Deadline",      width: 125, min: 100 },
   { id: "priority", label: "Priority",      width: 105, min: 80 },
-  { id: "repeat",   label: "Repeat",        width: 130, min: 80 },
   { id: "brand",    label: "Brand",         width: 140, min: 80 },
   { id: "team",     label: "Team",          width: 130, min: 80 },
 ];
 const STORE = "vividview-task-table";
-/** The common table starts without Scheduled; a team's table starts with everything the team uses. */
-const setupFor = (teamId?: string) => ({ store: teamId ? `${STORE}:${teamId}` : STORE, hidden: (teamId ? [] : ["planned"]) as ColId[] });
+const storeFor = (teamId?: string) => (teamId ? `${STORE}:${teamId}` : STORE);
 interface Layout { widths: Partial<Record<ColId, number>>; hidden: ColId[]; sort?: StatusSort }
 
 /** Sort by status: in the order of work, the other way round, or one status on top. */
@@ -67,14 +66,13 @@ const OPEN_STATUSES = STATUSES.filter((s) => s !== "done");
 const statusRank = (s: TaskStatus, sort: StatusSort) => (s === sort ? -1 : sort === "desc" ? -STATUSES.indexOf(s) : STATUSES.indexOf(s));
 
 function loadLayout(teamId?: string): Layout {
-  const { store, hidden } = setupFor(teamId);
   try {
-    const raw = JSON.parse(localStorage.getItem(store) ?? "null");
-    if (raw && typeof raw === "object") return { widths: raw.widths ?? {}, hidden: Array.isArray(raw.hidden) ? raw.hidden : hidden, sort: raw.sort === "asc" || raw.sort === "desc" || OPEN_STATUSES.includes(raw.sort) ? raw.sort : undefined };
+    const raw = JSON.parse(localStorage.getItem(storeFor(teamId)) ?? "null");
+    if (raw && typeof raw === "object") return { widths: raw.widths ?? {}, hidden: Array.isArray(raw.hidden) ? raw.hidden : [], sort: raw.sort === "asc" || raw.sort === "desc" || OPEN_STATUSES.includes(raw.sort) ? raw.sort : undefined };
   } catch {}
-  return { widths: {}, hidden };
+  return { widths: {}, hidden: [] };
 }
-function saveLayout(l: Layout, teamId?: string) { try { localStorage.setItem(setupFor(teamId).store, JSON.stringify(l)); } catch {} }
+function saveLayout(l: Layout, teamId?: string) { try { localStorage.setItem(storeFor(teamId), JSON.stringify(l)); } catch {} }
 
 const PRIORITIES: TaskPriority[] = ["urgent", "high", "medium", "low", "none"];
 const NOT_YOURS = "Only the people working on this task can change it.";
@@ -84,13 +82,13 @@ const fmtDay = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString(d
 export function BordioTable({ tasks, columns, onOpen, onCreate, selectedId, olderClosed, teamId }: Props) {
   const { fieldsOf, hasOlderClosed, loadOlderClosed } = useTasksContext();
   const ctxOlder = { has: hasOlderClosed, load: loadOlderClosed };
-  const [layout, setLayout] = useState<Layout>({ widths: {}, hidden: setupFor(teamId).hidden });
+  const [layout, setLayout] = useState<Layout>({ widths: {}, hidden: [] });
   useEffect(() => { setLayout(loadLayout(teamId)); }, [teamId]);
   const update = useCallback((fn: (l: Layout) => Layout) => setLayout((l) => { const n = fn(l); saveLayout(n, teamId); return n; }), [teamId]);
 
   // With a team: its switched-on fields plus its own ones. Without: the columns every team shares.
   const allCols = useMemo<Col[]>(() => {
-    if (!teamId) return COLUMNS.filter((c) => c.id !== "repeat");
+    if (!teamId) return COLUMNS;
     const f = fieldsOf(teamId);
     const base: Col[] = COLUMNS.filter((c) => !f.hidden.includes(c.id as ToggleField) && (c.id !== "changes" || f.show_changes));
     const own: Col[] = f.custom.map((field) => ({ id: `f:${field.id}`, label: field.label, width: 140, min: 80, field }));
@@ -123,7 +121,7 @@ export function BordioTable({ tasks, columns, onOpen, onCreate, selectedId, olde
           </DropdownMenuCheckboxItem>
         ))}
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => update(() => ({ widths: {}, hidden: setupFor(teamId).hidden }))}>
+        <DropdownMenuItem onSelect={() => update(() => ({ widths: {}, hidden: [] }))}>
           <FontAwesomeIcon icon={faRotateLeft} className="mr-2 h-3 w-3" />Reset columns
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -314,13 +312,6 @@ function TaskRow({ task: t, cols, columns, onOpen, selected }: { task: Task; col
       : editable ? <ChangesInput value={t.changes_count ?? 0} onChange={(n) => save({ changes_count: n })} className={cn("w-full", !t.changes_count && "text-muted-foreground")} />
       : <div className={cn(cellBtn(false), "tabular-nums")} title={lockedHint}>{t.changes_count ?? 0}</div>,
 
-    repeat: (
-      <Menu editable={editable} hint={lockedHint} trigger={t.recurring_pattern ? <span className="truncate">{RECURRING_OPTIONS.find((o) => o.value === t.recurring_pattern)?.label}</span> : dash}>
-        <Item active={!t.recurring_pattern} onSelect={() => save({ recurring_pattern: null })}><span className="text-muted-foreground">Does not repeat</span></Item>
-        {RECURRING_OPTIONS.map((o) => <Item key={o.value} active={o.value === t.recurring_pattern} onSelect={() => save({ recurring_pattern: o.value })}>{o.label}</Item>)}
-      </Menu>
-    ),
-
     type: (
       <Menu editable={editable} hint={lockedHint} trigger={type
         ? <><span className="h-3 w-3 shrink-0 rounded" style={{ backgroundColor: type.color }} /><span className="truncate">{type.name}</span></>
@@ -335,38 +326,20 @@ function TaskRow({ task: t, cols, columns, onOpen, selected }: { task: Task; col
     ),
 
     assignee: (
-      <Menu editable={editable} hint={lockedHint} keepOpen wide trigger={t.assignees.length === 0 ? dash : (
+      <PeopleCell editable={editable} hint={lockedHint} trigger={t.assignees.length === 0 ? dash : (
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="flex shrink-0 -space-x-1.5">{t.assignees.slice(0, 3).map((a) => <AssigneeAvatar key={a.id} member={a} size="xs" />)}</span>
           <span className="truncate">{t.assignees.length === 1 ? t.assignees[0].full_name : `${t.assignees.length} people`}</span>
         </span>
-      )}>
-        <DropdownMenuLabel className="text-[11px] font-normal text-muted-foreground">
-          {team ? <><FontAwesomeIcon icon={faUsers} className="mr-1.5 h-3 w-3" />Members of {team.name}</> : "Assign people"}
-        </DropdownMenuLabel>
-        {pickable.map((m) => {
-          const on = t.assignees.some((a) => a.id === m.id);
-          return (
-            <DropdownMenuCheckboxItem key={m.id} checked={on} onSelect={(e) => e.preventDefault()} className="gap-2 text-[13px]"
-              onCheckedChange={(c) => { if (c) addAssignees(t.id, { user_ids: [m.id] }); else removeAssignee(t.id, m.id); }}>
-              <AssigneeAvatar member={m} size="xs" /><span className="truncate">{m.full_name}{m.id === currentUserId ? " (me)" : ""}</span>
-            </DropdownMenuCheckboxItem>
-          );
-        })}
-        {pickable.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">Nobody to assign</p>}
-      </Menu>
+      )} people={pickable} selected={t.assignees.map((a) => a.id)} meId={currentUserId}
+        heading={team ? <><FontAwesomeIcon icon={faUsers} className="mr-1.5 h-3 w-3" />Members of {team.name}</> : "Assign people"}
+        onToggle={(id, on) => { if (on) addAssignees(t.id, { user_ids: [id] }); else removeAssignee(t.id, id); }} />
     ),
-
-    planned: <DateCell value={t.planned_date} editable={editable} hint={lockedHint} icon={faCalendar} empty="Waiting list" onChange={(v) => save({ planned_date: v })} />,
 
     deadline: (
       <DateCell value={t.due_date} editable={editable} hint={lockedHint} icon={faBullseye} overdue={isOverdue(t)}
         extra={(() => { const d = dueLabel(t); return d && t.due_date ? d.replace("Due ", "") : null; })()}
-        min={t.planned_date ?? undefined}
-        onChange={(v) => {
-          if (v && t.planned_date && v < t.planned_date) { toast.error(`The deadline cannot be before the scheduled day (${fmtDay(t.planned_date)})`); return; }
-          save({ due_date: v });
-        }} />
+        onChange={(v) => save({ due_date: v })} />
     ),
 
     priority: (
@@ -465,12 +438,29 @@ function TitleCell({ task: t, editable, lockedHint, onOpen, onRename }: { task: 
 }
 
 /** A cell that opens a menu of choices, or just shows its value when it cannot be changed. */
-function Menu({ editable, hint, trigger, children, keepOpen, wide }: { editable: boolean; hint?: string; trigger: React.ReactNode; children: React.ReactNode; keepOpen?: boolean; wide?: boolean }) {
+/** Assignee cell: a searchable list, several people can be ticked. */
+function PeopleCell({ editable, hint, trigger, people, selected, meId, heading, onToggle }: {
+  editable: boolean; hint?: string; trigger: React.ReactNode; people: TaskMember[]; selected: string[]; meId: string | null; heading: React.ReactNode; onToggle: (id: string, on: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!editable) return <div className={cellBtn(false)} title={hint}>{trigger}</div>;
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger className={cellBtn(true)}>{trigger}</PopoverTrigger>
+      <PopoverContent align="start" className="w-64 p-0" onCloseAutoFocus={(e) => e.preventDefault()}>
+        <PeopleList people={people} selected={new Set(selected)} meId={meId} onToggle={onToggle} onDone={() => setOpen(false)}
+          heading={<p className="px-3 pt-2 text-[11px] text-muted-foreground">{heading}</p>} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function Menu({ editable, hint, trigger, children }: { editable: boolean; hint?: string; trigger: React.ReactNode; children: React.ReactNode }) {
   if (!editable) return <div className={cellBtn(false)} title={hint}>{trigger}</div>;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className={cellBtn(true)}>{trigger}</DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className={cn("max-h-80 overflow-y-auto", wide ? "w-64" : "w-52")} onCloseAutoFocus={keepOpen ? (e) => e.preventDefault() : undefined}>
+      <DropdownMenuContent align="start" className="max-h-80 w-52 overflow-y-auto">
         {children}
       </DropdownMenuContent>
     </DropdownMenu>

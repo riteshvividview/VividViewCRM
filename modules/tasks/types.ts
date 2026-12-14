@@ -12,16 +12,6 @@ export interface TaskType {
   position: number;
 }
 export type LinkedEntityType = "lead" | "deal" | "contact" | "company" | null;
-export type RecurringPattern = "daily" | "workdays" | "weekly" | "biweekly" | "monthly" | "yearly" | null;
-
-export const RECURRING_OPTIONS: { value: Exclude<RecurringPattern, null>; label: string }[] = [
-  { value: "daily", label: "Every day" },
-  { value: "workdays", label: "Every workday (Mon–Fri)" },
-  { value: "weekly", label: "Every week" },
-  { value: "biweekly", label: "Every 2 weeks" },
-  { value: "monthly", label: "Every month" },
-  { value: "yearly", label: "Every year" },
-];
 
 /** Bordio-style task colours (card accent). */
 export const TASK_COLORS = ["#ef4444", "#f97316", "#f59e0b", "#10b981", "#06b6d4", "#3b82f6", "#8b5cf6", "#ec4899", "#64748b"];
@@ -145,6 +135,8 @@ export interface TaskProjectListItem {
   archived_at: string | null;
   owner_id?: string | null;
   key?: string | null;
+  /** Id of the brand's logo in Brand Assets. */
+  logo?: string | null;
   task_count?: number;
   open_count?: number;
   people_count?: number;
@@ -179,7 +171,6 @@ export interface Task {
   linked_entity_name: string | null;
   parent_task_id: string | null;
   sub_tasks: SubTask[];
-  recurring_pattern: RecurringPattern;
   tags: string[];
   project_id: string | null;
   board_id: string | null;
@@ -187,7 +178,6 @@ export interface Task {
   /** The day the task is planned for in the weekly planner (null = waiting list). */
   planned_date: string | null;
   color: string | null;
-  recurrence_parent_id: string | null;
   type_id: string | null;
   type: { id: string; name: string; color: string } | null;
   /** Sequential number in the workspace, shown as KEY-123. */

@@ -15,6 +15,7 @@ import { fileIcon } from "./task-files";
 import { createClient } from "@/lib/supabase/client";
 import { formatMomentDay, formatTime } from "@/lib/user-prefs";
 import { Linkify } from "../lib/links";
+import { matchPeople } from "../lib/people";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -138,6 +139,8 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly,
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  /** The highlighted person in the @ list. */
+  const [mentionAt, setMentionAt] = useState(0);
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -307,7 +310,8 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly,
     }
     const caret = inputRef.current?.selectionStart ?? v.length;
     const m = /(?:^|\s)@([\w ]{0,20})$/.exec(v.slice(0, caret));
-    setMentionQuery(m ? m[1].toLowerCase() : null);
+    setMentionQuery(m ? m[1] : null);
+    setMentionAt(0);
   }
 
   function insertMention(m: TaskMember) {
@@ -315,10 +319,11 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly,
     const before = text.slice(0, caret).replace(/@([\w ]{0,20})$/, `@${m.full_name} `);
     setText(before + text.slice(caret));
     setMentionQuery(null);
-    inputRef.current?.focus();
+    // The cursor goes right after the name, also when it was added in the middle of a message.
+    requestAnimationFrame(() => { inputRef.current?.focus(); inputRef.current?.setSelectionRange(before.length, before.length); });
   }
 
-  const suggestions = mentionQuery === null ? [] : members.filter((m) => !m.disabled && m.full_name.toLowerCase().includes(mentionQuery)).slice(0, 6);
+  const suggestions = mentionQuery === null ? [] : matchPeople(members.filter((m) => !m.disabled), mentionQuery).slice(0, 6);
 
   let lastDay = "";
   return (
@@ -416,8 +421,9 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly,
       {!readOnly && <div className="relative border-t p-3">
         {suggestions.length > 0 && (
           <div className="absolute bottom-full left-3 mb-1 w-56 overflow-hidden rounded-lg border bg-popover shadow-lg">
-            {suggestions.map((m) => (
-              <button key={m.id} onClick={() => insertMention(m)} className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-muted">
+            {suggestions.map((m, i) => (
+              <button key={m.id} type="button" data-active={i === mentionAt || undefined} onMouseMove={() => setMentionAt(i)} onClick={() => insertMention(m)}
+                className={cn("flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm", i === mentionAt && "bg-accent text-accent-foreground")}>
                 <Avatar m={m} size={20} />{m.full_name}
               </button>
             ))}
@@ -438,8 +444,15 @@ export function TaskChat({ taskId, members, currentUserId, refreshKey, readOnly,
             ref={inputRef} rows={1} value={text} placeholder="Type a message…"
             onChange={(e) => onChangeText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !suggestions.length) { e.preventDefault(); send(); }
-              if (e.key === "Escape") setMentionQuery(null);
+              if (e.nativeEvent.isComposing) return;
+              if (suggestions.length) {
+                const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+                if (step) { e.preventDefault(); setMentionAt((i) => (i + step + suggestions.length) % suggestions.length); return; }
+                if ((e.key === "Enter" && !e.shiftKey) || (e.key === "Tab" && !e.shiftKey)) { e.preventDefault(); insertMention(suggestions[mentionAt] ?? suggestions[0]); return; }
+                // Closes the list only, not the task.
+                if (e.key === "Escape") { e.preventDefault(); setMentionQuery(null); return; }
+              }
+              if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
             }}
             className="block max-h-32 min-h-[40px] w-full resize-none bg-transparent px-3 pt-2.5 text-[13px] focus:outline-none"
           />
