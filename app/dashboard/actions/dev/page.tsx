@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faCode, faBug, faToggleOn, faDatabase, faArrowsRotate, faCheck, faRotateLeft, faTrashCan, faSpinner,
-  faUserShield, faCircleExclamation, faArrowUpRightFromSquare, faBullhorn,
+  faUserShield, faCircleExclamation, faArrowUpRightFromSquare, faBullhorn, faUserPen,
 } from "@fortawesome/free-solid-svg-icons";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { NewFeature } from "@/components/dev/new-feature";
+import { CreatorChanges } from "@/components/dev/creator-changes";
 import { switchOffNow } from "@/lib/game/online";
 
 interface Person { id: string; name: string; email: string; role: string; disabled: boolean; game_notify?: { off: boolean; locked: boolean } }
@@ -31,7 +32,7 @@ interface Db {
 }
 interface Data { me: string; people: Person[]; features: Feature[]; reports: Report[]; db: Db | null }
 
-type Tab = "reports" | "features" | "new" | "database" | "console";
+type Tab = "reports" | "features" | "new" | "creators" | "database" | "console";
 const DB_LIMIT = 500 * 1024 * 1024; // Supabase free plan database space
 const CONN_LIMIT = 60; // max_connections on the current Supabase plan
 
@@ -75,6 +76,7 @@ export default function DevConsolePage() {
     { id: "reports", label: "Reports", icon: faBug, badge: open },
     { id: "features", label: "Features", icon: faToggleOn },
     { id: "new", label: "New Feature", icon: faBullhorn },
+    { id: "creators", label: "Created by", icon: faUserPen },
     { id: "database", label: "Database", icon: faDatabase },
     { id: "console", label: "Console owner", icon: faUserShield },
   ];
@@ -91,7 +93,7 @@ export default function DevConsolePage() {
         </Button>
       </div>
 
-      <div className="flex gap-1 overflow-x-auto border-b">
+      <div className="flex gap-1 overflow-x-auto overflow-y-hidden border-b">
         {tabs.map((t) => (
           <button key={t.id} onClick={() => setTab(t.id)}
             className={cn("-mb-px flex items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium transition-colors",
@@ -110,6 +112,8 @@ export default function DevConsolePage() {
         <Features data={data} reload={() => load()} />
       ) : tab === "new" ? (
         <NewFeature people={data.people} />
+      ) : tab === "creators" ? (
+        <CreatorChanges />
       ) : tab === "database" ? (
         <Database db={data.db} />
       ) : (

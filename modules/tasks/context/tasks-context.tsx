@@ -312,6 +312,7 @@ export function TasksProvider({ children }: { children: ReactNode }) {
         projects={projects}
         currentUserId={currentUserId}
         isLead={isLead}
+        readOnly={readOnly}
         canDelete={selectedTask ? value.canDelete(selectedTask) : false}
         onTypesChange={() => { refreshTypes(); fetchTasks(); }}
         onAddAssignees={(id, p) => { value.addAssignees(id, p); }}

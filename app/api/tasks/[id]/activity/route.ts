@@ -11,7 +11,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   const { id } = await params;
   const admin = adminClient();
 
-  const { data: task } = await admin.from("tasks").select("id").eq("id", id).eq("workspace_id", ctx.workspaceId).maybeSingle();
+  const { data: task } = await admin.from("tasks").select("id, created_by").eq("id", id).eq("workspace_id", ctx.workspaceId).maybeSingle();
   if (!task || !(await canReadTask(admin, ctx, id))) return NextResponse.json({ error: "Task not found" }, { status: 404 });
 
   const { data: entries, error } = await admin
@@ -21,6 +21,9 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     .eq("workspace_id", ctx.workspaceId)
     .order("created_at", { ascending: false });
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+
+  // "Created this task" always names the current creator (it can be changed).
+  if (task.created_by) for (const e of entries ?? []) if (e.action === "created") e.actor_id = task.created_by;
 
   const userIds = new Set<string>();
   for (const e of entries ?? []) {

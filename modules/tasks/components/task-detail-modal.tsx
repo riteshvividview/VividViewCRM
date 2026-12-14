@@ -21,7 +21,8 @@ import { STATUS_CONFIG } from "../types";
 import { Linkify } from "../lib/links";
 import { DateInput } from "./date-input";
 import { columnOfStatus, isBroken } from "../lib/columns";
-import { AssigneePicker, AssigneeAvatar } from "./assignee-picker";
+import { AssigneePicker } from "./assignee-picker";
+import { CreatorPicker } from "./creator-picker";
 import { BrandPicker } from "./brand-picker";
 import { RichTextEditor } from "./rich-text-editor";
 import { TaskStatusTime } from "./task-status-time";
@@ -57,6 +58,8 @@ interface Props {
   currentUserId: string | null;
   /** CEO and team leads: may delete any task and manage types. */
   isLead: boolean;
+  /** Someone with view-only access to Tasks. */
+  readOnly: boolean;
   canDelete: boolean;
   onTypesChange: () => void;
   onAddAssignees: (id: string, payload: { user_ids?: string[]; team_id?: string }) => void;
@@ -91,11 +94,12 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 /** Task view: details and the three file sections on the left, chat on the right. */
 // Locked fields: stop every click and key from reaching the pickers, so no menu opens.
-const stopEvent = (e: React.SyntheticEvent) => { e.preventDefault(); e.stopPropagation(); };
+// (Except what works on a locked task too: who created it.)
+const stopEvent = (e: React.SyntheticEvent) => { if ((e.target as HTMLElement).closest?.("[data-always-on]")) return; e.preventDefault(); e.stopPropagation(); };
 const blockInput = { onPointerDownCapture: stopEvent, onMouseDownCapture: stopEvent, onClickCapture: stopEvent, onKeyDownCapture: stopEvent, onTouchStartCapture: stopEvent };
 
 export function TaskDetailModal(props: Props) {
-  const { task, open, onClose, onUpdate, onDelete, onDuplicate, onRefresh, members, teams, knownColumns, fields, types, projects, currentUserId, isLead, canDelete: canDeleteProp } = props;
+  const { task, open, onClose, onUpdate, onDelete, onDuplicate, onRefresh, members, teams, knownColumns, fields, types, projects, currentUserId, isLead, readOnly, canDelete: canDeleteProp } = props;
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -380,9 +384,7 @@ export function TaskDetailModal(props: Props) {
                 </Row>}
                 <div className="col-span-full my-2 border-t" />
                 <Row label="Created by">
-                  <span className="flex items-center gap-2 px-2 text-[13px] font-medium">
-                    {task.reporter ? <><AssigneeAvatar member={task.reporter} size="xs" />{task.reporter.id === currentUserId ? "Me" : task.reporter.full_name}</> : "—"}
-                  </span>
+                  <CreatorPicker key={task.id} task={task} members={members} currentUserId={currentUserId} editable={isLead && !viewOnly && !readOnly} onChanged={() => onRefresh(task.id)} />
                 </Row>
                 <Row label="Assignee">
                   <div className="px-2">
@@ -422,7 +424,7 @@ export function TaskDetailModal(props: Props) {
               </fieldset>
             </div>
 
-            <TaskStatusTime key={`time-${task.id}`} taskId={task.id} refreshKey={`${task.status}|${task.hold_at ?? ""}`} />
+            <TaskStatusTime key={`time-${task.id}`} taskId={task.id} refreshKey={`${task.status}|${task.hold_at ?? ""}|${task.created_by ?? ""}`} />
 
             {/* Description */}
             {on("description", !!task.description) && <section className="border-t px-4 py-4 sm:px-6">
@@ -486,7 +488,7 @@ export function TaskDetailModal(props: Props) {
         <aside className={cn("min-h-0 w-full flex-1 flex-col bg-muted/20 md:flex-none md:shrink-0 md:border-l", layout === "sidebar" ? "md:w-[340px]" : "md:w-[400px]", pane === "chat" ? "flex" : "hidden md:flex")}>
           <TaskChat
             taskId={task.id} createdAt={task.created_at} createdBy={task.created_by} members={members} currentUserId={currentUserId} readOnly={task.can_chat === false || (held && !isCeo)} held={held && task.can_chat !== false}
-            refreshKey={[task.status, task.hold_at, task.changes_count, JSON.stringify(task.custom_fields ?? {}), task.priority, task.due_date, task.type_id, task.planned_date, task.attachment_count, task.assignees.map((a) => a.id).join(",")].join("|")}
+            refreshKey={[task.created_by, task.status, task.hold_at, task.changes_count, JSON.stringify(task.custom_fields ?? {}), task.priority, task.due_date, task.type_id, task.planned_date, task.attachment_count, task.assignees.map((a) => a.id).join(",")].join("|")}
           />
         </aside>
       </div>
