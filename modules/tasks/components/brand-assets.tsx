@@ -2,32 +2,25 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faDownload, faEye, faFolderOpen, faImage, faPalette, faPlus, faSpinner, faTrashCan, faUpload, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faDownload, faEye, faFolderOpen, faImage, faPalette, faSpinner, faTrashCan, faUpload } from "@fortawesome/free-solid-svg-icons";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { dateLocale } from "@/lib/user-prefs";
 import { formatFileSize, putWithProgress } from "../lib/upload";
+import { ColorPalette, type PaletteColor } from "./color-palette";
 import { DropZone, fileIcon } from "./task-files";
 
 interface Asset {
   id: string; file_name: string; size_bytes: number | null; mime_type: string | null; created_at: string;
   url: string | null; download_url: string | null; by: string | null; can_delete: boolean;
 }
-interface Color { id: string; hex: string; name: string | null }
-interface Data { logo: Asset | null; files: Asset[]; colors: Color[]; can_add: boolean; can_manage: boolean }
+interface Data { logo: Asset | null; files: Asset[]; colors: PaletteColor[]; can_add: boolean; can_manage: boolean }
 
 /** Compact buttons (the app's usual 44px minimum is too big here). */
 const small = "h-7 min-h-0 gap-1.5 px-2.5 text-xs [&_svg]:size-3";
-const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ");
 /** Files the browser can show itself; the rest are downloaded. */
 const viewable = (a: Asset) => /^(image\/(png|jpe?g|webp|gif|svg\+xml|avif|bmp)|application\/pdf|video\/(mp4|webm|quicktime))$/.test(a.mime_type ?? "");
-
-async function copy(text: string) {
-  try { await navigator.clipboard.writeText(text); toast.success(`Copied ${text}`); }
-  catch { toast.error("Could not copy"); }
-}
 
 /** A brand's logo, colour palette and files (brand book, letterhead, PDFs). Updates live for everyone. */
 export function BrandAssets({ projectId, brandName }: { projectId: string; brandName: string }) {
@@ -144,31 +137,12 @@ export function BrandAssets({ projectId, brandName }: { projectId: string; brand
         <section className="rounded-xl border bg-card p-4">
           <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold">
             <FontAwesomeIcon icon={faPalette} className="h-3.5 w-3.5 text-muted-foreground" />Colour palette
-            {colors.length > 0 && <span className="text-xs font-normal text-muted-foreground">Click a code to copy it</span>}
           </h3>
-          {colors.length === 0 && <p className="mb-3 text-sm text-muted-foreground">No colours yet.</p>}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-            {colors.map((c) => (
-              <div key={c.id} className="relative overflow-hidden rounded-lg border">
-                <button type="button" onClick={() => copy(c.hex)} className="block h-16 w-full" style={{ backgroundColor: c.hex }} aria-label={`Copy ${c.hex}`} title={`Copy ${c.hex}`} />
-                <div className="px-2.5 py-2">
-                  {c.name && <p className="truncate text-xs font-medium" title={c.name}>{c.name}</p>}
-                  <button type="button" onClick={() => copy(c.hex)} className="block min-h-0 font-mono text-xs hover:text-primary">{c.hex}</button>
-                  <button type="button" onClick={() => copy(`rgb(${rgb(c.hex)})`)} className="block min-h-0 font-mono text-[11px] text-muted-foreground hover:text-primary">RGB {rgb(c.hex)}</button>
-                </div>
-                {can_add && (
-                  <button type="button" title="Remove" onClick={() => remove(`?color=${c.id}`, `Remove ${c.name || c.hex} from the palette?`)} aria-label={`Remove ${c.hex}`}
-                    className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-background/90 text-foreground shadow-sm transition-colors hover:text-red-600">
-                    <FontAwesomeIcon icon={faXmark} className="h-3 w-3" />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-          {can_add && <AddColor onAdd={async (hex, name) => {
-            try { await call("POST", { action: "color", hex, name }); load(); return true; }
-            catch (e) { toast.error((e as Error).message); return false; }
-          }} />}
+          <ColorPalette colors={colors} canEdit={can_add} onRemove={(c) => remove(`?color=${c.id}`, `Remove ${c.name || c.hex} from the palette?`)}
+            onAdd={async (hex, name) => {
+              try { await call("POST", { action: "color", hex, name }); await load(); return true; }
+              catch (e) { toast.error((e as Error).message); return false; }
+            }} />
         </section>
       </div>
 
@@ -226,28 +200,5 @@ function IconButton({ label, icon, onClick, danger }: { label: string; icon: typ
     <button type="button" onClick={onClick} aria-label={label} title={label.split(" ")[0]} className={`rounded p-2 text-muted-foreground hover:bg-muted ${danger ? "hover:text-red-600" : "hover:text-foreground"}`}>
       <FontAwesomeIcon icon={icon} className="h-3.5 w-3.5" />
     </button>
-  );
-}
-
-/** Colour picker, code and optional name. */
-function AddColor({ onAdd }: { onAdd: (hex: string, name: string) => Promise<boolean> }) {
-  const [hex, setHex] = useState("#2563EB");
-  const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const full = hex.startsWith("#") ? hex : `#${hex}`;
-  const valid = /^#[0-9a-f]{6}$/i.test(full);
-  return (
-    <form className="mt-4 flex flex-wrap items-center gap-2" onSubmit={async (e) => {
-      e.preventDefault();
-      if (!valid || busy) return;
-      setBusy(true);
-      if (await onAdd(full, name)) setName("");
-      setBusy(false);
-    }}>
-      <input type="color" value={valid ? full : "#000000"} onChange={(e) => setHex(e.target.value.toUpperCase())} aria-label="Pick a colour" className="h-8 w-10 cursor-pointer rounded-md border bg-background p-1" />
-      <Input value={hex} onChange={(e) => setHex(e.target.value.trim().toUpperCase().slice(0, 7))} placeholder="#2563EB" aria-label="Colour code" className="h-8 w-28 font-mono text-xs" />
-      <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name (optional)" aria-label="Colour name" maxLength={40} className="h-8 w-40 text-xs" />
-      <Button type="submit" size="sm" className={`${small} h-8`} disabled={!valid || busy}><FontAwesomeIcon icon={faPlus} />Add colour</Button>
-    </form>
   );
 }
