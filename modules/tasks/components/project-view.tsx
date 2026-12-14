@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faSquareCheck, faCalendar, faNoteSticky, faUser, faFolderOpen } from "@fortawesome/free-regular-svg-icons";
 import {
-  faPlus, faCheck, faTableList, faTableColumns, faEllipsis, faChevronLeft, faChevronRight, faPen, faBoxArchive, faTrashCan, faSpinner, faXmark, faWrench, faLock, faClockRotateLeft,
+  faPlus, faCheck, faTableList, faTableColumns, faEllipsis, faChevronLeft, faChevronRight, faPen, faBoxArchive, faTrashCan, faSpinner, faXmark, faLock, faClockRotateLeft,
 } from "@fortawesome/free-solid-svg-icons";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -26,7 +26,7 @@ import { AssigneePicker } from "./assignee-picker";
 import { StatusIcon } from "./task-icons";
 import type { BoardColumn, Task, TaskMember, TaskStatus } from "../types";
 import { STATUS_CONFIG, TASK_COLORS, canBeAssigned } from "../types";
-import { isBroken, lockedStatus } from "../lib/columns";
+import { lockedStatus } from "../lib/columns";
 import { initials } from "../lib/bordio";
 import { cn } from "@/lib/utils";
 
@@ -170,16 +170,11 @@ export function ProjectView({ projectId }: { projectId: string }) {
   if (error) return <p className="py-16 text-center text-sm text-muted-foreground">{error}</p>;
   if (!project) return <div className="flex justify-center py-24"><FontAwesomeIcon icon={faSpinner} spin className="text-muted-foreground" /></div>;
 
-  // "Counts as": custom columns only. A standard column that was changed can be put back.
+  // "Counts as": custom columns only.
   const countsAs = (c: BoardColumn) => {
     const locked = lockedStatus(c, columns);
     const n = projectTasks.filter((t) => t.board_column_id === c.id).length;
     const set = (k: TaskStatus, ask: string) => { if (!n || window.confirm(ask)) colRun("", "PATCH", { id: c.id, status_key: k }); };
-    if (locked && isBroken(c)) return (
-      <DropdownMenuItem onSelect={() => set(locked, `"${c.name}" will count as ${STATUS_CONFIG[locked].label} again, and every task in this column goes back to ${STATUS_CONFIG[locked].label}. Continue?`)}>
-        <FontAwesomeIcon icon={faWrench} className="mr-2 h-3 w-3 text-amber-600" />Fix: count as {STATUS_CONFIG[locked].label}
-      </DropdownMenuItem>
-    );
     if (locked) return (
       <DropdownMenuLabel className="flex items-center text-[11px] font-normal text-muted-foreground" title="The standard columns always keep their meaning">
         <FontAwesomeIcon icon={faLock} className="mr-2 h-3 w-3" />Counts as {STATUS_CONFIG[locked].label}

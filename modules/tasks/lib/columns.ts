@@ -34,6 +34,3 @@ export function columnOfStatus<T extends Col>(columns: T[], status: TaskStatus):
   return columns.find((c) => c.status_key === status && standardStatus(c.name) === status)
     ?? columns.find((c) => c.status_key === status && !isBroken(c));
 }
-
-export const brokenMessage = (name: string) =>
-  `"${name}" is set up wrong in this brand, so tasks can't move there. A team lead can fix it: open the brand's board, click the three dots on "${name}" and choose Fix.`;

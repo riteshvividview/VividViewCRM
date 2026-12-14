@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { COLUMN_SELECT, ensureProjectBoard, type StatusKey } from "../../../_lib/board";
+import { COLUMN_HISTORY, COLUMN_SELECT, ensureProjectBoard, type StatusKey } from "../../../_lib/board";
 import { loadProject } from "../../_lib";
 import { STATUS_CONFIG } from "@/modules/tasks/types";
 import { lockedStatus, standardStatus } from "@/modules/tasks/lib/columns";
@@ -11,12 +11,10 @@ const STATUS_KEYS: StatusKey[] = ["todo", "in_progress", "waiting", "client_chan
 
 const noManage = () => NextResponse.json({ error: "Only team leads and the CEO can change a brand's columns" }, { status: 403 });
 
-/** Who changed a brand's columns, when and how (kept in the shared audit table). */
-const HISTORY = "task_brand_column";
 type Loaded = Exclude<Awaited<ReturnType<typeof loadProject>>, { error: NextResponse }>;
 async function record({ admin, ctx, project }: Loaded, action: string, description: string, changes: Record<string, unknown> = {}) {
   const { error } = await admin.from("hr_audit_logs").insert({
-    workspace_id: ctx.workspaceId, entity_type: HISTORY, entity_id: project.id, action, description, changes, performed_by: ctx.userId,
+    workspace_id: ctx.workspaceId, entity_type: COLUMN_HISTORY, entity_id: project.id, action, description, changes, performed_by: ctx.userId,
   });
   if (error) console.error("[columns] history not saved:", error.message);
 }
@@ -28,12 +26,12 @@ export async function GET(_request: NextRequest, { params }: Params) {
   if ("error" in r) return r.error;
   if (!r.canManage) return noManage();
   const { data, error } = await r.admin.from("hr_audit_logs").select("id, description, performed_by, created_at")
-    .eq("workspace_id", r.ctx.workspaceId).eq("entity_type", HISTORY).eq("entity_id", id).order("created_at", { ascending: false }).limit(100);
+    .eq("workspace_id", r.ctx.workspaceId).eq("entity_type", COLUMN_HISTORY).eq("entity_id", id).order("created_at", { ascending: false }).limit(100);
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
   const ids = [...new Set((data ?? []).map((d) => d.performed_by).filter(Boolean))];
   const { data: people } = ids.length ? await r.admin.from("profiles").select("user_id, full_name").in("user_id", ids) : { data: [] };
   return NextResponse.json({ history: (data ?? []).map((d) => ({
-    id: d.id, text: d.description, at: d.created_at, who: people?.find((p) => p.user_id === d.performed_by)?.full_name ?? "Someone",
+    id: d.id, text: d.description, at: d.created_at, who: d.performed_by ? people?.find((p) => p.user_id === d.performed_by)?.full_name ?? "Someone" : "The app",
   })) });
 }
 
@@ -106,7 +104,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   }
   if (typeof body.color === "string") update.color = body.color;
   if (STATUS_KEYS.includes(body.status_key)) {
-    // A standard column always means the same; it can only be put back to its own status.
+    // A standard column always means the same.
     const locked = lockedStatus(col, columns);
     if (locked && body.status_key !== locked) {
       return NextResponse.json({ error: `"${col.name}" always counts as ${STATUS_CONFIG[locked].label}. This can't be changed.` }, { status: 400 });

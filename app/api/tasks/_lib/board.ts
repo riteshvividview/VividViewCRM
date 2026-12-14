@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { STANDARD_COLUMNS, brokenMessage, columnOfStatus, isBroken, standardStatus } from "@/modules/tasks/lib/columns";
+import { STATUS_CONFIG } from "@/modules/tasks/types";
+import { STANDARD_COLUMNS, columnOfStatus, isBroken, standardStatus } from "@/modules/tasks/lib/columns";
 
 export type StatusKey = "todo" | "in_progress" | "waiting" | "client_changes" | "done";
 
@@ -12,6 +13,9 @@ export interface BoardColumn {
   status_key: StatusKey;
   is_done_column: boolean;
 }
+
+/** Who changed a brand's columns, when and how (kept in the shared audit table). */
+export const COLUMN_HISTORY = "task_brand_column";
 
 export const COLUMN_SELECT = "id, board_id, name, color, position, status_key, is_done_column";
 
@@ -49,15 +53,38 @@ export async function ensureProjectBoard(
     if (inserted.error) throw new Error(inserted.error.message);
     columns = inserted.data;
   }
-  return { boardId: board!.id, columns: (columns ?? []) as BoardColumn[] };
+  let list = (columns ?? []) as BoardColumn[];
+  if (list.some(isBroken)) list = await repairColumns(admin, workspaceId, projectId, board!.id, list);
+  return { boardId: board!.id, columns: list };
 }
 
-/** A move that can't be saved because the brand's column for that status is set up wrong. */
-export class BrokenColumnError extends Error {}
-
-/** Refuses a column whose name says one status while it counts as another. */
-export function assertColumnWorks(col: BoardColumn) {
-  if (isBroken(col)) throw new BrokenColumnError(brokenMessage(col.name));
+/**
+ * A standard column ("In review") that was set to count as another status gets its meaning back by
+ * itself, so tasks can always be moved there. No task changes status: the ones in it that have the
+ * other status move to that status's own column.
+ */
+async function repairColumns(
+  admin: SupabaseClient, workspaceId: string, projectId: string, boardId: string, columns: BoardColumn[],
+): Promise<BoardColumn[]> {
+  for (const c of columns.filter(isBroken)) {
+    const means = standardStatus(c.name)!;
+    const home = await ensureStatusColumn(admin, workspaceId, boardId, columns, c.status_key);
+    const moved = await admin.from("tasks").update({ board_column_id: home.id }).eq("board_column_id", c.id).eq("status", c.status_key);
+    if (moved.error) throw new Error(moved.error.message);
+    const fixed = await admin.from("task_board_columns")
+      .update({ status_key: means, is_done_column: means === "done", updated_at: new Date().toISOString() })
+      .eq("id", c.id).eq("status_key", c.status_key).select("id");
+    if (fixed.error) throw new Error(fixed.error.message);
+    // Two people at once: only the first one writes the history line.
+    if (fixed.data.length) await admin.from("hr_audit_logs").insert({
+      workspace_id: workspaceId, entity_type: COLUMN_HISTORY, entity_id: projectId, action: "repaired", performed_by: null,
+      description: `set "${c.name}" back to counting as ${STATUS_CONFIG[means].label} (it counted as ${STATUS_CONFIG[c.status_key].label})`,
+      changes: { before: c },
+    });
+  }
+  const { data, error } = await admin.from("task_board_columns").select(COLUMN_SELECT).eq("board_id", boardId).order("position");
+  if (error) throw new Error(error.message);
+  return data as BoardColumn[];
 }
 
 /**
@@ -69,8 +96,6 @@ export async function ensureStatusColumn(
 ): Promise<BoardColumn> {
   const found = columnOfStatus(columns, status);
   if (found) return found;
-  const broken = columns.find((c) => standardStatus(c.name) === status);
-  if (broken) throw new BrokenColumnError(brokenMessage(broken.name));
 
   const order = STANDARD_COLUMNS.map((c) => c.status_key);
   const std = STANDARD_COLUMNS[order.indexOf(status)];

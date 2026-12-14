@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { standardStatus } from "@/modules/tasks/lib/columns";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext } from "../_lib/helpers";
 import { getTaskSettings } from "../_lib/settings";
@@ -14,7 +15,8 @@ async function brandColumns(workspaceId: string): Promise<Record<string, BoardCo
     .eq("workspace_id", workspaceId).is("archived_at", null).not("project_id", "is", null).order("position");
   const out: Record<string, BoardColumn[]> = {};
   for (const b of (data ?? []) as unknown as { project_id: string; task_board_columns: BoardColumn[] }[]) {
-    if (!out[b.project_id] && b.task_board_columns.length) out[b.project_id] = b.task_board_columns.sort((x, y) => x.position - y.position);
+    if (!out[b.project_id] && b.task_board_columns.length) out[b.project_id] = b.task_board_columns.sort((x, y) => x.position - y.position)
+      .map((c) => ({ ...c, status_key: standardStatus(c.name) ?? c.status_key }));
   }
   return out;
 }
