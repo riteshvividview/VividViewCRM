@@ -18,6 +18,8 @@ interface Asset {
 interface Color { id: string; hex: string; name: string | null }
 interface Data { logo: Asset | null; files: Asset[]; colors: Color[]; can_add: boolean; can_manage: boolean }
 
+/** Compact buttons (the app's usual 44px minimum is too big here). */
+const small = "h-7 min-h-0 gap-1.5 px-2.5 text-xs [&_svg]:size-3";
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ");
 /** Files the browser can show itself; the rest are downloaded. */
 const viewable = (a: Asset) => /^(image\/(png|jpe?g|webp|gif|svg\+xml|avif|bmp)|application\/pdf|video\/(mp4|webm|quicktime))$/.test(a.mime_type ?? "");
@@ -113,18 +115,23 @@ export function BrandAssets({ projectId, brandName }: { projectId: string; brand
             {logo?.url
               // eslint-disable-next-line @next/next/no-img-element
               ? <img src={logo.url} alt={`${brandName} logo`} className="max-h-full max-w-full object-contain" />
-              : <span className="text-sm text-neutral-500">No logo yet</span>}
+              : can_add
+                ? <button type="button" disabled={logoBusy} onClick={() => logoInput.current?.click()} aria-label="Choose a logo"
+                    className="-m-3 flex h-36 flex-1 flex-col items-center justify-center gap-2 text-sm text-neutral-500 transition-colors hover:bg-neutral-50 hover:text-neutral-800">
+                    <FontAwesomeIcon icon={logoBusy ? faSpinner : faImage} spin={logoBusy} className="h-5 w-5" />{logoBusy ? "Uploading" : "No logo yet"}
+                  </button>
+                : <span className="text-sm text-neutral-500">No logo yet</span>}
           </div>
           {logo && <p className="mt-2 truncate text-xs text-muted-foreground" title={logo.file_name}>{logo.file_name} · {formatFileSize(logo.size_bytes)}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
-            {logo?.download_url && <Button asChild size="sm" className="h-8"><a href={logo.download_url}><FontAwesomeIcon icon={faDownload} className="mr-1.5 h-3 w-3" />Download</a></Button>}
+            {logo?.download_url && <Button asChild size="sm" className={small}><a href={logo.download_url}><FontAwesomeIcon icon={faDownload} />Download</a></Button>}
             {can_add && (!logo || can_manage) && (
-              <Button size="sm" variant={logo ? "outline" : "default"} className="h-8" disabled={logoBusy} onClick={() => logoInput.current?.click()}>
-                <FontAwesomeIcon icon={logoBusy ? faSpinner : faUpload} spin={logoBusy} className="mr-1.5 h-3 w-3" />{logo ? "Replace" : "Upload logo"}
+              <Button size="sm" variant={logo ? "outline" : "default"} className={small} disabled={logoBusy} onClick={() => logoInput.current?.click()}>
+                <FontAwesomeIcon icon={logoBusy ? faSpinner : faUpload} spin={logoBusy} />{logo ? "Replace" : "Upload logo"}
               </Button>
             )}
             {logo?.can_delete && (
-              <Button size="sm" variant="outline" className="h-8 text-red-600 hover:text-red-600" aria-label="Delete logo" onClick={() => remove(`?asset=${logo.id}`, "Delete the logo?")}>
+              <Button size="sm" variant="outline" className={`${small} text-red-600 hover:text-red-600`} aria-label="Delete logo" onClick={() => remove(`?asset=${logo.id}`, "Delete the logo?")}>
                 <FontAwesomeIcon icon={faTrashCan} className="h-3 w-3" />
               </Button>
             )}
@@ -142,16 +149,16 @@ export function BrandAssets({ projectId, brandName }: { projectId: string; brand
           {colors.length === 0 && <p className="mb-3 text-sm text-muted-foreground">No colours yet.</p>}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
             {colors.map((c) => (
-              <div key={c.id} className="group relative overflow-hidden rounded-lg border">
+              <div key={c.id} className="relative overflow-hidden rounded-lg border">
                 <button type="button" onClick={() => copy(c.hex)} className="block h-16 w-full" style={{ backgroundColor: c.hex }} aria-label={`Copy ${c.hex}`} title={`Copy ${c.hex}`} />
                 <div className="px-2.5 py-2">
                   {c.name && <p className="truncate text-xs font-medium" title={c.name}>{c.name}</p>}
                   <button type="button" onClick={() => copy(c.hex)} className="block min-h-0 font-mono text-xs hover:text-primary">{c.hex}</button>
                   <button type="button" onClick={() => copy(`rgb(${rgb(c.hex)})`)} className="block min-h-0 font-mono text-[11px] text-muted-foreground hover:text-primary">RGB {rgb(c.hex)}</button>
                 </div>
-                {can_manage && (
-                  <button type="button" onClick={() => remove(`?color=${c.id}`, `Remove ${c.name || c.hex} from the palette?`)} aria-label={`Remove ${c.hex}`}
-                    className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-background/90 text-foreground opacity-100 shadow-sm transition-opacity focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100">
+                {can_add && (
+                  <button type="button" title="Remove" onClick={() => remove(`?color=${c.id}`, `Remove ${c.name || c.hex} from the palette?`)} aria-label={`Remove ${c.hex}`}
+                    className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-background/90 text-foreground shadow-sm transition-colors hover:text-red-600">
                     <FontAwesomeIcon icon={faXmark} className="h-3 w-3" />
                   </button>
                 )}
@@ -237,10 +244,10 @@ function AddColor({ onAdd }: { onAdd: (hex: string, name: string) => Promise<boo
       if (await onAdd(full, name)) setName("");
       setBusy(false);
     }}>
-      <input type="color" value={valid ? full : "#000000"} onChange={(e) => setHex(e.target.value.toUpperCase())} aria-label="Pick a colour" className="h-9 w-11 cursor-pointer rounded-md border bg-background p-1" />
-      <Input value={hex} onChange={(e) => setHex(e.target.value.trim().toUpperCase().slice(0, 7))} placeholder="#2563EB" aria-label="Colour code" className="h-9 w-28 font-mono" />
-      <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name (optional)" aria-label="Colour name" maxLength={40} className="h-9 w-40" />
-      <Button type="submit" size="sm" className="h-9" disabled={!valid || busy}><FontAwesomeIcon icon={faPlus} className="mr-1.5 h-3 w-3" />Add colour</Button>
+      <input type="color" value={valid ? full : "#000000"} onChange={(e) => setHex(e.target.value.toUpperCase())} aria-label="Pick a colour" className="h-8 w-10 cursor-pointer rounded-md border bg-background p-1" />
+      <Input value={hex} onChange={(e) => setHex(e.target.value.trim().toUpperCase().slice(0, 7))} placeholder="#2563EB" aria-label="Colour code" className="h-8 w-28 font-mono text-xs" />
+      <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name (optional)" aria-label="Colour name" maxLength={40} className="h-8 w-40 text-xs" />
+      <Button type="submit" size="sm" className={`${small} h-8`} disabled={!valid || busy}><FontAwesomeIcon icon={faPlus} />Add colour</Button>
     </form>
   );
 }

@@ -247,8 +247,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top bar */}
         <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3">
-          <Button className="h-9 rounded-full px-4" onClick={() => openQuickAdd({ project_id: projectId, board_column_id: firstCol?.id })}>
-            <FontAwesomeIcon icon={faPlus} className="mr-1.5 h-3.5 w-3.5" />New task
+          <Button className="h-9 min-h-0 gap-1.5 rounded-full px-4 text-[13px] [&_svg]:size-3.5" onClick={() => openQuickAdd({ project_id: projectId, board_column_id: firstCol?.id })}>
+            <FontAwesomeIcon icon={faPlus} />New task
           </Button>
           {tool === "tasks" && (
             <div className="flex rounded-full bg-muted p-1">

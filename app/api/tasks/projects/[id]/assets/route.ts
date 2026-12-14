@@ -111,7 +111,7 @@ export async function POST(request: NextRequest, { params }: Params) {
   return err("Unknown action");
 }
 
-/** DELETE ?asset= (uploader, team leads, CEO) or ?color= (team leads, CEO). */
+/** DELETE ?asset= (uploader, team leads, CEO) or ?color= (anyone who can add one). */
 export async function DELETE(request: NextRequest, { params }: Params) {
   const { id } = await params;
   const r = await loadProject(id);
@@ -119,7 +119,6 @@ export async function DELETE(request: NextRequest, { params }: Params) {
   if (r.ctx.readOnly) return readOnlyResponse();
   const color = request.nextUrl.searchParams.get("color");
   if (color) {
-    if (!r.canManage) return err("Only team leads and the CEO can remove colours", 403);
     const { error } = await r.admin.from("brand_colors").delete().eq("id", color).eq("project_id", id);
     if (error) return dbErr(error);
     syncAssets(r.ctx.workspaceId, id);
