@@ -172,7 +172,7 @@ export async function POST(request: NextRequest) {
   const workMode = body.work_mode === "work_from_home" ? "work_from_home" : attendance.work_mode;
   const checkOutMinutes = tsToISTMinutes(nowISO);
   const { status, overtime_minutes, early_leave_minutes } = computeCheckOut(
-    shift, workMinutes, checkOutMinutes, workMode, attendance.late_minutes ?? 0
+    shift, workMinutes, checkOutMinutes, workMode, attendance.late_minutes ?? 0, Math.round(rawMinutes)
   );
   const checkOutLocation = await buildPunchLocation(admin, ctx.workspaceId, body.location as PunchCoordinates | undefined, nowISO);
 

@@ -33,6 +33,7 @@ interface Shift {
   is_flexible: boolean;
   flexible_hours_per_day: number | null;
   working_days: number[];
+  saturdays_off?: number[] | null;
   break_minutes: number;
   grace_period_minutes: number;
   half_day_threshold_minutes: number;
@@ -152,6 +153,7 @@ const EMPTY_SHIFT_FORM = {
   is_flexible: false,
   flexible_hours_per_day: "8",
   working_days: [1, 2, 3, 4, 5] as number[],
+  saturdays_off: [] as number[],
   break_minutes: "60",
   grace_period_minutes: "10",
   half_day_threshold_minutes: "240",
@@ -201,6 +203,7 @@ function ShiftsTab() {
       is_flexible: shift.is_flexible,
       flexible_hours_per_day: String(shift.flexible_hours_per_day ?? 8),
       working_days: shift.working_days ?? [1, 2, 3, 4, 5],
+      saturdays_off: shift.saturdays_off ?? [],
       break_minutes: String(shift.break_minutes),
       grace_period_minutes: String(shift.grace_period_minutes),
       half_day_threshold_minutes: String(shift.half_day_threshold_minutes),
@@ -234,6 +237,7 @@ function ShiftsTab() {
         is_flexible: form.is_flexible,
         flexible_hours_per_day: form.is_flexible ? Number(form.flexible_hours_per_day) || 8 : null,
         working_days: form.working_days,
+        saturdays_off: form.working_days.includes(6) ? form.saturdays_off : [],
         break_minutes: Number(form.break_minutes) || 0,
         grace_period_minutes: Number(form.grace_period_minutes) || 0,
         half_day_threshold_minutes: Number(form.half_day_threshold_minutes) || 0,
@@ -320,7 +324,7 @@ function ShiftsTab() {
                   ? `Flexible · ${shift.flexible_hours_per_day ?? 8}h/day`
                   : `${fmtTimeOfDay(shift.start_time)} – ${fmtTimeOfDay(shift.end_time)}`}
               </p>
-              <p className="text-xs text-gray-400 mt-1">Working days: {workingDaysLabel(shift.working_days)}</p>
+              <p className="text-xs text-gray-400 mt-1">Working days: {workingDaysLabel(shift.working_days)}{shift.saturdays_off?.length ? ` (Saturdays ${shift.saturdays_off.map((n) => ["1st", "2nd", "3rd", "4th", "5th"][n - 1]).join(" and ")} off)` : ""}</p>
 
               <div className="flex flex-wrap gap-1.5 mt-3">
                 {shift.is_default && <Badge className="bg-indigo-100 text-indigo-700 text-[10px] gap-1"><Star className="h-3 w-3" />Default</Badge>}
@@ -420,6 +424,22 @@ function ShiftsTab() {
                   );
                 })}
               </div>
+              {form.working_days.includes(6) && (
+                <div className="mt-2.5">
+                  <p className="text-xs text-gray-500">Saturdays off in each month</p>
+                  <div className="flex gap-2 flex-wrap mt-1.5">
+                    {[1, 2, 3, 4, 5].map((n) => {
+                      const checked = form.saturdays_off.includes(n);
+                      return (
+                        <label key={n} className={cn("flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer", checked ? "border-indigo-300 bg-indigo-50 text-indigo-700" : "border-gray-200 text-gray-500")}>
+                          <Checkbox checked={checked} onCheckedChange={(v) => setForm((f) => ({ ...f, saturdays_off: v ? [...f.saturdays_off, n].sort() : f.saturdays_off.filter((x) => x !== n) }))} />
+                          {["1st", "2nd", "3rd", "4th", "5th"][n - 1]}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-3">

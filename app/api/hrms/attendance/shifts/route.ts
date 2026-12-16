@@ -45,6 +45,7 @@ export async function POST(request: NextRequest) {
     is_flexible: !!body.is_flexible,
     flexible_hours_per_day: body.is_flexible ? Number(body.flexible_hours_per_day) || 8 : null,
     working_days: Array.isArray(body.working_days) && body.working_days.length ? body.working_days : [1, 2, 3, 4, 5],
+    saturdays_off: Array.isArray(body.saturdays_off) ? body.saturdays_off.filter((n: unknown) => [1, 2, 3, 4, 5].includes(Number(n))).map(Number) : [],
     break_minutes: Number(body.break_minutes) || 60,
     grace_period_minutes: Number(body.grace_period_minutes) || 10,
     half_day_threshold_minutes: Number(body.half_day_threshold_minutes) || 240,

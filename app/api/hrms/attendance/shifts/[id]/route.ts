@@ -21,7 +21,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
   for (const key of [
     "name", "start_time", "end_time", "is_night_shift", "is_flexible", "flexible_hours_per_day",
-    "working_days", "break_minutes", "grace_period_minutes", "half_day_threshold_minutes",
+    "working_days", "saturdays_off", "break_minutes", "grace_period_minutes", "half_day_threshold_minutes",
     "full_day_threshold_minutes", "overtime_threshold_minutes", "is_default", "status",
   ]) {
     if (body[key] !== undefined) update[key] = body[key];

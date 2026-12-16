@@ -161,6 +161,8 @@ export interface Shift {
   is_flexible: boolean;
   flexible_hours_per_day: number | null;
   working_days: number[];
+  /** Saturdays of the month that are off even though Saturday is a working day, e.g. [2, 4]. */
+  saturdays_off?: number[] | null;
   break_minutes: number;
   grace_period_minutes: number;
   half_day_threshold_minutes: number;
@@ -331,8 +333,15 @@ export async function isOnApprovedLeave(
 export const NO_SHIFT = "Add a shift first (HRMS > Attendance > Manage Shifts). It sets the working hours and days off.";
 
 /** A weekly day off. Without a shift it is Saturday and Sunday, the same as leave counts them. */
-export function isDayOff(shift: Shift | null | undefined, dateStr: string): boolean {
-  return !(shift?.working_days?.length ? shift.working_days : [1, 2, 3, 4, 5]).includes(dayOfWeek(dateStr));
+export function isDayOff(shift: Pick<Shift, "working_days" | "saturdays_off"> | null | undefined, dateStr: string): boolean {
+  const day = dayOfWeek(dateStr);
+  if (!(shift?.working_days?.length ? shift.working_days : [1, 2, 3, 4, 5]).includes(day)) return true;
+  return day === 6 && !!shift?.saturdays_off?.includes(saturdayOfMonth(dateStr));
+}
+
+/** 1 for the first Saturday of the month, 2 for the second, and so on. */
+export function saturdayOfMonth(dateStr: string): number {
+  return Math.ceil(Number(dateStr.slice(8, 10)) / 7);
 }
 
 export function noPunchStatus(opts: {
@@ -358,7 +367,9 @@ export function computeCheckOut(
   workMinutes: number,
   checkOutMinutes: number,
   workMode: string,
-  lateMinutes: number
+  lateMinutes: number,
+  /** Check-in to check-out, breaks included. The half-day rule uses this: time in office is what counts. */
+  officeMinutes: number = workMinutes,
 ): { status: string; overtime_minutes: number; early_leave_minutes: number } {
   const overtimeMinutes = Math.max(0, workMinutes - shift.overtime_threshold_minutes);
 
@@ -374,7 +385,7 @@ export function computeCheckOut(
   }
 
   let status: string;
-  if (workMinutes < shift.half_day_threshold_minutes) status = "half_day";
+  if (officeMinutes < shift.half_day_threshold_minutes) status = "half_day";
   else if (workMode === "work_from_home") status = "work_from_home";
   else if (lateMinutes > 0) status = "late";
   else status = "present";

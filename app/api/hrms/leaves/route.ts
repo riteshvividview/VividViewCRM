@@ -11,8 +11,7 @@ export async function GET() {
   const admin = adminClient();
   let q = admin.from("hr_leave_applications").select("id, hr_employees!employee_id!inner(reporting_manager_id)", { count: "exact", head: true }).eq("workspace_id", ctx.workspaceId);
   if (isHR(ctx.role)) q = q.in("status", PENDING_STATUSES);
-  else if (ctx.employeeId) q = q.in("status", ["pending", "pending_l1"]).eq("hr_employees.reporting_manager_id", ctx.employeeId);
-  else return NextResponse.json({ pending: 0 });
+  else return NextResponse.json({ pending: 0 }); // managers see requests but don't decide them
   // Nobody decides their own leave.
   if (ctx.employeeId) q = q.neq("employee_id", ctx.employeeId);
   return NextResponse.json({ pending: (await q).count ?? 0 });
@@ -101,7 +100,8 @@ export async function POST(request: NextRequest) {
   // approval_levels: none | l1_only (manager) | l1_and_l2 (manager → HR) | l2_only (HR)
   const levels: string = leaveType.approval_levels ?? (leaveType.requires_approval ? "l1_only" : "none");
   const autoApprove = levels === "none" || !leaveType.requires_approval || rule?.approval_required === false || (hr && body.employee_id && body.employee_id !== ctx.employeeId);
-  const pendingStatus = levels === "l2_only" || !employee.reporting_manager_id ? "pending_l2" : "pending_l1";
+  // Only HR and the CEO decide leave, so every request waits for them directly.
+  const pendingStatus = "pending_l2";
   const now = new Date().toISOString();
   const { data: app, error } = await admin.from("hr_leave_applications").insert({
     workspace_id: ctx.workspaceId,

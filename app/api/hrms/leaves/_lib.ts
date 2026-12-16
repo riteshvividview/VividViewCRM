@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { dayOfWeek, getActiveShift } from "../attendance/_lib/helpers";
+import { getActiveShift, isDayOff } from "../attendance/_lib/helpers";
 import { notifyUsers } from "../attendance/_lib/notifications";
 
 export const PENDING_STATUSES = ["pending", "pending_l1", "pending_l2"];
@@ -37,11 +37,10 @@ export async function countLeaveDays(
     admin.from("hr_employees").select("department_id").eq("id", employeeId).maybeSingle(),
     admin.from("hr_holidays").select("date, department_ids").eq("workspace_id", workspaceId).gte("date", from).lte("date", to),
   ]);
-  const workingDays = shift?.working_days?.length ? shift.working_days : [1, 2, 3, 4, 5];
   const holidays = new Set((hols ?? [])
     .filter((h) => !h.department_ids?.length || (!!emp?.department_id && h.department_ids.includes(emp.department_id)))
     .map((h) => String(h.date).slice(0, 10)));
-  const counts = (d: string) => (leaveType.weekends_counted || workingDays.includes(dayOfWeek(d))) && (leaveType.holidays_counted || !holidays.has(d));
+  const counts = (d: string) => (leaveType.weekends_counted || !isDayOff(shift, d)) && (leaveType.holidays_counted || !holidays.has(d));
 
   let dates = all.filter(counts);
   if (leaveType.sandwich_rule && dates.length > 1) {

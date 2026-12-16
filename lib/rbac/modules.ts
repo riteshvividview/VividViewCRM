@@ -206,10 +206,10 @@ export const MODULES: Module[] = [
   {
     id: "hrms_payroll", label: "Payroll", group: "HRMS", app: "hrms",
     routePrefixes: ["/dashboard/hrms/payroll"],
-    defaultRoles: ["super_admin", "hr", "employee"],
+    defaultRoles: ["super_admin", "hr", "team_lead", "employee"],
     nav: { groupId: "hrms_time", groupLabel: "Time & Pay", items: [
       { id: "payroll", href: "/dashboard/hrms/payroll", icon: "Banknote", label: "Payroll",
-        roleLabels: { employee: "My Payslips" } },
+        roleLabels: { employee: "My Payslips", team_lead: "My Payslips" } },
     ]},
   },
   {

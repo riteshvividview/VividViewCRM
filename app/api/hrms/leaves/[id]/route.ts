@@ -44,8 +44,9 @@ export async function POST(request: NextRequest, { params }: Params) {
     const hrCanDecide = ctx.role === "super_admin" || (hr && !applicantIsHR);
     // L1 (pending / pending_l1): reporting manager or HR. L2 (pending_l2): HR only.
     const atL2 = leave.status === "pending_l2";
-    const allowed = !isOwn && (hrCanDecide || (!atL2 && isManager && !applicantIsHR));
-    if (!allowed) return NextResponse.json({ error: atL2 ? "This request is awaiting HR approval" : "You are not allowed to decide this request" }, { status: 403 });
+    // Only HR and the CEO decide leave. Managers can see the request and reply, not decide.
+    const allowed = !isOwn && hrCanDecide;
+    if (!allowed) return NextResponse.json({ error: "Only HR or the CEO can decide leave requests" }, { status: 403 });
     if (action === "reject" && !reason) return NextResponse.json({ error: "A reason is required to reject" }, { status: 400 });
 
     // Manager approval on a two-level leave type forwards it to HR instead of finalising.

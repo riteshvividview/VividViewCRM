@@ -179,7 +179,7 @@ function LeaveCard({
     showActions && !mine && isPending && (
       currentRole === "super_admin"
         ? true
-        : (currentRole === "hr" || (currentRole === "team_lead" && leave.status !== "pending_l2")) && !isApplicantHRLevel
+        : currentRole === "hr" && !isApplicantHRLevel
     );
 
   return (

@@ -203,7 +203,7 @@ export async function runAttendanceProcessing(
           const rawMinutes = Math.max(0, (new Date(existing.check_out).getTime() - new Date(existing.check_in).getTime()) / 60000);
           const workMinutes = Math.max(0, Math.round(rawMinutes - totalBreakMinutes));
           const checkOutMinutes = tsToISTMinutes(existing.check_out);
-          const { status, overtime_minutes, early_leave_minutes } = computeCheckOut(shift, workMinutes, checkOutMinutes, existing.work_mode, late_minutes);
+          const { status, overtime_minutes, early_leave_minutes } = computeCheckOut(shift, workMinutes, checkOutMinutes, existing.work_mode, late_minutes, Math.round(rawMinutes));
 
           updates.push({
             id: existing.id,
