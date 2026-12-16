@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
   let query = admin
     .from("hr_attendance_exceptions")
     .select(
-      "*, hr_employees(employee_code, designation, profiles(full_name, avatar_url)), hr_attendance(date, status, check_in, check_out, late_minutes, early_leave_minutes, overtime_minutes)"
+      "*, hr_employees(employee_code, designation, full_name, profiles(full_name, avatar_url)), hr_attendance(date, status, check_in, check_out, late_minutes, early_leave_minutes, overtime_minutes)"
     )
     .eq("workspace_id", ctx.workspaceId)
     .order("date", { ascending: false })

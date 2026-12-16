@@ -52,7 +52,7 @@ export default function NewEmployeePage() {
       if (!profile?.workspace_id) return;
       const { data: depts } = await supabase.from("hr_departments").select("id, name").eq("workspace_id", profile.workspace_id).order("name");
       setDepartments(depts ?? []);
-      const { data: emps } = await supabase.from("hr_employees").select("id, employee_code, profiles(full_name)")
+      const { data: emps } = await supabase.from("hr_employees").select("id, employee_code, full_name, profiles(full_name)")
         .eq("workspace_id", profile.workspace_id).eq("status", "active").order("employee_code");
       setManagers((emps ?? []).map((e) => {
         const p = (Array.isArray(e.profiles) ? e.profiles[0] : e.profiles) as { full_name?: string } | null;

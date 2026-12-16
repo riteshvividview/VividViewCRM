@@ -14,6 +14,7 @@ interface Emp {
   designation: string | null;
   reporting_manager_id: string | null;
   department: { name: string } | null;
+  full_name?: string | null;
   profiles: { full_name: string; avatar_url: string | null } | null;
 }
 
@@ -24,7 +25,7 @@ function initials(name: string) {
 function Node({ emp, childrenOf, depth, highlight }: { emp: Emp; childrenOf: Map<string, Emp[]>; depth: number; highlight: string }) {
   const kids = childrenOf.get(emp.id) ?? [];
   const [open, setOpen] = useState(depth < 2);
-  const name = emp.profiles?.full_name ?? emp.employee_code;
+  const name = (emp.profiles?.full_name ?? emp.full_name) ?? emp.employee_code;
   const match = highlight && name.toLowerCase().includes(highlight.toLowerCase());
 
   return (
@@ -61,7 +62,7 @@ export default function OrgChartPage() {
   useEffect(() => {
     createClient()
       .from("hr_employees")
-      .select("id, employee_code, designation, reporting_manager_id, department:hr_departments!department_id(name), profiles(full_name, avatar_url)")
+      .select("id, employee_code, designation, reporting_manager_id, department:hr_departments!department_id(name), full_name, profiles(full_name, avatar_url)")
       .eq("status", "active")
       .then(({ data }) => {
         setEmps((data ?? []) as unknown as Emp[]);

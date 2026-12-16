@@ -18,7 +18,7 @@ export function useHrOptions(want: Want) {
   useEffect(() => {
     const supabase = createClient();
     if (e) {
-      supabase.from("hr_employees").select("id, employee_code, profiles(full_name)").eq("status", "active").order("employee_code")
+      supabase.from("hr_employees").select("id, employee_code, full_name, profiles(full_name)").eq("status", "active").order("employee_code")
         .then(({ data }) => setEmployees((data ?? []).map((r: { id: string; employee_code: string; profiles: unknown }) => {
           const p = Array.isArray(r.profiles) ? r.profiles[0] : r.profiles;
           return { value: r.id, label: `${(p as { full_name?: string } | null)?.full_name ?? "Unnamed"} (${r.employee_code})` };

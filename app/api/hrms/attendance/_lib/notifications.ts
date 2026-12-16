@@ -40,7 +40,7 @@ export async function notifyHR(admin: SupabaseClient, workspaceId: string, param
 /** Display name of an employee record. */
 export async function employeeName(admin: SupabaseClient, employeeId: string | null | undefined): Promise<string> {
   if (!employeeId) return "An employee";
-  const { data } = await admin.from("hr_employees").select("employee_code, profiles(full_name)").eq("id", employeeId).maybeSingle();
+  const { data } = await admin.from("hr_employees").select("employee_code, full_name, profiles(full_name)").eq("id", employeeId).maybeSingle();
   const p = data?.profiles as unknown as { full_name?: string } | { full_name?: string }[] | null | undefined;
   return (Array.isArray(p) ? p[0] : p)?.full_name ?? data?.employee_code ?? "An employee";
 }

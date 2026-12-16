@@ -32,7 +32,7 @@ export async function GET() {
   if (ctx.employeeId) await ensureYearBalances(admin, ws, year, [ctx.employeeId]);
   const [employeesRes, leavesTodayRes, holidaysRes, announcementsRes, balancesRes, myLeavesRes] = await Promise.all([
     admin.from("hr_employees")
-      .select("id, user_id, employee_code, designation, department_id, reporting_manager_id, date_of_joining, date_of_birth, status, hr_departments!department_id(name), profiles(full_name, avatar_url)")
+      .select("id, user_id, employee_code, designation, department_id, reporting_manager_id, date_of_joining, date_of_birth, status, hr_departments!department_id(name), full_name, profiles(full_name, avatar_url)")
       .eq("workspace_id", ws).in("status", ["active", "on_notice"]),
     admin.from("hr_leave_applications")
       .select("employee_id, from_date, to_date, is_half_day, hr_leave_types(name)")
@@ -58,7 +58,7 @@ export async function GET() {
   if (employeesRes.error) {
     // Fallback for databases without the personal-fields migration (no date_of_birth yet).
     const retry = await admin.from("hr_employees")
-      .select("id, user_id, employee_code, designation, department_id, reporting_manager_id, date_of_joining, status, hr_departments!department_id(name), profiles(full_name, avatar_url)")
+      .select("id, user_id, employee_code, designation, department_id, reporting_manager_id, date_of_joining, status, hr_departments!department_id(name), full_name, profiles(full_name, avatar_url)")
       .eq("workspace_id", ws).in("status", ["active", "on_notice"]);
     employeeRows = (retry.data ?? []).map((e) => ({ ...e, date_of_birth: null }));
   }

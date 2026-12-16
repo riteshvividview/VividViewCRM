@@ -38,7 +38,7 @@ export interface ResourceConfig {
   decisionStatuses?: string[];
 }
 
-const EMP = "employee:hr_employees!employee_id(id, employee_code, designation, profiles(full_name, avatar_url))";
+const EMP = "employee:hr_employees!employee_id(id, employee_code, designation, full_name, profiles(full_name, avatar_url))";
 
 export const RESOURCES: Record<string, ResourceConfig> = {
   assets: {
@@ -115,7 +115,7 @@ export const RESOURCES: Record<string, ResourceConfig> = {
   },
   reviews: {
     table: "hr_reviews",
-    select: `*, ${EMP}, reviewer:hr_employees!reviewer_employee_id(id, profiles(full_name)), cycle:hr_review_cycles(name)`,
+    select: `*, ${EMP}, reviewer:hr_employees!reviewer_employee_id(id, full_name, profiles(full_name)), cycle:hr_review_cycles(name)`,
     order: { column: "created_at", ascending: false },
     read: "own", create: "hr",
     fields: ["cycle_id", "employee_id", "reviewer_employee_id", "review_type", "rating", "strengths", "improvements", "comments", "status"],
@@ -128,7 +128,7 @@ export const RESOURCES: Record<string, ResourceConfig> = {
   },
   feedback: {
     table: "hr_feedback",
-    select: `*, ${EMP}, recipient:hr_employees!to_employee_id(id, profiles(full_name, avatar_url))`,
+    select: `*, ${EMP}, recipient:hr_employees!to_employee_id(id, full_name, profiles(full_name, avatar_url))`,
     order: { column: "created_at", ascending: false },
     read: "workspace", create: "any",
     fields: ["employee_id", "to_employee_id", "kind", "badge", "message"],

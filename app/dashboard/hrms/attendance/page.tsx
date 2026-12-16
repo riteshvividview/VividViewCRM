@@ -101,7 +101,7 @@ interface TeamRecord {
   hr_employees: {
     employee_code: string;
     designation: string;
-    profiles: { full_name: string; avatar_url: string | null } | null;
+    full_name?: string | null; profiles: { full_name: string; avatar_url: string | null } | null;
   } | null;
 }
 
@@ -120,7 +120,7 @@ interface AttendanceCorrection {
   hr_employees: {
     employee_code: string;
     designation: string | null;
-    profiles: { full_name: string; avatar_url: string | null } | null;
+    full_name?: string | null; profiles: { full_name: string; avatar_url: string | null } | null;
   } | null;
 }
 
@@ -809,7 +809,7 @@ function CalendarTab({ employeeId, isHRLevel }: { employeeId: string | null; isH
       const supabase = createClient();
       const { data } = await supabase
         .from("hr_employees")
-        .select("id, employee_code, profiles(full_name)")
+        .select("id, employee_code, full_name, profiles(full_name)")
         .eq("status", "active")
         .order("employee_code");
       setEmployees(
@@ -1149,7 +1149,7 @@ function TeamTab({ isTeamLead }: { isTeamLead: boolean }) {
 
       const { data } = await supabase
         .from("hr_attendance")
-        .select("id, employee_id, status, check_in, check_out, work_minutes, late_minutes, work_mode, hr_shifts(code), hr_employees(employee_code, designation, profiles(full_name, avatar_url))")
+        .select("id, employee_id, status, check_in, check_out, work_minutes, late_minutes, work_mode, hr_shifts(code), hr_employees(employee_code, designation, full_name, profiles(full_name, avatar_url))")
         .eq("workspace_id", profile.workspace_id)
         .eq("date", selectedDate)
         .order("check_in", { ascending: true });
@@ -1234,11 +1234,11 @@ function TeamTab({ isTeamLead }: { isTeamLead: boolean }) {
                           <Avatar className="h-8 w-8">
                             <AvatarImage src={r.hr_employees?.profiles?.avatar_url ?? undefined} />
                             <AvatarFallback className="text-xs bg-indigo-100 text-indigo-700">
-                              {initials(r.hr_employees?.profiles?.full_name ?? "?")}
+                              {initials((r.hr_employees?.profiles?.full_name ?? r.hr_employees?.full_name) ?? "?")}
                             </AvatarFallback>
                           </Avatar>
                           <div>
-                            <p className="font-medium text-gray-900">{r.hr_employees?.profiles?.full_name ?? "—"}</p>
+                            <p className="font-medium text-gray-900">{(r.hr_employees?.profiles?.full_name ?? r.hr_employees?.full_name) ?? "—"}</p>
                             <p className="text-xs text-gray-400">{r.hr_employees?.designation}</p>
                           </div>
                         </div>
@@ -1545,7 +1545,7 @@ function CorrectionsTab({ isHRLevel }: { isHRLevel: boolean }) {
             {reviewTarget && (
               <div className="text-sm text-gray-600 space-y-1">
                 <p>
-                  <span className="font-medium text-gray-900">{reviewTarget.correction.hr_employees?.profiles?.full_name ?? "—"}</span>
+                  <span className="font-medium text-gray-900">{(reviewTarget.correction.hr_employees?.profiles?.full_name ?? reviewTarget.correction.hr_employees?.full_name) ?? "—"}</span>
                   {" "}— {CORRECTION_FIELD_LABELS[reviewTarget.correction.field]} on {reviewTarget.correction.date}
                 </p>
                 <p className="text-gray-500">

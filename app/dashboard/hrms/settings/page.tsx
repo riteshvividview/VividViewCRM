@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { HRMS_FEATURES } from "@/lib/hrms/features";
 import { useShellProfile } from "@/lib/supabase/profile-context";
 import { toast } from "sonner";
+import { KekaImport } from "@/components/hrms/keka-import";
 
 const SETUP = [
   { href: "/dashboard/hrms/leaves/types", icon: CalendarOff, label: "Leave types", desc: "Days per year and the rules for each kind of leave" },
@@ -83,6 +84,12 @@ export default function HrmsSettingsPage() {
             </Link>
           ))}
         </div>
+      </section>
+
+      <section>
+        <h2 className="text-sm font-semibold">Import from Keka</h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">Copies records from Keka. Keka is only read, never changed. Days already in HRMS are kept.</p>
+        <div className="mt-3"><KekaImport /></div>
       </section>
     </div>
   );

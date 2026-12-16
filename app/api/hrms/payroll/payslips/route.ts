@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
   const runId = request.nextUrl.searchParams.get("run_id");
   let query = adminClient()
     .from("hr_payslips")
-    .select("*, employee:hr_employees!employee_id(id, employee_code, designation, pan_number, uan_number, bank_name, bank_account_number, profiles(full_name))")
+    .select("*, employee:hr_employees!employee_id(id, employee_code, designation, pan_number, uan_number, bank_name, bank_account_number, full_name, profiles(full_name))")
     .eq("workspace_id", ctx.workspaceId)
     .order("year", { ascending: false })
     .order("month", { ascending: false });

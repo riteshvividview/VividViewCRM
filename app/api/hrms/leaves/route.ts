@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
   }
 
   const [{ data: employee }, { data: leaveType }] = await Promise.all([
-    admin.from("hr_employees").select("id, user_id, reporting_manager_id, status, gender, profiles(full_name)")
+    admin.from("hr_employees").select("id, user_id, reporting_manager_id, status, gender, full_name, profiles(full_name)")
       .eq("id", employeeId).eq("workspace_id", ctx.workspaceId).maybeSingle(),
     admin.from("hr_leave_types").select("*").eq("id", body.leave_type_id ?? "").eq("workspace_id", ctx.workspaceId).maybeSingle(),
   ]);

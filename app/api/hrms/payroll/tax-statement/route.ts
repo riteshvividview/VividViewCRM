@@ -21,7 +21,7 @@ export async function GET(request: NextRequest) {
 
   const admin = adminClient();
   const [{ data: employee }, { data: slips }, { data: declaration }] = await Promise.all([
-    admin.from("hr_employees").select("id, employee_code, designation, pan_number, profiles(full_name)")
+    admin.from("hr_employees").select("id, employee_code, designation, pan_number, full_name, profiles(full_name)")
       .eq("id", employeeId).eq("workspace_id", ctx.workspaceId).maybeSingle(),
     admin.from("hr_payslips").select("month, year, basic_salary, hra, special_allowance, other_earnings, gross_salary, pf_employee, esi_employee, professional_tax, income_tax_tds, net_salary")
       .eq("workspace_id", ctx.workspaceId).eq("employee_id", employeeId).eq("status", "final")

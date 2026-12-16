@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
 
   let query = admin
     .from("hr_attendance_corrections")
-    .select("*, hr_employees(employee_code, designation, profiles(full_name, avatar_url))")
+    .select("*, hr_employees(employee_code, designation, full_name, profiles(full_name, avatar_url))")
     .eq("workspace_id", ctx.workspaceId)
     .order("created_at", { ascending: false })
     .limit(200);
@@ -143,7 +143,7 @@ export async function POST(request: NextRequest) {
 
   const { data: requester } = await admin
     .from("hr_employees")
-    .select("employee_code, profiles(full_name)")
+    .select("employee_code, full_name, profiles(full_name)")
     .eq("id", ctx.employeeId)
     .maybeSingle();
   const requesterName = (requester?.profiles as unknown as { full_name: string } | null)?.full_name ?? requester?.employee_code ?? "An employee";

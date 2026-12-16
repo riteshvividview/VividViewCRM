@@ -34,6 +34,7 @@ interface Department {
 
 interface Employee {
   id: string;
+  full_name?: string | null;
   profiles: { full_name: string; avatar_url: string | null } | null;
 }
 
@@ -82,7 +83,7 @@ export default function DepartmentsPage() {
         .order("name"),
       supabase
         .from("hr_employees")
-        .select("id, department_id, profiles(full_name, avatar_url)")
+        .select("id, department_id, full_name, profiles(full_name, avatar_url)")
         .eq("workspace_id", profile.workspace_id)
         .eq("status", "active"),
       supabase
@@ -355,7 +356,7 @@ export default function DepartmentsPage() {
                   <SelectItem value="none">No manager</SelectItem>
                   {employees.map((emp) => (
                     <SelectItem key={emp.id} value={emp.id}>
-                      {emp.profiles?.full_name ?? emp.id}
+                      {(emp.profiles?.full_name ?? emp.full_name) ?? emp.id}
                     </SelectItem>
                   ))}
                 </SelectContent>

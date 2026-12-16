@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
     admin
       .from("hr_attendance")
       .select(
-        "id, employee_id, status, check_in, check_out, check_in_location, check_out_location, work_mode, hr_employees(employee_code, designation, profiles(full_name, avatar_url))"
+        "id, employee_id, status, check_in, check_out, check_in_location, check_out_location, work_mode, hr_employees(employee_code, designation, full_name, profiles(full_name, avatar_url))"
       )
       .eq("workspace_id", ctx.workspaceId)
       .eq("date", date)

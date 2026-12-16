@@ -27,7 +27,7 @@ interface Employee {
   date_of_joining: string;
   user_id: string | null;
   hr_departments: { name: string } | null;
-  profiles: { full_name: string; avatar_url: string | null } | null;
+  full_name?: string | null; profiles: { full_name: string; avatar_url: string | null } | null;
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -76,7 +76,7 @@ export default function EmployeesPage() {
 
       const [empRes, deptRes] = await Promise.all([
         supabase.from("hr_employees")
-          .select("id, employee_code, designation, employment_type, status, date_of_joining, user_id, hr_departments!department_id(name), profiles(full_name, avatar_url)")
+          .select("id, employee_code, designation, employment_type, status, date_of_joining, user_id, hr_departments!department_id(name), full_name, profiles(full_name, avatar_url)")
           .eq("workspace_id", profile.workspace_id)
           .order("date_of_joining", { ascending: false }),
         supabase.from("hr_departments")
@@ -102,7 +102,7 @@ export default function EmployeesPage() {
       const res = await fetch(`/api/hrms/employees/${removeTarget.id}`, { method: "DELETE" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Could not update the employee");
-      toast.success(`${removeTarget.profiles?.full_name ?? "Employee"} marked as left`);
+      toast.success(`${(removeTarget?.profiles?.full_name ?? removeTarget?.full_name) ?? "Employee"} marked as left`);
       setEmployees((prev) => prev.map((e) => (e.id === removeTarget.id ? { ...e, status: "terminated" } : e)));
       setRemoveTarget(null);
     } catch (e: unknown) {
@@ -113,7 +113,7 @@ export default function EmployeesPage() {
   }
 
   const filtered = employees.filter((e) => {
-    const name = e.profiles?.full_name?.toLowerCase() ?? "";
+    const name = (e?.profiles?.full_name ?? e?.full_name)?.toLowerCase() ?? "";
     const code = e.employee_code.toLowerCase();
     const des  = e.designation.toLowerCase();
     const q    = search.toLowerCase();
@@ -210,12 +210,12 @@ export default function EmployeesPage() {
                           <Avatar className="h-9 w-9 shrink-0">
                             <AvatarImage src={emp.profiles?.avatar_url ?? undefined} />
                             <AvatarFallback className="text-xs bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">
-                              {initials(emp.profiles?.full_name ?? "?")}
+                              {initials((emp?.profiles?.full_name ?? emp?.full_name) ?? "?")}
                             </AvatarFallback>
                           </Avatar>
                           <div className="min-w-0">
                             <p className="font-medium text-foreground group-hover:text-purple-600 transition-colors truncate">
-                              {emp.profiles?.full_name ?? "—"}
+                              {(emp?.profiles?.full_name ?? emp?.full_name) ?? "—"}
                             </p>
                             <p className="text-xs text-muted-foreground truncate">
                               {emp.employee_code} · {emp.designation}
@@ -303,12 +303,12 @@ export default function EmployeesPage() {
                   <Avatar className="h-11 w-11 shrink-0">
                     <AvatarImage src={emp.profiles?.avatar_url ?? undefined} />
                     <AvatarFallback className="text-sm bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300 font-semibold">
-                      {initials(emp.profiles?.full_name ?? "?")}
+                      {initials((emp?.profiles?.full_name ?? emp?.full_name) ?? "?")}
                     </AvatarFallback>
                   </Avatar>
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold text-foreground text-sm truncate">
-                      {emp.profiles?.full_name ?? "—"}
+                      {(emp?.profiles?.full_name ?? emp?.full_name) ?? "—"}
                     </p>
                     <p className="text-xs text-muted-foreground truncate">
                       {emp.designation} · {emp.hr_departments?.name ?? "—"}
@@ -352,7 +352,7 @@ export default function EmployeesPage() {
             <DialogTitle>Mark as left?</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">{removeTarget?.profiles?.full_name ?? "this employee"}</span> will no longer be counted in HRMS from today. Their attendance, leave and payslips are kept, and their login still works. To switch off the login, use User Management.
+            <span className="font-medium text-foreground">{(removeTarget?.profiles?.full_name ?? removeTarget?.full_name) ?? "this employee"}</span> will no longer be counted in HRMS from today. Their attendance, leave and payslips are kept, and their login still works. To switch off the login, use User Management.
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRemoveTarget(null)} disabled={removing}>Cancel</Button>

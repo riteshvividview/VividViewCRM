@@ -43,7 +43,7 @@ interface AttendanceException {
   hr_employees: {
     employee_code: string;
     designation: string | null;
-    profiles: { full_name: string; avatar_url: string | null } | null;
+    full_name?: string | null; profiles: { full_name: string; avatar_url: string | null } | null;
   } | null;
 }
 
@@ -169,7 +169,7 @@ function ProcessTab() {
       const supabase = createClient();
       const { data } = await supabase
         .from("hr_employees")
-        .select("id, employee_code, profiles(full_name)")
+        .select("id, employee_code, full_name, profiles(full_name)")
         .eq("status", "active")
         .order("employee_code");
       setEmployees(
@@ -753,7 +753,7 @@ function ExceptionsTab() {
               <p className="text-sm text-gray-500">
                 {(EXCEPTION_TYPE_CONFIG[resolveTarget.exception.exception_type]?.label ?? resolveTarget.exception.exception_type)}
                 {" "}for{" "}
-                <span className="font-medium text-gray-900">{resolveTarget.exception.hr_employees?.profiles?.full_name ?? "—"}</span>
+                <span className="font-medium text-gray-900">{(resolveTarget.exception.hr_employees?.profiles?.full_name ?? resolveTarget.exception.hr_employees?.full_name) ?? "—"}</span>
                 {" "}on {resolveTarget.exception.date}
               </p>
             )}

@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     await ensureYearBalances(admin, ctx.workspaceId, year);
     const [balances, { data: emps }] = await Promise.all([
       readBalances(admin, ctx.workspaceId, date),
-      admin.from("hr_employees").select("id, employee_code, hr_departments!department_id(name), profiles(full_name, avatar_url)")
+      admin.from("hr_employees").select("id, employee_code, hr_departments!department_id(name), full_name, profiles(full_name, avatar_url)")
         .eq("workspace_id", ctx.workspaceId).in("status", ["active", "on_notice"]).order("employee_code"),
     ]);
     return NextResponse.json({ year, balances, employees: emps ?? [] });

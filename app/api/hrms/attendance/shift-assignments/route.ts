@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
   const [employeesRes, assignmentsRes, defaultShiftRes] = await Promise.all([
     admin
       .from("hr_employees")
-      .select("id, employee_code, designation, hr_departments!department_id(name), profiles(full_name, avatar_url)")
+      .select("id, employee_code, designation, hr_departments!department_id(name), full_name, profiles(full_name, avatar_url)")
       .eq("workspace_id", ctx.workspaceId)
       .eq("status", "active")
       .order("employee_code"),

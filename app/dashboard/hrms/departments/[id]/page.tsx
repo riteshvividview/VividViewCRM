@@ -27,7 +27,7 @@ interface DepartmentDetail {
   parent_department_id: string | null;
   head_employee_id: string | null;
   parent: { name: string } | null;
-  head: { id: string; profiles: { full_name: string; avatar_url: string | null } | null } | null;
+  head: { id: string; full_name?: string | null; profiles: { full_name: string; avatar_url: string | null } | null } | null;
 }
 
 interface Employee {
@@ -36,7 +36,7 @@ interface Employee {
   designation: string;
   employment_type: string;
   status: string;
-  profiles: { full_name: string; avatar_url: string | null } | null;
+  full_name?: string | null; profiles: { full_name: string; avatar_url: string | null } | null;
 }
 
 interface OtherEmployee {
@@ -44,7 +44,7 @@ interface OtherEmployee {
   employee_code: string;
   designation: string;
   department_id: string | null;
-  profiles: { full_name: string; avatar_url: string | null } | null;
+  full_name?: string | null; profiles: { full_name: string; avatar_url: string | null } | null;
   hr_departments: { name: string } | null;
 }
 
@@ -87,11 +87,11 @@ export default function DepartmentDetailPage({ params }: { params: Promise<{ id:
 
     const [deptRes, empRes, allDeptRes, otherEmpRes] = await Promise.all([
       supabase.from("hr_departments")
-        .select("id, name, description, parent_department_id, head_employee_id, parent:hr_departments!parent_department_id(name), head:hr_employees!head_employee_id(id, profiles(full_name, avatar_url))")
+        .select("id, name, description, parent_department_id, head_employee_id, parent:hr_departments!parent_department_id(name), head:hr_employees!head_employee_id(id, full_name, profiles(full_name, avatar_url))")
         .eq("id", id)
         .single(),
       supabase.from("hr_employees")
-        .select("id, employee_code, designation, employment_type, status, profiles(full_name, avatar_url)")
+        .select("id, employee_code, designation, employment_type, status, full_name, profiles(full_name, avatar_url)")
         .eq("department_id", id)
         .eq("workspace_id", profile.workspace_id)
         .order("employee_code"),
@@ -101,7 +101,7 @@ export default function DepartmentDetailPage({ params }: { params: Promise<{ id:
         .neq("id", id)
         .order("name"),
       supabase.from("hr_employees")
-        .select("id, employee_code, designation, department_id, profiles(full_name, avatar_url), hr_departments!department_id(name)")
+        .select("id, employee_code, designation, department_id, full_name, profiles(full_name, avatar_url), hr_departments!department_id(name)")
         .eq("workspace_id", profile.workspace_id)
         .order("employee_code"),
     ]);
@@ -135,7 +135,7 @@ export default function DepartmentDetailPage({ params }: { params: Promise<{ id:
         .update({ department_id: moveTo })
         .eq("id", moveTarget.id);
       if (error) throw error;
-      toast.success(`${moveTarget.profiles?.full_name ?? "Employee"} moved to new department`);
+      toast.success(`${(moveTarget?.profiles?.full_name ?? moveTarget?.full_name) ?? "Employee"} moved to new department`);
       setMoveTarget(null);
       setMoveTo("");
       load();
@@ -184,7 +184,7 @@ export default function DepartmentDetailPage({ params }: { params: Promise<{ id:
         .update({ department_id: null })
         .eq("id", removeTarget.id);
       if (error) throw error;
-      toast.success(`${removeTarget.profiles?.full_name ?? "Employee"} removed from department`);
+      toast.success(`${(removeTarget?.profiles?.full_name ?? removeTarget?.full_name) ?? "Employee"} removed from department`);
       setRemoveTarget(null);
       load();
     } catch (e: unknown) {
@@ -216,7 +216,7 @@ export default function DepartmentDetailPage({ params }: { params: Promise<{ id:
   const addSearchQuery = addSearch.trim().toLowerCase();
   const filteredOtherEmployees = otherEmployees.filter((e) => {
     if (!addSearchQuery) return true;
-    return (e.profiles?.full_name ?? "").toLowerCase().includes(addSearchQuery)
+    return ((e?.profiles?.full_name ?? e?.full_name) ?? "").toLowerCase().includes(addSearchQuery)
       || e.employee_code.toLowerCase().includes(addSearchQuery);
   });
 
@@ -280,12 +280,12 @@ export default function DepartmentDetailPage({ params }: { params: Promise<{ id:
                   <Avatar className="h-9 w-9 shrink-0">
                     <AvatarImage src={emp.profiles?.avatar_url ?? undefined} />
                     <AvatarFallback className="text-xs bg-indigo-100 text-indigo-700">
-                      {initials(emp.profiles?.full_name ?? "?")}
+                      {initials((emp?.profiles?.full_name ?? emp?.full_name) ?? "?")}
                     </AvatarFallback>
                   </Avatar>
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-foreground group-hover:text-indigo-600 truncate">
-                      {emp.profiles?.full_name ?? "—"}
+                      {(emp?.profiles?.full_name ?? emp?.full_name) ?? "—"}
                     </p>
                     <p className="text-xs text-muted-foreground truncate">{emp.employee_code} · {emp.designation}</p>
                   </div>
@@ -319,7 +319,7 @@ export default function DepartmentDetailPage({ params }: { params: Promise<{ id:
       {/* Move to department dialog */}
       <Dialog open={!!moveTarget} onOpenChange={(o) => { if (!o) setMoveTarget(null); }}>
         <DialogContent className="sm:max-w-sm">
-          <DialogHeader><DialogTitle>Move {moveTarget?.profiles?.full_name ?? "Employee"}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Move {(moveTarget?.profiles?.full_name ?? moveTarget?.full_name) ?? "Employee"}</DialogTitle></DialogHeader>
           <div className="py-2">
             {allDepartments.length === 0 ? (
               <p className="text-sm text-muted-foreground">No other departments available.</p>
@@ -344,7 +344,7 @@ export default function DepartmentDetailPage({ params }: { params: Promise<{ id:
         <DialogContent className="sm:max-w-sm">
           <DialogHeader><DialogTitle>Remove from department?</DialogTitle></DialogHeader>
           <p className="text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">{removeTarget?.profiles?.full_name}</span> will no longer
+            <span className="font-medium text-foreground">{(removeTarget?.profiles?.full_name ?? removeTarget?.full_name)}</span> will no longer
             be assigned to {dept.name}. They will remain an active employee without a department.
           </p>
           <DialogFooter>
@@ -390,11 +390,11 @@ export default function DepartmentDetailPage({ params }: { params: Promise<{ id:
                     <Avatar className="h-8 w-8 shrink-0">
                       <AvatarImage src={emp.profiles?.avatar_url ?? undefined} />
                       <AvatarFallback className="text-xs bg-indigo-100 text-indigo-700">
-                        {initials(emp.profiles?.full_name ?? "?")}
+                        {initials((emp?.profiles?.full_name ?? emp?.full_name) ?? "?")}
                       </AvatarFallback>
                     </Avatar>
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium text-foreground truncate">{emp.profiles?.full_name ?? "—"}</p>
+                      <p className="text-sm font-medium text-foreground truncate">{(emp?.profiles?.full_name ?? emp?.full_name) ?? "—"}</p>
                       <p className="text-xs text-muted-foreground truncate">{emp.employee_code} · {emp.designation}</p>
                     </div>
                     {emp.hr_departments?.name && (

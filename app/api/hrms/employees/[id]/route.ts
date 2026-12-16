@@ -92,7 +92,7 @@ export async function DELETE(
 // HR/super_admin can read and edit anyone; an employee can read only their own record.
 
 const EMPLOYEE_SELECT =
-  "*, hr_departments!department_id(id, name), manager:hr_employees!reporting_manager_id(id, employee_code, profiles(full_name)), profiles(full_name, avatar_url, role)";
+  "*, hr_departments!department_id(id, name), manager:hr_employees!reporting_manager_id(id, employee_code, full_name, profiles(full_name)), full_name, profiles(full_name, avatar_url, role)";
 
 const EDITABLE_FIELDS = [
   "employee_code", "designation", "department_id", "reporting_manager_id", "employment_type", "status",

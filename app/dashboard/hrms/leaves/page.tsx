@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { LeaveWork } from "@/components/hrms/leave-work";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
@@ -53,7 +54,7 @@ interface LeaveApplication {
   hr_employees: {
     id: string;
     employee_code: string;
-    profiles: { full_name: string; avatar_url: string | null; role: string | null } | null;
+    full_name?: string | null; profiles: { full_name: string; avatar_url: string | null; role: string | null } | null;
   } | null;
 }
 
@@ -63,7 +64,7 @@ interface TeamLeave {
   hr_leave_types: { name: string; code: string } | null;
   hr_employees: {
     id: string;
-    profiles: { full_name: string; avatar_url: string | null } | null;
+    full_name?: string | null; profiles: { full_name: string; avatar_url: string | null } | null;
   } | null;
 }
 
@@ -186,14 +187,14 @@ function LeaveCard({
       <Avatar className="h-9 w-9 shrink-0 mt-0.5">
         <AvatarImage src={leave.hr_employees?.profiles?.avatar_url ?? undefined} />
         <AvatarFallback className="text-xs bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
-          {initials(leave.hr_employees?.profiles?.full_name ?? "?")}
+          {initials((leave.hr_employees?.profiles?.full_name ?? leave.hr_employees?.full_name) ?? "?")}
         </AvatarFallback>
       </Avatar>
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <p className="font-medium text-sm text-foreground">
-            {leave.hr_employees?.profiles?.full_name ?? "—"}
+            {(leave.hr_employees?.profiles?.full_name ?? leave.hr_employees?.full_name) ?? "—"}
           </p>
           <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium shrink-0", STATUS_STYLE[leave.status] ?? "bg-muted text-muted-foreground")}>
             {STATUS_LABEL[leave.status] ?? leave.status}
@@ -216,6 +217,13 @@ function LeaveCard({
           <p className="text-xs text-red-500 mt-1 line-clamp-2">Rejected: {leave.rejection_reason}</p>
         )}
       </div>
+
+      {/* The applicant's pending tasks and the replies between them and the approver. */}
+      {(canApprove || mine || highlight || isPending) && (
+        <div className="basis-full">
+          <LeaveWork leaveId={leave.id} mine={mine} startOpen={highlight || (canApprove && isPending)} />
+        </div>
+      )}
 
       {canApprove && (
         <div className="flex flex-col sm:flex-row gap-1.5 shrink-0">
@@ -365,7 +373,7 @@ export default function LeavesPage() {
       const eid = empRow?.id ?? null;
       setEmployeeId(eid);
 
-      const leaveSelect = "id, days_count, from_date, to_date, reason, status, is_half_day, created_at, rejection_reason, hr_leave_types(name, code, is_paid), hr_employees(id, employee_code, profiles(full_name, avatar_url, role))";
+      const leaveSelect = "id, days_count, from_date, to_date, reason, status, is_half_day, created_at, rejection_reason, hr_leave_types(name, code, is_paid), hr_employees(id, employee_code, full_name, profiles(full_name, avatar_url, role))";
 
       if (eid) {
         // Compute this week's date range (Mon–Sun)
@@ -387,7 +395,7 @@ export default function LeavesPage() {
           // Colleagues on leave this week (approved, any overlapping day)
           supabase
             .from("hr_leave_applications")
-            .select("from_date, to_date, hr_leave_types(name, code), hr_employees(id, profiles(full_name, avatar_url))")
+            .select("from_date, to_date, hr_leave_types(name, code), hr_employees(id, full_name, profiles(full_name, avatar_url))")
             .eq("workspace_id", wid)
             .eq("status", "approved")
             .lte("from_date", we)
@@ -756,7 +764,7 @@ WHERE workspace_id IS NULL;`}
                 ) : (
                   <div className="divide-y divide-border">
                     {teamOnLeave.map((t, i) => {
-                      const name = t.hr_employees?.profiles?.full_name ?? "—";
+                      const name = (t.hr_employees?.profiles?.full_name ?? t.hr_employees?.full_name) ?? "—";
                       const avatarUrl = t.hr_employees?.profiles?.avatar_url;
                       return (
                         <div key={i} className="flex items-center gap-3 px-4 py-2.5">

@@ -188,7 +188,7 @@ export default function ApplyLeavePage() {
             typesQuery,
             supabase
               .from("hr_employees")
-              .select("id, employee_code, department_id, profiles(full_name)")
+              .select("id, employee_code, department_id, full_name, profiles(full_name)")
               .eq("workspace_id", wid)
               .in("status", ["active", "on_notice"])
               .order("employee_code"),
@@ -262,7 +262,7 @@ export default function ApplyLeavePage() {
 
       const { data: leaves } = await supabase
         .from("hr_leave_applications")
-        .select("id, from_date, to_date, status, hr_leave_types(name), hr_employees(id, profiles(full_name, avatar_url))")
+        .select("id, from_date, to_date, status, hr_leave_types(name), hr_employees(id, full_name, profiles(full_name, avatar_url))")
         .in("employee_id", empIds)
         .in("status", ["approved", "pending", "pending_l1", "pending_l2"])
         .lte("from_date", effectiveTo)
@@ -271,7 +271,7 @@ export default function ApplyLeavePage() {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const mapped: TeamMember[] = (leaves ?? []).map((l: any) => ({
         id: l.hr_employees?.id ?? l.id,
-        full_name: l.hr_employees?.profiles?.full_name ?? "—",
+        full_name: (l.hr_employees?.profiles?.full_name ?? l.hr_employees?.full_name) ?? "—",
         avatar_url: l.hr_employees?.profiles?.avatar_url ?? null,
         from_date: l.from_date,
         to_date: l.to_date,
