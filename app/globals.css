@@ -377,3 +377,16 @@ html.theme-switching *::before,
 html.theme-switching *::after {
   transition: background-color 0.4s ease, border-color 0.4s ease, color 0.4s ease, fill 0.4s ease, stroke 0.4s ease, box-shadow 0.4s ease !important;
 }
+
+/* HRMS reads in Inter: calmer and tighter for numbers and tables. Other apps keep Poppins. */
+html[data-app="hrms"] body,
+html[data-app="hrms"] body :not(code):not(pre):not(kbd):not(.font-mono) {
+  font-family: var(--font-inter), "Inter", system-ui, sans-serif;
+  font-feature-settings: "cv11", "ss01";
+}
+
+/* HRMS uses a calmer, deeper violet for buttons and links. */
+html[data-app="hrms"]:not(.dark):not([data-accent]) {
+  --primary: 245 45% 45%;
+  --ring: 245 45% 45%;
+}

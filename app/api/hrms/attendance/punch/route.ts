@@ -59,6 +59,12 @@ export async function POST(request: NextRequest) {
 
   if (action === "check_in") {
     if (attendance?.check_in) return NextResponse.json({ error: "Already checked in today" }, { status: 400 });
+    // From a phone, clocking in needs the live location.
+    const loc = body.location as PunchCoordinates | undefined;
+    const fromPhone = body.source === "mobile" || /Android|iPhone|iPad|iPod|Mobile/i.test(request.headers.get("user-agent") ?? "");
+    if (fromPhone && (!loc || typeof loc.latitude !== "number" || typeof loc.longitude !== "number")) {
+      return NextResponse.json({ error: "Turn on location to clock in from your phone." }, { status: 400 });
+    }
 
     const shift = await resolveShiftForCheckIn(admin, ctx.workspaceId, ctx.employeeId, today, nowMinutes);
     if (!shift) return NextResponse.json({ error: "No shift configured for your workspace" }, { status: 400 });
@@ -80,7 +86,7 @@ export async function POST(request: NextRequest) {
           work_mode: workMode,
           late_minutes,
           status,
-          source: body.source === "mobile" ? "mobile" : "web",
+          source: fromPhone ? "mobile" : "web",
         },
         { onConflict: "employee_id,date" }
       )
@@ -187,6 +193,10 @@ export async function POST(request: NextRequest) {
       early_leave_minutes,
       status,
       work_mode: workMode,
+      // Clocked out before the full day: keep the reason they gave, if any.
+      early_leave_reason: Math.round(rawMinutes) < shift.full_day_threshold_minutes
+        ? (typeof body.early_reason === "string" && body.early_reason.trim() ? body.early_reason.trim().slice(0, 500) : null)
+        : null,
       updated_at: nowISO,
     })
     .eq("id", attendance.id)

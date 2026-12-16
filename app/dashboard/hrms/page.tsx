@@ -7,6 +7,7 @@ import {
   ArrowRight, Loader2, Receipt, LifeBuoy, CalendarPlus, Inbox, CheckCircle2,
 } from "@/components/shared/fa-icons";
 import { toast } from "sonner";
+import { EarlyClockOut } from "@/components/hrms/early-clock-out";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faThumbtack } from "@fortawesome/free-solid-svg-icons";
 import { Button } from "@/components/ui/button";
@@ -33,7 +34,10 @@ interface HomeData {
   stats: null | { headcount: number; present_today: number; on_leave_today: number; new_this_month: number; open_tickets: number | null; pending_expenses: number; pending_exits: number; pending_corrections: number; pending_comp_offs: number };
   setup: null | { label: string; desc: string; href: string; done: boolean }[];
 }
-interface Punch { attendance: { check_in: string | null; check_out: string | null; status: string } | null }
+interface Punch {
+  attendance: { check_in: string | null; check_out: string | null; status: string } | null;
+  shift?: { name: string; full_day_threshold_minutes: number | null } | null;
+}
 
 // ── Small Notion-style building blocks ────────────────────────────────────────
 function initials(name: string) {
@@ -51,13 +55,23 @@ function Avatar({ p, size = 28 }: { p: { name: string; avatar_url: string | null
   );
 }
 
-function Section({ title, icon: Icon, action, children, className }: {
-  title: string; icon: React.ElementType; action?: React.ReactNode; children: React.ReactNode; className?: string;
+const TONES = {
+  violet: "bg-violet-50 text-violet-500 dark:bg-violet-500/10 dark:text-violet-300",
+  emerald: "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300",
+  amber: "bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300",
+  sky: "bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-300",
+  rose: "bg-rose-50 text-rose-500 dark:bg-rose-500/10 dark:text-rose-300",
+  indigo: "bg-indigo-50 text-indigo-500 dark:bg-indigo-500/10 dark:text-indigo-300",
+} as const;
+type Tone = keyof typeof TONES;
+
+function Section({ title, icon: Icon, action, children, className, tone = "violet" }: {
+  title: string; icon: React.ElementType; action?: React.ReactNode; children: React.ReactNode; className?: string; tone?: Tone;
 }) {
   return (
-    <section className={cn("rounded-lg border bg-card", className)}>
-      <header className="flex items-center justify-between px-4 h-11 border-b">
-        <h2 className="flex items-center gap-2 text-sm font-medium"><Icon className="h-4 w-4 text-muted-foreground" />{title}</h2>
+    <section className={cn("rounded-xl border bg-card shadow-sm", className)}>
+      <header className="flex items-center justify-between px-4 h-12 border-b">
+        <h2 className="flex items-center gap-2.5 text-sm font-semibold"><span className={cn("flex h-7 w-7 items-center justify-center rounded-lg", TONES[tone])}><Icon className="h-3.5 w-3.5" /></span>{title}</h2>
         {action}
       </header>
       <div className="p-2">{children}</div>
@@ -91,10 +105,27 @@ function greeting() {
 }
 
 // ── Clock-in card ─────────────────────────────────────────────────────────────
+const isPhone = () => typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+const clock = (d: Date) => d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const hm = (mins: number) => `${Math.floor(mins / 60)}h ${String(Math.floor(mins % 60)).padStart(2, "0")}m`;
+
+/** A fresh position. On a phone check-in needs it; elsewhere it is saved when the browser gives it. */
+function getLocation(): Promise<{ latitude: number; longitude: number; accuracy: number } | string> {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) return resolve("This browser can't share your location.");
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: p.coords.accuracy }),
+      (e) => resolve(e.code === 1 ? "Location is blocked. Allow location for this site in your browser settings, then try again." : "Could not get your location. Turn on location (GPS) and try again."),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+    );
+  });
+}
+
 function ClockCard() {
   const [punch, setPunch] = useState<Punch | null>(null);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState<Date | null>(null);
+  const [confirmEarly, setConfirmEarly] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/hrms/attendance/punch");
@@ -104,49 +135,125 @@ function ClockCard() {
   useEffect(() => {
     load();
     setNow(new Date());
-    const t = setInterval(() => setNow(new Date()), 30000);
+    const t = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(t);
   }, [load]);
 
-  async function act(action: "check_in" | "check_out") {
+  async function act(action: "check_in" | "check_out", earlyReason?: string) {
     setBusy(true);
-    const location = await new Promise<{ lat: number; lng: number; accuracy: number } | null>((resolve) => {
-      if (!navigator.geolocation) return resolve(null);
-      navigator.geolocation.getCurrentPosition(
-        (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }),
-        () => resolve(null), { timeout: 5000 },
-      );
-    });
+    const phone = isPhone();
+    const location = await getLocation();
+    if (typeof location === "string" && phone) { setBusy(false); toast.error(location); return; }
     const res = await fetch("/api/hrms/attendance/punch", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, location }),
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, location: typeof location === "string" ? null : location, source: phone ? "mobile" : "web", early_reason: earlyReason || undefined }),
     });
     const json = await res.json();
     setBusy(false);
     if (!res.ok) { toast.error(json.error ?? "Failed"); return; }
     toast.success(action === "check_in" ? "Clocked in" : "Clocked out");
+    setConfirmEarly(false);
     load();
   }
 
   const a = punch?.attendance;
+  const need = punch?.shift?.full_day_threshold_minutes || 540; // 9 hours from check-in
+  const inAt = a?.check_in ? new Date(a.check_in) : null;
+  const outBy = inAt ? new Date(inAt.getTime() + need * 60000) : null;
+  const inside = inAt && now ? Math.max(0, ((a?.check_out ? new Date(a.check_out) : now).getTime() - inAt.getTime()) / 60000) : 0;
+  const left = need - inside;
+
+  const btn = "h-11 min-w-36 rounded-xl px-5 text-sm font-semibold shadow-sm";
+  // Before clocking in, show when they would leave if they clocked in now.
+  const previewOut = now ? new Date(now.getTime() + need * 60000) : null;
+  const done = !!a?.check_out;
+
   return (
-    <section className="rounded-lg border bg-card p-4 flex flex-col justify-between gap-4">
-      <div>
-        <p className="text-xs text-muted-foreground">Time today</p>
-        <p className="text-2xl font-semibold tabular-nums mt-1" suppressHydrationWarning>
-          {now ? now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }) : "--:--"}
-        </p>
-        <p className="text-xs text-muted-foreground mt-1">
-          In {fmtTime(a?.check_in ?? null)} · Out {fmtTime(a?.check_out ?? null)}
-        </p>
+    <section className="relative isolate overflow-hidden rounded-2xl bg-white/70 p-5 shadow-[0_6px_24px_rgb(15_23_42/0.06)] backdrop-blur-xl dark:bg-white/5 sm:p-6">
+      {/* soft colour behind the glass */}
+      <div aria-hidden className="pointer-events-none absolute -left-10 -top-16 -z-10 h-48 w-48 rounded-full bg-violet-200/30 blur-3xl dark:bg-violet-500/10" />
+      <div aria-hidden className="pointer-events-none absolute -bottom-20 right-10 -z-10 h-52 w-52 rounded-full bg-slate-200/50 blur-3xl dark:bg-slate-500/10" />
+
+      {/* Small line: date, live time, shift */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span suppressHydrationWarning>{now ? now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" }) : ""}</span>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/70 px-2.5 py-1 font-medium tabular-nums text-foreground shadow-sm dark:bg-white/10" suppressHydrationWarning>
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />{now ? clock(now) : "--:--:--"}
+        </span>
+        {punch?.shift && <span>{punch.shift.name} shift</span>}
+        {inAt && !done && (
+          <span className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 font-medium text-amber-700 ring-1 ring-amber-200/70 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/20">
+            <span className="relative flex h-1.5 w-1.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75" /><span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-amber-500" /></span>
+            Not clocked out yet
+          </span>
+        )}
+        {done && (
+          <span className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+            <CheckCircle2 className="h-3 w-3" />Clocked out
+          </span>
+        )}
       </div>
-      {punch === null ? (
-        <Button size="sm" variant="outline" disabled><Loader2 className="h-4 w-4 animate-spin" /></Button>
-      ) : !a?.check_in ? (
-        <Button size="sm" onClick={() => act("check_in")} disabled={busy}><LogIn className="h-4 w-4 mr-1.5" />Clock in</Button>
-      ) : !a.check_out ? (
-        <Button size="sm" variant="outline" onClick={() => act("check_out")} disabled={busy}><LogOut className="h-4 w-4 mr-1.5" />Clock out</Button>
-      ) : (
-        <Button size="sm" variant="outline" disabled>Done for today</Button>
+
+      <div className="mt-4 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+        {/* The two times that matter */}
+        <div className="flex items-end gap-4 sm:gap-6">
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">Clocked in</p>
+            <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight sm:text-[2.5rem]">{inAt ? fmtTime(a!.check_in) : "--:--"}</p>
+          </div>
+          <ArrowRight className="mb-3 h-4 w-4 shrink-0 text-slate-300" />
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">Clocked out</p>
+            <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight sm:text-[2.5rem]">
+              {done ? fmtTime(a!.check_out) : "--:--"}
+            </p>
+            {!done && (outBy || previewOut) && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                Estimated clock-out <span className="font-semibold text-[#4338ca] dark:text-indigo-300 tabular-nums">{fmtTime((outBy ?? previewOut)!.toISOString())}</span>
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1.5 sm:items-end">
+          {punch === null ? (
+            <Button disabled className={cn(btn, "bg-white/70 text-foreground")}><Loader2 className="h-4 w-4 animate-spin" /></Button>
+          ) : !a?.check_in ? (
+            <Button onClick={() => act("check_in")} disabled={busy} className={cn(btn, "bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900")}>
+              {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <LogIn className="mr-1.5 h-4 w-4" />}Clock in
+            </Button>
+          ) : !done ? (
+            <Button onClick={() => (left > 0 ? setConfirmEarly(true) : act("check_out"))} disabled={busy}
+              className={cn(btn, left > 0 ? "bg-white/80 text-foreground hover:bg-white dark:bg-white/10" : "bg-emerald-600 text-white hover:bg-emerald-700")}>
+              {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <LogOut className="mr-1.5 h-4 w-4" />}Clock out
+            </Button>
+          ) : (
+            <Button disabled className={cn(btn, "bg-emerald-500/15 text-emerald-700 disabled:opacity-100 dark:text-emerald-300")}><CheckCircle2 className="mr-1.5 h-4 w-4" />Done for today</Button>
+          )}
+          {!a?.check_in && punch && <p className="text-xs text-muted-foreground">{isPhone() ? "Your live location is needed to clock in." : "Your location is saved when you clock in."}</p>}
+        </div>
+      </div>
+
+      {outBy && (
+        <EarlyClockOut open={confirmEarly} onOpenChange={setConfirmEarly} outBy={outBy} minutesLeft={left} busy={busy}
+          onConfirm={(reason) => act("check_out", reason)} />
+      )}
+
+      {inAt && (
+        <div className="mt-5">
+          <div className="h-2 overflow-hidden rounded-full bg-white/70 dark:bg-white/10">
+            <div className={cn("h-full rounded-full bg-gradient-to-r transition-all", left > 0 && !done ? "from-indigo-400 to-indigo-500" : "from-emerald-500 to-emerald-500")}
+              style={{ width: `${Math.min(100, (inside / need) * 100)}%` }} />
+          </div>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span><span className="font-semibold tabular-nums text-foreground">{hm(inside)}</span> in office</span>
+            {done ? null : left > 0 ? (
+              <span><span className="font-semibold tabular-nums text-foreground">{hm(left)}</span> left · leaving earlier makes today a half day</span>
+            ) : (
+              <span className="font-medium text-emerald-700">9 hours done. You can leave.</span>
+            )}
+          </div>
+        </div>
       )}
     </section>
   );
@@ -187,6 +294,8 @@ export default function HrmsHomePage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
+      {data.me && <ClockCard />}
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
@@ -215,15 +324,20 @@ export default function HrmsHomePage() {
 
       {/* First-time set-up: disappears once every step is done */}
       {data.setup && data.setup.some((x) => !x.done) && (
-        <section className="rounded-lg border bg-card">
+        <section className="rounded-xl border bg-card shadow-sm">
           <header className="border-b px-4 py-3">
-            <h2 className="text-sm font-medium">Finish setting up HRMS</h2>
-            <p className="text-xs text-muted-foreground">{data.setup.filter((x) => x.done).length} of {data.setup.length} done</p>
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-sm font-semibold">Finish setting up HRMS</h2>
+              <p className="text-xs font-medium text-muted-foreground">{data.setup.filter((x) => x.done).length} of {data.setup.length} done</p>
+            </div>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
+              <div className="h-full rounded-full bg-indigo-400" style={{ width: `${(data.setup.filter((x) => x.done).length / data.setup.length) * 100}%` }} />
+            </div>
           </header>
           <div className="grid sm:grid-cols-2 lg:grid-cols-5">
             {data.setup.map((x) => (
               <Link key={x.label} href={x.href} className="flex items-start gap-2.5 p-4 transition-colors hover:bg-muted/50">
-                {x.done ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" /> : <ArrowRight className="mt-0.5 h-4 w-4 shrink-0 text-primary" />}
+                {x.done ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" /> : <ArrowRight className="mt-0.5 h-4 w-4 shrink-0 text-indigo-500" />}
                 <span><span className={cn("block text-sm font-medium", x.done && "text-muted-foreground")}>{x.label}</span><span className="block text-xs text-muted-foreground">{x.done ? "Done" : x.desc}</span></span>
               </Link>
             ))}
@@ -234,29 +348,29 @@ export default function HrmsHomePage() {
       {/* HR: what is waiting, then today's numbers. Every item opens the right list. */}
       {data.stats && (
         <>
-          <section className="rounded-lg border bg-card">
-            <header className="flex h-11 items-center border-b px-4"><h2 className="flex items-center gap-2 text-sm font-medium"><Inbox className="h-4 w-4 text-muted-foreground" />Waiting for you</h2></header>
+          <section className="rounded-xl border bg-card shadow-sm">
+            <header className="flex h-12 items-center border-b px-4"><h2 className="flex items-center gap-2.5 text-sm font-semibold"><span className={cn("flex h-7 w-7 items-center justify-center rounded-lg", TONES.rose)}><Inbox className="h-3.5 w-3.5" /></span>Waiting for you</h2></header>
             {waiting.length === 0 ? <Empty>Nothing is waiting. You&apos;re all caught up.</Empty> : (
               <div className="divide-y">
                 {waiting.map(([label, n, href]) => (
                   <Link key={label} href={href} className="flex items-center justify-between px-4 py-3 text-sm transition-colors hover:bg-muted/50">
                     <span>{label}</span>
-                    <span className="flex items-center gap-3"><span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-primary">{n}</span><ArrowRight className="h-3.5 w-3.5 text-muted-foreground" /></span>
+                    <span className="flex items-center gap-3"><span className="rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium tabular-nums text-rose-600">{n}</span><ArrowRight className="h-3.5 w-3.5 text-muted-foreground" /></span>
                   </Link>
                 ))}
               </div>
             )}
           </section>
-          <div className="grid grid-cols-2 rounded-lg border bg-card md:grid-cols-4 md:divide-x">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {([
-              ["People", data.stats.headcount, "/dashboard/hrms/employees"],
-              ["Present today", data.stats.present_today, "/dashboard/hrms/attendance?tab=dashboard"],
-              ["On leave today", data.stats.on_leave_today, "/dashboard/hrms/leaves"],
-              ["Joined this month", data.stats.new_this_month, "/dashboard/hrms/employees"],
-            ] as [string, number, string][]).map(([label, value, href]) => (
-              <Link key={label} href={href} className="p-4 transition-colors hover:bg-muted/50">
-                <p className="text-xs text-muted-foreground">{label}</p>
-                <p className="mt-1 text-xl font-semibold tabular-nums">{value}</p>
+              ["People", data.stats.headcount, "/dashboard/hrms/employees", Users, "violet"],
+              ["Present today", data.stats.present_today, "/dashboard/hrms/attendance?tab=dashboard", CheckCircle2, "emerald"],
+              ["On leave today", data.stats.on_leave_today, "/dashboard/hrms/leaves", Plane, "amber"],
+              ["Joined this month", data.stats.new_this_month, "/dashboard/hrms/employees", UserPlus, "sky"],
+            ] as [string, number, string, React.ElementType, Tone][]).map(([label, value, href, Icon, tone]) => (
+              <Link key={label} href={href} className="flex items-center gap-3 rounded-xl border bg-card p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+                <span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl", TONES[tone])}><Icon className="h-4 w-4" /></span>
+                <span><span className="block text-xs text-muted-foreground">{label}</span><span className="block text-2xl font-semibold tabular-nums leading-tight">{value}</span></span>
               </Link>
             ))}
           </div>
@@ -274,31 +388,36 @@ export default function HrmsHomePage() {
         {/* Left column */}
         <div className="space-y-4 lg:col-span-2">
           {data.me && (
-            <div className="grid gap-4 sm:grid-cols-[200px_1fr]">
-              <ClockCard />
-              <section className="rounded-lg border bg-card">
-                <header className="flex items-center justify-between px-4 h-11 border-b">
-                  <h2 className="text-sm font-medium">Leave balance</h2>
+            <div>
+              <section className="rounded-xl border bg-card shadow-sm">
+                <header className="flex items-center justify-between px-4 h-12 border-b">
+                  <h2 className="flex items-center gap-2.5 text-sm font-semibold"><span className={cn("flex h-7 w-7 items-center justify-center rounded-lg", TONES.emerald)}><CalendarDays className="h-3.5 w-3.5" /></span>Leave balance</h2>
                   <Link href="/dashboard/hrms/leaves" className="inline-flex items-center text-xs text-muted-foreground hover:text-foreground">View all</Link>
                 </header>
                 {data.leave_balances.length === 0 ? (
                   <Empty>No leave allocated yet.</Empty>
                 ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 divide-x">
-                    {data.leave_balances.slice(0, 3).map((b) => (
-                      <div key={b.leave_type_id} className="p-4">
-                        <p className="text-xs text-muted-foreground truncate">{b.name}</p>
-                        <p className="text-xl font-semibold tabular-nums mt-1">{b.available}<span className="text-sm text-muted-foreground font-normal"> / {b.total}</span></p>
-                        {b.pending > 0 && <p className="text-xs text-muted-foreground mt-0.5">{b.pending} pending</p>}
-                      </div>
-                    ))}
+                  <div className="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3">
+                    {data.leave_balances.slice(0, 3).map((b, i) => {
+                      const bar = ["from-emerald-400 to-emerald-500", "from-indigo-300 to-indigo-400", "from-amber-300 to-amber-400"][i % 3];
+                      return (
+                        <div key={b.leave_type_id} className="rounded-lg bg-muted/40 p-3">
+                          <p className="text-xs text-muted-foreground truncate">{b.name}</p>
+                          <p className="text-2xl font-semibold tabular-nums mt-1">{b.available}<span className="text-sm text-muted-foreground font-normal"> / {b.total}</span></p>
+                          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
+                            <div className={cn("h-full rounded-full bg-gradient-to-r", bar)} style={{ width: `${b.total ? Math.min(100, (Number(b.available) / Number(b.total)) * 100) : 0}%` }} />
+                          </div>
+                          {b.pending > 0 && <p className="text-xs text-amber-600 mt-1">{b.pending} pending</p>}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </section>
             </div>
           )}
 
-          <Section title="Announcements" icon={Megaphone}
+          <Section title="Announcements" icon={Megaphone} tone="indigo"
             action={<Link href="/dashboard/hrms/announcements" className="inline-flex items-center text-xs text-muted-foreground hover:text-foreground">View all</Link>}>
             {data.announcements.length === 0 ? <Empty>No announcements.</Empty> : data.announcements.map((a) => (
               <article key={a.id} className="px-2 py-2.5 border-b last:border-0">
@@ -310,7 +429,7 @@ export default function HrmsHomePage() {
           </Section>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Section title={`Off today · ${data.on_leave_today.length}`} icon={Plane}>
+            <Section title={`Off today · ${data.on_leave_today.length}`} icon={Plane} tone="amber">
               {data.on_leave_today.length === 0 ? <Empty>Everyone&apos;s in today.</Empty> : data.on_leave_today.map((p) => (
                 <PersonRow key={p.id} p={p}
                   meta={`${p.leave_type}${p.half_day ? " · half day" : ""}${p.until !== data.today ? ` · back after ${fmtDay(p.until)}` : ""}`}
@@ -318,7 +437,7 @@ export default function HrmsHomePage() {
               ))}
             </Section>
 
-            <Section title="My team" icon={Users}>
+            <Section title="My team" icon={Users} tone="violet">
               {data.team.length === 0 ? <Empty>No team members linked yet.</Empty> : data.team.map((p) => (
                 <PersonRow key={p.id} p={p} right={p.on_leave ? "On leave" : p.is_manager ? "Manager" : undefined} />
               ))}
@@ -327,7 +446,7 @@ export default function HrmsHomePage() {
           </div>
 
           {data.my_leaves.length > 0 && (
-            <Section title="My recent leave" icon={CalendarDays}>
+            <Section title="My recent leave" icon={CalendarDays} tone="emerald">
               {data.my_leaves.map((l) => (
                 <div key={l.id} className="flex items-center justify-between px-2 py-2 text-sm border-b last:border-0">
                   <span>{l.hr_leave_types?.name ?? "Leave"} <span className="text-muted-foreground">· {fmtDay(l.from_date)}{l.to_date !== l.from_date && ` – ${fmtDay(l.to_date)}`} · {Number(l.days_count)}d</span></span>
@@ -340,19 +459,19 @@ export default function HrmsHomePage() {
 
         {/* Right column */}
         <div className="space-y-4">
-          <Section title="Birthdays" icon={Cake}>
+          <Section title="Birthdays" icon={Cake} tone="rose">
             {data.birthdays.length === 0 ? <Empty>No birthdays this week.</Empty> : data.birthdays.map((p) => (
               <PersonRow key={p.id} p={p} right={whenLabel(p.in_days)} />
             ))}
           </Section>
 
-          <Section title="Work anniversaries" icon={PartyPopper}>
+          <Section title="Work anniversaries" icon={PartyPopper} tone="amber">
             {data.anniversaries.length === 0 ? <Empty>None this week.</Empty> : data.anniversaries.map((p) => (
               <PersonRow key={p.id} p={p} meta={`${p.years} year${p.years > 1 ? "s" : ""} at the company`} right={whenLabel(p.in_days)} />
             ))}
           </Section>
 
-          <Section title="New joiners" icon={UserPlus}>
+          <Section title="New joiners" icon={UserPlus} tone="sky">
             {data.new_joiners.length === 0 ? <Empty>No one joined in the last 30 days.</Empty> : data.new_joiners.map((p) => (
               <PersonRow key={p.id} p={p} right={fmtDay(p.joined)} />
             ))}

@@ -144,7 +144,8 @@ const config: Config = {
       },
     },
   },
-  plugins: [neutralTheme],
+  // HRMS used to be shown in greys (neutralTheme). It now uses the normal colours; add neutralTheme back here to return to greys.
+  plugins: [],
 };
 
 export default config;

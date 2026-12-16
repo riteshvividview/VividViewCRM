@@ -26,6 +26,7 @@ import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import type { UserRole } from "@/types";
+import { EarlyClockOut } from "@/components/hrms/early-clock-out";
 
 // ── Shared types ────────────────────────────────────────────────────────────
 
@@ -50,6 +51,7 @@ interface PunchAttendance {
   late_minutes: number;
   overtime_minutes: number;
   early_leave_minutes: number;
+  early_leave_reason?: string | null;
   total_break_minutes: number;
   status: string;
   work_mode: string;
@@ -64,6 +66,7 @@ interface ShiftInfo {
   is_night_shift: boolean;
   is_flexible: boolean;
   working_days: number[];
+  full_day_threshold_minutes?: number;
 }
 
 interface BreakRecord {
@@ -96,6 +99,7 @@ interface TeamRecord {
   check_out: string | null;
   work_minutes: number;
   late_minutes: number | null;
+  early_leave_reason?: string | null;
   work_mode: string | null;
   hr_shifts: { code: string } | null;
   hr_employees: {
@@ -462,6 +466,7 @@ function MyAttendanceTab({ employeeId }: { employeeId: string | null }) {
   const [data, setData] = useState<{ attendance: PunchAttendance | null; shift: ShiftInfo | null; active_break: BreakRecord | null } | null>(null);
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(false);
+  const [confirmEarly, setConfirmEarly] = useState(false);
   const [now, setNow] = useState(new Date());
 
   useEffect(() => {
@@ -483,14 +488,14 @@ function MyAttendanceTab({ employeeId }: { employeeId: string | null }) {
 
   useEffect(() => { if (employeeId) load(); else setLoading(false); }, [employeeId, load]);
 
-  async function act(action: string) {
+  async function act(action: string, earlyReason?: string) {
     setActing(true);
     try {
       const location = action === "check_in" || action === "check_out" ? await getCurrentCoordinates() : null;
       const res = await fetch("/api/hrms/attendance/punch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, location }),
+        body: JSON.stringify({ action, location, early_reason: earlyReason }),
       });
       const json = await res.json();
       if (!res.ok) { toast.error(json.error ?? "Action failed"); return; }
@@ -526,6 +531,9 @@ function MyAttendanceTab({ employeeId }: { employeeId: string | null }) {
 
   const hasCheckedIn = !!attendance?.check_in;
   const hasCheckedOut = !!attendance?.check_out;
+  const needMin = shift?.full_day_threshold_minutes ?? 540;
+  const outBy = attendance?.check_in ? new Date(new Date(attendance.check_in).getTime() + needMin * 60000) : null;
+  const outLeft = outBy && !hasCheckedOut ? Math.max(0, Math.ceil((outBy.getTime() - now.getTime()) / 60000)) : 0;
 
   return (
     <div className="space-y-4">
@@ -591,12 +599,24 @@ function MyAttendanceTab({ employeeId }: { employeeId: string | null }) {
             </Button>
           )}
           {hasCheckedIn && !hasCheckedOut && (
-            <Button variant="destructive" onClick={() => act("check_out")} disabled={acting} className="gap-2">
+            <Button variant="destructive" onClick={() => (outLeft > 0 ? setConfirmEarly(true) : act("check_out"))} disabled={acting} className="gap-2">
               <LogOut className="h-4 w-4" />Check Out
             </Button>
           )}
           {hasCheckedOut && (
             <p className="text-sm text-gray-500 self-center">You&apos;ve completed your attendance for today.</p>
+          )}
+          {hasCheckedIn && !hasCheckedOut && (
+            <span className="self-center inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />Not clocked out yet
+            </span>
+          )}
+          {attendance?.early_leave_reason && (
+            <p className="w-full text-xs text-gray-500">Early clock-out reason: {attendance.early_leave_reason}</p>
+          )}
+          {outBy && (
+            <EarlyClockOut open={confirmEarly} onOpenChange={setConfirmEarly} outBy={outBy} minutesLeft={outLeft} busy={acting}
+              onConfirm={async (reason) => { await act("check_out", reason); setConfirmEarly(false); }} />
           )}
         </div>
       </div>
@@ -1149,7 +1169,7 @@ function TeamTab({ isTeamLead }: { isTeamLead: boolean }) {
 
       const { data } = await supabase
         .from("hr_attendance")
-        .select("id, employee_id, status, check_in, check_out, work_minutes, late_minutes, work_mode, hr_shifts(code), hr_employees(employee_code, designation, full_name, profiles(full_name, avatar_url))")
+        .select("id, employee_id, status, check_in, check_out, work_minutes, late_minutes, early_leave_reason, work_mode, hr_shifts(code), hr_employees(employee_code, designation, full_name, profiles(full_name, avatar_url))")
         .eq("workspace_id", profile.workspace_id)
         .eq("date", selectedDate)
         .order("check_in", { ascending: true });
@@ -1253,6 +1273,9 @@ function TeamTab({ isTeamLead }: { isTeamLead: boolean }) {
                         </span>
                         {r.status === "late" && r.late_minutes ? (
                           <span className="text-[10px] text-gray-400 ml-1">+{r.late_minutes}m</span>
+                        ) : null}
+                        {r.early_leave_reason ? (
+                          <p className="mt-1 max-w-[220px] text-[11px] text-amber-700" title={r.early_leave_reason}>Left early: {r.early_leave_reason}</p>
                         ) : null}
                       </td>
                     </tr>
