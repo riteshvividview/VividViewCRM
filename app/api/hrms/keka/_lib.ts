@@ -82,7 +82,19 @@ const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d\d-\d\d/.test(v)
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-export const PARTS = ["departments", "employees", "leave_types", "balances", "holidays", "leaves", "attendance"] as const;
+const GENDER: Record<number, string> = { 1: "male", 2: "female" };
+const MARITAL: Record<number, string> = { 0: "single", 1: "married" };
+const BLOOD: Record<number, string> = { 1: "A+", 2: "A-", 3: "B+", 4: "B-", 5: "AB+", 6: "AB-", 7: "O+", 8: "O-" };
+const EXIT: Record<number, string> = { 1: "resignation", 2: "termination" };
+const addr = (a: Record<string, unknown> | null | undefined) =>
+  a ? [a.addressLine1, a.addressLine2, a.city, a.state, a.zip].map(str).filter(Boolean).join(", ") || null : null;
+const noticeDays = (n: { noticePeriodDuration?: { unit?: number; duration?: number } } | null | undefined) => {
+  const d = n?.noticePeriodDuration;
+  if (!d?.duration) return null;
+  return Math.round(d.duration * (d.unit === 1 ? 7 : d.unit === 2 ? 30 : 1)); // 0 days, 1 weeks, 2 months
+};
+
+export const PARTS = ["departments", "employees", "leave_types", "balances", "holidays", "leaves", "attendance", "history", "salaries", "expenses"] as const;
 export type Part = (typeof PARTS)[number];
 
 export interface ImportOptions {
@@ -154,7 +166,7 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
     (data ?? []).forEach((e) => empByKeka.set(e.keka_id, e.id));
   };
   let kekaPeople: Row[] = [];
-  if (want("employees")) kekaPeople = await kekaAll<Row>("hris/employees");
+  if (want("employees") || want("history")) kekaPeople = await kekaAll<Row>("hris/employees");
 
   if (want("employees")) {
     // Match people already in the app: keka_id, then login email, then employee code.
@@ -200,6 +212,18 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
         leave_plan: str(p.leavePlanInfo?.title),
         groups: (p.groups ?? []).map((g: Row) => ({ id: g.id, title: g.title, type: g.groupType })),
         probation_end_date: day(p.probationEndDate),
+        gender: GENDER[p.gender] ?? null,
+        marital_status: MARITAL[p.maritalStatus] ?? null,
+        blood_group: BLOOD[p.bloodGroup] ?? null,
+        phone: str(p.mobilePhone),
+        personal_email: str(p.personalEmail),
+        current_address: addr(p.currentAddress),
+        permanent_address: addr(p.permanentAddress),
+        notice_period_days: noticeDays(p.noticePeriod),
+        employment_type: /intern/i.test(p.jobTitle?.title ?? "") ? "intern" : p.timeType === 0 ? "part_time" : "full_time",
+        time_type: p.timeType === 0 ? "part_time" : "full_time",
+        worker_type: p.workerType === 2 ? "contingent" : "permanent",
+        exit_type: working ? null : EXIT[p.exitType] ?? null,
       };
       if (match) {
         row.id = match.id;
@@ -294,7 +318,7 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
   if (want("leaves")) {
     const status: Record<number, string> = { 0: "pending", 1: "approved", 2: "rejected", 3: "cancelled" };
     const rows: Row[] = [];
-    for (const [a, b] of windows(opts.from, opts.to, 31)) {
+    for (const [a, b] of windows(opts.from, opts.to, 10)) {
       for (const l of await kekaAll<Row>(`time/leaverequests?from=${a}&to=${b}`)) {
         const emp = empByKeka.get(l.employeeIdentifier);
         const sel = (l.selection ?? [])[0];
@@ -319,7 +343,11 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
   // ── Attendance ── never replaces a day already in the app.
   if (want("attendance")) {
     const rows: Row[] = [];
-    for (const [a, b] of windows(opts.from, opts.to, 31)) {
+    // Keka's API only gives the last three months of attendance.
+    const floor = new Date(); floor.setUTCDate(1); floor.setUTCMonth(floor.getUTCMonth() - 3);
+    const aFrom = opts.from > floor.toISOString().slice(0, 10) ? opts.from : floor.toISOString().slice(0, 10);
+    if (aFrom > opts.from) problems.push(`Attendance before ${aFrom} is not available from Keka's API (it only gives the last three months).`);
+    for (const [a, b] of aFrom <= opts.to ? windows(aFrom, opts.to, 10) : []) {
       for (const d of await kekaAll<Row>(`time/attendance?from=${a}&to=${b}`)) {
         const emp = empByKeka.get(d.employeeIdentifier);
         const date = day(d.attendanceDate);
@@ -340,6 +368,70 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
       c("attendance").added += data?.length ?? 0;
       c("attendance").skipped += rows.slice(i, i + 300).length - (data?.length ?? 0);
     }
+  }
+
+  // ── Education, past jobs and exit records ── added once; never touches rows people typed in.
+  if (want("history")) {
+    const ids = [...empByKeka.values()];
+    const has = async (table: string) => {
+      const set = new Set<string>();
+      for (let i = 0; i < ids.length; i += 200) {
+        const { data } = await admin.from(table).select("employee_id").in("employee_id", ids.slice(i, i + 200));
+        (data ?? []).forEach((r) => set.add(r.employee_id));
+      }
+      return set;
+    };
+    const [eduHas, workHas, exitHas] = await Promise.all([has("hr_employee_education"), has("hr_employee_work_history"), has("hr_exits")]);
+    const edu: Row[] = [], work: Row[] = [], exits: Row[] = [];
+    const yr = (v: unknown) => (day(v) ? Number(day(v)!.slice(0, 4)) : null);
+    for (const p of kekaPeople) {
+      const emp = empByKeka.get(p.id);
+      if (!emp) continue;
+      if (!eduHas.has(emp)) for (const d of p.educationDetails ?? [])
+        edu.push({ workspace_id: workspaceId, employee_id: emp, qualification: str(d.degree) ?? "Not given", institution: str(d.university) ?? "Not given", field_of_study: str(d.branch), start_year: yr(d.yearOfJoining), end_year: yr(d.yearOfCompletion), grade: d.cgpa != null ? String(d.cgpa) : null });
+      if (!workHas.has(emp)) for (const d of p.experienceDetails ?? [])
+        work.push({ workspace_id: workspaceId, employee_id: emp, company_name: str(d.companyName) ?? "Not given", designation: str(d.jobTitle) ?? "Not given", start_date: day(d.dateOfJoining), end_date: day(d.dateOfRelieving), is_current: false, responsibilities: str(d.description) });
+      if (p.employmentStatus !== 0 && day(p.exitDate) && !exitHas.has(emp))
+        exits.push({ workspace_id: workspaceId, employee_id: emp, exit_type: EXIT[p.exitType] ?? null, resignation_date: day(p.resignationSubmittedDate), last_working_day: day(p.exitDate), reason: str(p.exitReason), status: "completed" });
+    }
+    for (const [table, rows, label] of [["hr_employee_education", edu, "education"], ["hr_employee_work_history", work, "past_jobs"], ["hr_exits", exits, "exits"]] as const) {
+      c(label);
+      for (let i = 0; i < rows.length; i += 200) {
+        const { error } = await admin.from(table).insert(rows.slice(i, i + 200));
+        if (error) problems.push(`${label}: ${error.message}`); else c(label).added += rows.slice(i, i + 200).length;
+      }
+    }
+  }
+
+  // ── Salaries: current CTC and basic on each person ──
+  if (want("salaries")) {
+    for (const s of await kekaAll<Row>("payroll/salaries")) {
+      const emp = empByKeka.get(s.employee?.id ?? s.employeeIdentifier ?? "");
+      if (!emp) { c("salaries").skipped++; continue; }
+      const basic = (s.earnings ?? []).find((e: Row) => /^basic/i.test(e.title ?? e.name ?? ""));
+      const { error } = await admin.from("hr_employees").update({ salary_ctc: Number(s.ctc) || null, salary_basic: basic ? Number(basic.amount) || null : null }).eq("id", emp);
+      if (error) problems.push(`salary: ${error.message}`); else c("salaries").updated++;
+    }
+  }
+
+  // ── Expense claims: one row per expense line ──
+  if (want("expenses")) {
+    const cats = new Map((await kekaAll<Row>("expense/categories")).map((x) => [x.id, str(x.name)]));
+    const rows: Row[] = [];
+    for (const cl of await kekaAll<Row>("expense/claims")) {
+      const emp = empByKeka.get(cl.employeeIdentifier);
+      const status = cl.paymentStatus === 2 ? "paid" : cl.approvalStatus === 5 ? "approved" : cl.approvalStatus === 3 || cl.approvalStatus === 4 ? "rejected" : "pending";
+      for (const x of cl.expenses ?? []) {
+        const amount = parseFloat(String(x.amount ?? "").replace(/[^0-9.]/g, ""));
+        if (!emp || !(amount > 0) || !day(x.date)) { c("expenses").skipped++; continue; }
+        rows.push({
+          workspace_id: workspaceId, keka_id: x.id, employee_id: emp, category: cats.get(x.expenseCategoryId) ?? null, amount,
+          expense_date: day(x.date), description: [str(cl.title), str(x.title), str(x.comment)].filter(Boolean).join(" - ") || null,
+          status, created_at: cl.submittedOn ?? undefined,
+        });
+      }
+    }
+    await put("hr_expense_claims", "", rows, "expenses");
   }
 
   return { counts, problems: problems.slice(0, 50) };

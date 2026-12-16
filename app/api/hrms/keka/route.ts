@@ -20,7 +20,7 @@ export async function GET() {
     } catch (e) { error = (e as Error).message; }
   } else error = "Keka keys are not set on the server.";
   const { data: runs } = await adminClient().from("hr_import_runs").select("id, started_at, finished_at, status, counts, problems")
-    .eq("workspace_id", ctx.workspaceId).order("started_at", { ascending: false }).limit(5);
+    .eq("workspace_id", ctx.workspaceId).order("started_at", { ascending: false }).limit(12);
   return NextResponse.json({ connected, people, error, runs: runs ?? [] });
 }
 
