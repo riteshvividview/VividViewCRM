@@ -1,5 +1,6 @@
 "use client";
 
+import { AutoTextarea } from "@/components/shared/auto-textarea";
 import { useEffect, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCalendar, faFlag } from "@fortawesome/free-regular-svg-icons";
@@ -53,7 +54,7 @@ const STATUSES: TaskStatus[] = ["todo", "in_progress", "waiting"];
 // shadcn-style form controls for the properties column
 const trigger = "h-9 w-full bg-background text-[13px] shadow-sm";
 const box = "flex h-9 w-full items-center gap-2 rounded-md border border-input bg-background px-3 text-[13px] shadow-sm transition-colors focus-within:ring-1 focus-within:ring-ring";
-const noteInput = "block min-h-[34px] w-full resize-y rounded-md border border-input bg-background px-2.5 py-1.5 text-[13px] shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
+const noteInput = "block min-h-[34px] w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-[13px] shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
 
 function Field({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
   return (
@@ -90,7 +91,7 @@ function PendingSection({ kind, note, onNote, files, onFiles, links, onLinks }: 
         <p className="shrink-0 text-[13px] font-semibold">{meta.title}</p>
         <p className="min-w-0 truncate text-xs text-muted-foreground" title={showHints ? `${meta.purpose} ${meta.hint}` : meta.purpose}>{meta.purpose}</p>
       </div>
-      <textarea rows={1} value={note} maxLength={2000} placeholder={meta.notePlaceholder} onChange={(e) => onNote(e.target.value)} className={cn(noteInput, "mb-2")} />
+      <AutoTextarea rows={1} value={note} maxLength={2000} placeholder={meta.notePlaceholder} onChange={(e) => onNote(e.target.value)} className={cn(noteInput, "mb-2")} />
       {(files.length > 0 || (links?.length ?? 0) > 0) && (
         <div className="mb-2 flex flex-wrap gap-1.5">
           {files.map((f, i) => (

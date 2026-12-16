@@ -1,5 +1,6 @@
 "use client";
 
+import { AutoTextarea } from "@/components/shared/auto-textarea";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
@@ -67,34 +68,41 @@ export function DropZone({ onFiles, busy, progress, disabled, compact, label = "
   );
 }
 
+/** One file as a fixed-width tile, so many files sit side by side and wrap. */
 function FileRow({ f, onRemove }: { f: TaskAttachment; onRemove?: () => void }) {
   const purged = !!f.purged_at;
   const isLink = !!f.link_url;
+  const image = f.mime_type?.startsWith("image/") && f.url && !purged;
   return (
-    <div className="group flex items-center gap-2.5 rounded-md border bg-background px-2.5 py-1.5 shadow-sm">
-      {f.mime_type?.startsWith("image/") && f.url && !purged ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={f.url} alt="" className="h-8 w-8 shrink-0 rounded object-cover" />
-      ) : (
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-muted text-muted-foreground"><FontAwesomeIcon icon={fileIcon(f.mime_type, isLink)} className="h-3.5 w-3.5" /></span>
-      )}
-      <div className="min-w-0 flex-1">
-        {purged ? (
-          <p className="truncate text-[13px] text-muted-foreground line-through">{f.file_name}</p>
+    <div className="group relative flex w-[calc(50%-4px)] flex-col sm:w-[168px] overflow-hidden rounded-lg border bg-background shadow-sm">
+      <a href={purged ? undefined : f.url ?? undefined} target="_blank" rel="noreferrer" title={f.file_name}
+        className={cn("flex h-24 min-h-0 items-center justify-center bg-muted/60 text-muted-foreground", !purged && f.url && "hover:opacity-90")}>
+        {image ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={f.url!} alt="" className="h-full w-full object-cover" />
         ) : (
-          <a href={f.url ?? "#"} target="_blank" rel="noreferrer" className="block truncate text-[13px] font-medium hover:underline">{f.file_name}</a>
+          <FontAwesomeIcon icon={fileIcon(f.mime_type, isLink)} className="h-7 w-7" />
         )}
-        <p className="text-[11px] text-muted-foreground">
-          {purged ? "Was attached here; the file has been cleaned up" : isLink ? "Link" : formatFileSize(f.size_bytes)}
-        </p>
+      </a>
+      <div className="flex min-w-0 items-center gap-1 px-2.5 py-2">
+        <div className="min-w-0 flex-1">
+          {purged ? (
+            <p className="truncate text-[12px] text-muted-foreground line-through" title={f.file_name}>{f.file_name}</p>
+          ) : (
+            <a href={f.url ?? "#"} target="_blank" rel="noreferrer" title={f.file_name} className="block min-h-0 truncate text-[12px] font-medium hover:underline">{f.file_name}</a>
+          )}
+          <p className="truncate text-[11px] text-muted-foreground">
+            {purged ? "Cleaned up" : isLink ? "Link" : formatFileSize(f.size_bytes)}
+          </p>
+        </div>
+        {!purged && f.url && (
+          <a href={isLink ? f.url : f.download_url ?? f.url} target={isLink ? "_blank" : undefined} rel="noreferrer" title={isLink ? "Open link" : "Download"} className="min-h-0 shrink-0 rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+            <FontAwesomeIcon icon={isLink ? faArrowUpRightFromSquare : faDownload} className="h-3 w-3" />
+          </a>
+        )}
       </div>
-      {!purged && f.url && (
-        <a href={isLink ? f.url : f.download_url ?? f.url} target={isLink ? "_blank" : undefined} rel="noreferrer" title={isLink ? "Open link" : "Download"} className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground">
-          <FontAwesomeIcon icon={isLink ? faArrowUpRightFromSquare : faDownload} className="h-3 w-3" />
-        </a>
-      )}
       {onRemove && (
-        <button type="button" onClick={onRemove} title="Remove" className="rounded p-1.5 text-muted-foreground opacity-0 hover:bg-muted hover:text-red-500 group-hover:opacity-100">
+        <button type="button" onClick={onRemove} title="Remove" className="absolute right-1.5 top-1.5 min-h-0 rounded-md bg-background/90 p-1.5 text-muted-foreground opacity-0 shadow-sm hover:text-red-500 focus:opacity-100 group-hover:opacity-100">
           <FontAwesomeIcon icon={faTrashCan} className="h-3 w-3" />
         </button>
       )}
@@ -167,14 +175,14 @@ function Section({ taskId, kind, files, note, canUpload, readOnly, onNoteSave, o
         </div>
       ) : readOnly ? (
         <div className={cn("mb-2.5 min-h-[34px] whitespace-pre-wrap break-words rounded-md bg-muted/40 px-2.5 py-1.5 text-[13px]", !note && "text-muted-foreground")}>{note || "No note"}</div>
-      ) : <textarea
-        key={`${taskId}-${kind}-${note ?? ""}`} rows={editing ? Math.min(8, (note ?? "").split("\n").length + 1) : 1} autoFocus={editing} defaultValue={note ?? ""} placeholder={readOnly ? "No note" : meta.notePlaceholder} maxLength={2000} readOnly={readOnly}
+      ) : <AutoTextarea
+        key={`${taskId}-${kind}-${note ?? ""}`} rows={1} autoFocus={editing} defaultValue={note ?? ""} placeholder={readOnly ? "No note" : meta.notePlaceholder} maxLength={2000} readOnly={readOnly}
         onBlur={(e) => { setEditing(false); const v = e.target.value.trim() || null; if (v !== (note ?? null)) onNoteSave(v); }}
-        className="mb-2.5 block min-h-[34px] w-full resize-y rounded-md border border-transparent bg-muted/40 px-2.5 py-1.5 text-[13px] placeholder:text-muted-foreground hover:border-border focus:border-input focus:bg-background focus:outline-none"
+        className="mb-2.5 block min-h-[34px] w-full rounded-md border border-transparent bg-muted/40 px-2.5 py-1.5 text-[13px] placeholder:text-muted-foreground hover:border-border focus:border-input focus:bg-background focus:outline-none"
       />}
 
       {files.length > 0 && (
-        <div className="mb-2.5 space-y-1.5">
+        <div className="mb-2.5 flex flex-wrap gap-2">
           {files.map((f) => <FileRow key={f.id} f={f} onRemove={f.purged_at || readOnly ? undefined : () => remove(f.id)} />)}
         </div>
       )}
