@@ -196,12 +196,12 @@ function ClockCard() {
 
       <div className="mt-4 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         {/* The two times that matter */}
-        <div className="flex items-end gap-4 sm:gap-6">
+        <div className="flex items-start gap-4 sm:gap-6">
           <div>
             <p className="text-xs font-medium text-muted-foreground">Clocked in</p>
             <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight sm:text-[2.5rem]">{inAt ? fmtTime(a!.check_in) : "--:--"}</p>
           </div>
-          <ArrowRight className="mb-3 h-4 w-4 shrink-0 text-slate-300" />
+          <ArrowRight className="mt-8 sm:mt-9 h-4 w-4 shrink-0 text-slate-300" />
           <div>
             <p className="text-xs font-medium text-muted-foreground">Clocked out</p>
             <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight sm:text-[2.5rem]">
