@@ -17,9 +17,11 @@ import MyPayslipsPage from "../payslips/page";
 interface PayrollRun {
   id: string; month: number; year: number; status: string;
   total_gross: number; total_deductions: number; total_net: number; employee_count: number; processed_at: string | null;
+  period_from?: string | null; period_to?: string | null;
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Slip = Record<string, any>;
+const shortDay = (d: string) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 type Settings = Record<string, number | boolean>;
 
 const SETTING_FIELDS: { key: string; label: string; type: "number" | "boolean" }[] = [
@@ -129,7 +131,7 @@ function HrPayroll() {
 
       <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-4">
         <div className="grid gap-1.5">
-          <Label>Pay period</Label>
+          <Label>Pay month</Label>
           <Input type="month" value={period} onChange={(e) => setPeriod(e.target.value)} className="h-9 w-44" />
         </div>
         <Button size="sm" onClick={createRun} disabled={busy === "create"}>New payroll run</Button>
@@ -158,7 +160,8 @@ function HrPayroll() {
                 <tr><td colSpan={7} className="py-10 text-center text-muted-foreground">No payroll runs yet.</td></tr>
               ) : runs.map((run) => (
                 <tr key={run.id} className="border-b last:border-0">
-                  <td className="px-5 py-2.5 font-medium">{MONTHS[run.month - 1]} {run.year}</td>
+                  <td className="px-5 py-2.5 font-medium">{MONTHS[run.month - 1]} {run.year}
+                    {run.period_from && run.period_to && <p className="text-xs font-normal text-muted-foreground">{shortDay(run.period_from)} to {shortDay(run.period_to)}</p>}</td>
                   <td className="px-5 py-2.5">{run.employee_count || "—"}</td>
                   <td className="px-5 py-2.5 text-right hidden md:table-cell">{fmtINR(run.total_gross)}</td>
                   <td className="px-5 py-2.5 text-right hidden md:table-cell text-red-600">{fmtINR(run.total_deductions)}</td>

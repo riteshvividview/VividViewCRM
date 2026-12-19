@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { adminClient, getAuthContext, isHR, isValidDateString, isMonthClosed } from "../attendance/_lib/helpers";
+import { adminClient, getAuthContext, getCycleRules, isHR, isValidDateString, isMonthClosed, istToday } from "../attendance/_lib/helpers";
+import { nextDay } from "@/lib/hrms/cycle";
 import { dayRange, daysText, notifyHR, notifyUsers } from "../attendance/_lib/notifications";
-import { COMP_OFF_CODE, PENDING_STATUSES, adjustBalance, countLeaveDays, ensureYearBalances, genderFits, markAttendanceOnLeave, notifyTeamOfLeave, readBalances } from "./_lib";
+import { COMP_OFF_CODE, PENDING_STATUSES, adjustBalance, checkBalance, countLeaveDays, ensureYearBalances, genderFits, leaveYear, markAttendanceOnLeave, notifyTeamOfLeave } from "./_lib";
 
 /** How many leave requests are waiting for the signed-in person to decide (the number next to "Leaves"). */
 export async function GET() {
@@ -48,6 +49,7 @@ export async function POST(request: NextRequest) {
   ]);
   if (!employee) return NextResponse.json({ error: "Employee not found" }, { status: 404 });
   if (!leaveType) return NextResponse.json({ error: "Select a valid leave type" }, { status: 400 });
+  if (leaveType.is_active === false) return NextResponse.json({ error: `${leaveType.name} is not in use` }, { status: 400 });
   if (!["active", "on_notice"].includes(employee.status)) return NextResponse.json({ error: "This person has left, so leave can't be added" }, { status: 400 });
   if (!genderFits(leaveType.applicable_gender, employee.gender)) {
     return NextResponse.json({ error: `${leaveType.name} is ${String(leaveType.applicable_gender).replace("_", " ")}. Check the gender on the employee's profile.` }, { status: 400 });
@@ -59,10 +61,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: `${leaveType.name} allows at most ${leaveType.max_consecutive_days} consecutive days` }, { status: 400 });
     }
   }
-  if (!hr && leaveType.min_advance_notice_days) {
-    const notice = (new Date(from).getTime() - Date.now()) / 86400000;
-    if (notice < Number(leaveType.min_advance_notice_days) - 1) {
-      return NextResponse.json({ error: `${leaveType.name} must be applied ${daysText(leaveType.min_advance_notice_days)} in advance` }, { status: 400 });
+  // HR can add leave for someone else at any time; for your own leave the notice always counts.
+  const forSomeoneElse = hr && employeeId !== ctx.employeeId;
+  if (!forSomeoneElse && Number(leaveType.min_advance_notice_days) > 0) {
+    const earliest = nextDay(istToday(), Number(leaveType.min_advance_notice_days));
+    if (from < earliest) {
+      return NextResponse.json({ error: `${leaveType.name} has to be applied for at least ${daysText(leaveType.min_advance_notice_days).toLowerCase()} before. The earliest date now is ${dayRange(earliest, earliest)}` }, { status: 400 });
     }
   }
 
@@ -75,27 +79,24 @@ export async function POST(request: NextRequest) {
     .lte("from_date", to).gte("to_date", from).limit(1);
   if (overlap?.length) return NextResponse.json({ error: "You already have leave applied for some of these dates" }, { status: 409 });
 
-  const year = Number(from.slice(0, 4));
-  await ensureYearBalances(admin, ctx.workspaceId, year, [employeeId]);
-  const [balances, { data: policy }] = await Promise.all([
-    readBalances(admin, ctx.workspaceId, from, [employeeId]),
+  const year = leaveYear(leaveType.accrual_type, from, await getCycleRules(admin, ctx.workspaceId));
+  await ensureYearBalances(admin, ctx.workspaceId, from, [employeeId]);
+  const [split, { data: policy }] = await Promise.all([
+    checkBalance(admin, ctx.workspaceId, leaveType, employeeId, dates, isHalfDay),
     admin.from("hr_employee_leave_policy").select("policy_id").eq("employee_id", employeeId).eq("is_active", true).limit(1).maybeSingle(),
   ]);
   const { data: rule } = policy
     ? await admin.from("hr_leave_policy_rules").select("approval_required").eq("policy_id", policy.policy_id).eq("leave_type_id", leaveType.id).maybeSingle()
     : { data: null };
-  const balance = balances.find((b) => b.leave_type_id === leaveType.id);
-  const available = balance?.available ?? null;
+  const { available, unpaidDays, unpaidDates, longLeave } = split;
+  if (split.error) return NextResponse.json({ error: split.error, days, available }, { status: 400 });
   if (!leaveType.allow_negative_balance) {
-    if (balance && days > balance.available) {
-      return NextResponse.json({ error: `Not enough ${leaveType.name} left: this takes ${daysText(days).toLowerCase()}, ${Math.max(0, balance.available)} available`, days, available }, { status: 400 });
-    }
     // No balance row: fine for leave without a quota (e.g. unpaid), not for comp-off or a type outside their policy.
-    if (!balance && (leaveType.code === COMP_OFF_CODE || (policy && !rule && Number(leaveType.days_per_year) > 0))) {
+    if (!split.hasBalance && (leaveType.code === COMP_OFF_CODE || (policy && !rule && Number(leaveType.days_per_year) > 0))) {
       return NextResponse.json({ error: leaveType.code === COMP_OFF_CODE ? "No comp-off earned yet" : `${leaveType.name} is not part of this person's leave policy` }, { status: 400 });
     }
   }
-  if (body.preview) return NextResponse.json({ days, available });
+  if (body.preview) return NextResponse.json({ days, available, unpaid_days: unpaidDays, long_leave: longLeave });
 
   // approval_levels: none | l1_only (manager) | l1_and_l2 (manager → HR) | l2_only (HR)
   const levels: string = leaveType.approval_levels ?? (leaveType.requires_approval ? "l1_only" : "none");
@@ -110,6 +111,9 @@ export async function POST(request: NextRequest) {
     from_date: from,
     to_date: to,
     days_count: days,
+    unpaid_days: unpaidDays,
+    unpaid_dates: unpaidDates,
+    long_leave: longLeave,
     is_half_day: isHalfDay,
     half_day_date: isHalfDay ? from : null,
     half_day_session: isHalfDay ? body.half_day_session ?? null : null,
@@ -122,10 +126,10 @@ export async function POST(request: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
   const name = (Array.isArray(employee.profiles) ? employee.profiles[0] : employee.profiles)?.full_name ?? "An employee";
-  const what = `${daysText(days)} of ${leaveType.name}, ${dayRange(from, to)}`;
+  const what = `${daysText(days)} of ${leaveType.name}, ${dayRange(from, to)}${unpaidDays && leaveType.is_paid ? ` (${daysText(unpaidDays).toLowerCase()} unpaid)` : ""}`;
   const link = { entity_type: "leave_application", entity_id: app.id as string };
   if (autoApprove) {
-    await adjustBalance(admin, employeeId, leaveType.id, year, { used: days });
+    await adjustBalance(admin, employeeId, leaveType.id, year, { used: days - unpaidDays });
     await markAttendanceOnLeave(admin, ctx.workspaceId, employeeId, dates);
     await notifyHR(admin, ctx.workspaceId, { type: "leave_request", title: `${name} is on leave`, body: `${what} (approved automatically)`, ...link }, [ctx.userId, employee.user_id]).catch(() => {});
     if (employee.user_id !== ctx.userId) {
@@ -133,7 +137,7 @@ export async function POST(request: NextRequest) {
     }
     if (body.notify_team_members) await notifyTeamOfLeave(admin, ctx.workspaceId, employeeId, name, dayRange(from, to), app.id, [ctx.userId]).catch(() => {});
   } else {
-    await adjustBalance(admin, employeeId, leaveType.id, year, { pending: days });
+    await adjustBalance(admin, employeeId, leaveType.id, year, { pending: days - unpaidDays });
     // Every super admin and HR person hears about every request, whoever approves it first.
     const notice = { type: "leave_request" as const, title: `${name} asked for leave`, body: `${what}${body.reason ? `. Reason: ${String(body.reason).trim().slice(0, 200)}` : ""}`, ...link };
     const { data: mgr } = employee.reporting_manager_id
@@ -143,5 +147,5 @@ export async function POST(request: NextRequest) {
     await notifyUsers(admin, ctx.workspaceId, [mgr?.user_id], notice, [ctx.userId]).catch(() => {});
   }
 
-  return NextResponse.json({ application: app, days });
+  return NextResponse.json({ application: app, days, unpaid_days: unpaidDays });
 }

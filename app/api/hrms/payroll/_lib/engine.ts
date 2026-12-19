@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { computeMonthlyReports } from "../../attendance/_lib/reports";
+import { cycleRange, daysIn } from "@/lib/hrms/cycle";
 
 export interface PayrollSettings {
   basic_percent: number;
@@ -12,6 +13,10 @@ export interface PayrollSettings {
   pt_amount: number;
   pt_threshold: number;
   tds_enabled: boolean;
+  /** First day of the monthly cycle (1 = calendar month). */
+  cycle_start_day: number;
+  /** Joining within this many days of a cycle's start gives that cycle's leave. */
+  joiner_cutoff_days: number;
 }
 
 export const DEFAULT_SETTINGS: PayrollSettings = {
@@ -20,6 +25,7 @@ export const DEFAULT_SETTINGS: PayrollSettings = {
   esi_enabled: true, esi_gross_limit: 21000,
   pt_enabled: true, pt_amount: 200, pt_threshold: 15000,
   tds_enabled: true,
+  cycle_start_day: 1, joiner_cutoff_days: 10,
 };
 
 export async function loadSettings(admin: SupabaseClient, workspaceId: string): Promise<PayrollSettings> {
@@ -89,7 +95,7 @@ export function financialYear(month: number, year: number): string {
   return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
 }
 
-interface Employee { id: string; salary_ctc: number | null; salary_basic: number | null }
+interface Employee { id: string; salary_ctc: number | null; salary_basic: number | null; date_of_joining?: string | null; date_of_exit?: string | null }
 
 export interface PayslipDraft {
   employee_id: string;
@@ -100,6 +106,7 @@ export interface PayslipDraft {
   hra: number;
   special_allowance: number;
   other_earnings: number;
+  leave_payout: number;
   gross_salary: number;
   pf_employee: number;
   pf_employer: number;
@@ -120,6 +127,7 @@ export function computePayslip(
   reimbursements: number,
   loanEmi: number,
   declaration: TaxDeclaration | null = null,
+  extra: { daysOutside?: number; leavePayout?: number } = {},
 ): PayslipDraft {
   const monthlyCtc = Number(emp.salary_ctc ?? 0) / 12;
   const basicFull = emp.salary_basic ? Number(emp.salary_basic) / 12 : monthlyCtc * (s.basic_percent / 100);
@@ -129,13 +137,16 @@ export function computePayslip(
   const specialFull = Math.max(0, monthlyCtc - basicFull - hraFull - employerPfFull);
   const fullGross = basicFull + hraFull + specialFull;
 
-  const lop = Math.min(Math.max(lopDays, 0), daysInMonth);
-  const factor = daysInMonth > 0 ? (daysInMonth - lop) / daysInMonth : 1;
+  // Days before joining or after leaving are not paid, but they are not loss of pay either.
+  const employed = Math.max(0, daysInMonth - (extra.daysOutside ?? 0));
+  const leavePayout = extra.leavePayout ?? 0;
+  const lop = Math.min(Math.max(lopDays, 0), employed);
+  const factor = daysInMonth > 0 ? (employed - lop) / daysInMonth : 1;
   const basic = basicFull * factor;
   const hra = hraFull * factor;
   const special = specialFull * factor;
   const salaryGross = basic + hra + special;
-  const gross = salaryGross + reimbursements;
+  const gross = salaryGross + reimbursements + leavePayout;
 
   const pfEmployee = s.pf_enabled ? Math.min(basic, s.pf_wage_cap) * 0.12 : 0;
   const pfEmployer = pfEmployee;
@@ -150,12 +161,13 @@ export function computePayslip(
   return {
     employee_id: emp.id,
     days_in_month: daysInMonth,
-    days_worked: r2(daysInMonth - lop),
+    days_worked: r2(employed - lop),
     days_lop: r2(lop),
     basic_salary: r2(basic),
     hra: r2(hra),
     special_allowance: r2(special),
     other_earnings: r2(reimbursements),
+    leave_payout: r2(leavePayout),
     gross_salary: r2(gross),
     pf_employee: r2(pfEmployee),
     pf_employer: r2(pfEmployer),
@@ -176,16 +188,18 @@ export async function processRun(
   useAttendance: boolean,
 ) {
   const settings = await loadSettings(admin, workspaceId);
-  const daysInMonth = new Date(run.year, run.month, 0).getDate();
+  const cycle = cycleRange(run.year, run.month, settings.cycle_start_day);
+  const daysInMonth = daysIn(cycle.from, cycle.to);
 
   const { data: employees, error } = await admin
     .from("hr_employees")
-    .select("id, salary_ctc, salary_basic")
+    .select("id, salary_ctc, salary_basic, date_of_joining, date_of_exit")
     .eq("workspace_id", workspaceId)
-    .eq("status", "active")
+    // Everyone employed at some point in the cycle, so someone who left half-way still gets their days.
+    .or(`status.in.(active,on_notice),date_of_exit.gte.${cycle.from}`)
     .gt("salary_ctc", 0);
   if (error) throw new Error(error.message);
-  const emps = (employees ?? []) as Employee[];
+  const emps = ((employees ?? []) as Employee[]).filter((e) => (!e.date_of_joining || e.date_of_joining <= cycle.to) && (!e.date_of_exit || e.date_of_exit >= cycle.from));
   const ids = emps.map((e) => e.id);
   if (ids.length === 0) throw new Error("No active employees with a CTC set. Add salary details on employee profiles first.");
 
@@ -195,11 +209,12 @@ export async function processRun(
     // Nobody checked in all month: attendance isn't in use yet, so an empty day is not an absence.
     const inUse = reports.some((r) => r.present_days > 0);
     for (const r of reports) {
-      lopByEmp.set(r.employee.id, r.unpaid_leave_days + (inUse ? (r.counts.absent ?? 0) + (r.counts.half_day ?? 0) * 0.5 : 0));
+      lopByEmp.set(r.employee.id, inUse ? r.lop_days : r.unpaid_leave_days);
     }
   }
 
-  const [expensesRes, loansRes, declRes] = await Promise.all([
+  const [payoutRes, expensesRes, loansRes, declRes] = await Promise.all([
+    admin.from("hr_leave_payouts").select("employee_id, amount").eq("workspace_id", workspaceId).eq("status", "pending").in("employee_id", ids),
     admin.from("hr_expense_claims").select("employee_id, amount").eq("workspace_id", workspaceId).eq("status", "approved").is("payroll_run_id", null).in("employee_id", ids),
     admin.from("hr_loans").select("employee_id, emi_amount, outstanding").eq("workspace_id", workspaceId).eq("status", "active").in("employee_id", ids),
     // Rejected declarations are ignored; submitted ones count provisionally until HR verifies.
@@ -210,13 +225,21 @@ export async function processRun(
   for (const d of declRes.data ?? []) declByEmp.set(d.employee_id, d as TaxDeclaration);
   const reimb = new Map<string, number>();
   for (const e of expensesRes.data ?? []) reimb.set(e.employee_id, (reimb.get(e.employee_id) ?? 0) + Number(e.amount));
+  const payout = new Map<string, number>();
+  for (const p of payoutRes.data ?? []) payout.set(p.employee_id, (payout.get(p.employee_id) ?? 0) + Number(p.amount));
+  const outside = (e: Employee) =>
+    (e.date_of_joining && e.date_of_joining > cycle.from ? daysIn(cycle.from, e.date_of_joining) - 1 : 0)
+    + (e.date_of_exit && e.date_of_exit < cycle.to ? daysIn(e.date_of_exit, cycle.to) - 1 : 0);
   const emi = new Map<string, number>();
   for (const l of loansRes.data ?? []) {
     emi.set(l.employee_id, (emi.get(l.employee_id) ?? 0) + Math.min(Number(l.emi_amount), Number(l.outstanding)));
   }
 
   const slips = emps.map((e) => ({
-    ...computePayslip(e, settings, daysInMonth, lopByEmp.get(e.id) ?? 0, reimb.get(e.id) ?? 0, emi.get(e.id) ?? 0, declByEmp.get(e.id) ?? null),
+    ...computePayslip(e, settings, daysInMonth, lopByEmp.get(e.id) ?? 0, reimb.get(e.id) ?? 0, emi.get(e.id) ?? 0, declByEmp.get(e.id) ?? null,
+      { daysOutside: outside(e), leavePayout: payout.get(e.id) ?? 0 }),
+    period_from: cycle.from,
+    period_to: cycle.to,
     workspace_id: workspaceId,
     payroll_run_id: run.id,
     month: run.month,
@@ -238,6 +261,8 @@ export async function processRun(
     total_deductions: r2(totals.d),
     total_net: r2(totals.n),
     employee_count: slips.length,
+    period_from: cycle.from,
+    period_to: cycle.to,
     processed_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   }).eq("id", run.id);
@@ -255,6 +280,9 @@ export async function approveRun(admin: SupabaseClient, workspaceId: string, run
       .update({ status: "paid", payroll_run_id: runId, updated_at: new Date().toISOString() })
       .eq("workspace_id", workspaceId).eq("status", "approved").is("payroll_run_id", null).in("employee_id", ids)
       .lte("decided_at", processedAt); // only claims that were included when the run was processed
+
+    await admin.from("hr_leave_payouts").update({ status: "paid", payroll_run_id: runId })
+      .eq("workspace_id", workspaceId).eq("status", "pending").in("employee_id", ids).lte("created_at", processedAt);
 
     const { data: loans } = await admin.from("hr_loans").select("id, emi_amount, outstanding")
       .eq("workspace_id", workspaceId).eq("status", "active").in("employee_id", ids);

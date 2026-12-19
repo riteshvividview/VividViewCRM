@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { HRMS_FEATURES } from "@/lib/hrms/features";
 import { useShellProfile } from "@/lib/supabase/profile-context";
 import { toast } from "sonner";
+import { CycleSettings } from "@/components/hrms/cycle-settings";
 import { KekaImport } from "@/components/hrms/keka-import";
 
 const SETUP = [
@@ -18,7 +19,7 @@ const SETUP = [
   { href: "/dashboard/hrms/departments", icon: Building2, label: "Departments", desc: "Teams and their heads" },
   { href: "/dashboard/hrms/payroll?settings=1", icon: Banknote, label: "Payroll rules", desc: "PF, ESI, professional tax and TDS" },
   { href: "/dashboard/hrms/attendance/map", icon: MapPin, label: "Office locations", desc: "Where people check in from" },
-  { href: "/dashboard/hrms/attendance/biometric", icon: Fingerprint, label: "Biometric devices", desc: "Devices can be listed; syncing is not connected yet" },
+  { href: "/dashboard/hrms/attendance/biometric", icon: Fingerprint, label: "Biometric devices", desc: "Add attendance from the fingerprint scanner's file" },
   { href: "/dashboard/settings?tab=notifications", icon: Bell, label: "Notifications", desc: "Choose how you hear about leave and HR requests" },
 ];
 
@@ -53,6 +54,8 @@ export default function HrmsSettingsPage() {
   return (
     <div className="max-w-3xl space-y-8">
       <PageHeader title="HRMS settings" subtitle="Switch parts of HRMS on or off, and set up how it works" />
+
+      <CycleSettings />
 
       <section>
         <h2 className="text-sm font-semibold">Optional features</h2>

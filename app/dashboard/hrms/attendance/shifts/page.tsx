@@ -452,11 +452,11 @@ function ShiftsTab() {
                 <Input type="number" min="0" value={form.grace_period_minutes} onChange={(e) => setForm({ ...form, grace_period_minutes: e.target.value })} />
               </div>
               <div>
-                <Label>Half-day Threshold (min)</Label>
+                <Label>Half day from (min, less is absent)</Label>
                 <Input type="number" min="0" value={form.half_day_threshold_minutes} onChange={(e) => setForm({ ...form, half_day_threshold_minutes: e.target.value })} />
               </div>
               <div>
-                <Label>Full-day Threshold (min)</Label>
+                <Label>Full day from (min)</Label>
                 <Input type="number" min="0" value={form.full_day_threshold_minutes} onChange={(e) => setForm({ ...form, full_day_threshold_minutes: e.target.value })} />
               </div>
               <div>

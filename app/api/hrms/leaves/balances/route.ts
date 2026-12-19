@@ -21,7 +21,7 @@ export async function GET(request: NextRequest) {
 
   if (sp.get("all") === "1") {
     if (!isHR(ctx.role)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    await ensureYearBalances(admin, ctx.workspaceId, year);
+    await ensureYearBalances(admin, ctx.workspaceId, date);
     const [balances, { data: emps }] = await Promise.all([
       readBalances(admin, ctx.workspaceId, date),
       admin.from("hr_employees").select("id, employee_code, hr_departments!department_id(name), full_name, profiles(full_name, avatar_url)")
@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
   const { data: emp } = await admin.from("hr_employees").select("id, reporting_manager_id").eq("id", id).eq("workspace_id", ctx.workspaceId).maybeSingle();
   if (!emp) return NextResponse.json({ error: "Employee not found" }, { status: 404 });
   if (!isHR(ctx.role) && id !== ctx.employeeId && emp.reporting_manager_id !== ctx.employeeId) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  if (year >= thisYear) await ensureYearBalances(admin, ctx.workspaceId, year, [id]);
+  if (year >= thisYear) await ensureYearBalances(admin, ctx.workspaceId, date, [id]);
   return NextResponse.json({ year, balances: await readBalances(admin, ctx.workspaceId, date, [id]) });
 }
 
@@ -61,6 +61,6 @@ export async function POST(request: NextRequest) {
     const ids = (rows ?? []).filter((r) => !skip.has(r.employee_id)).map((r) => r.id);
     if (ids.length) await admin.from("hr_leave_balances").update({ total_days: Number(type.days_per_year), updated_at: new Date().toISOString() }).in("id", ids);
   }
-  await ensureYearBalances(admin, ctx.workspaceId, year);
+  await ensureYearBalances(admin, ctx.workspaceId, istToday());
   return NextResponse.json({ ok: true });
 }

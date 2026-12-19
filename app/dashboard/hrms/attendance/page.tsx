@@ -67,6 +67,7 @@ interface ShiftInfo {
   is_flexible: boolean;
   working_days: number[];
   full_day_threshold_minutes?: number;
+  half_day_threshold_minutes?: number;
 }
 
 interface BreakRecord {
@@ -615,7 +616,7 @@ function MyAttendanceTab({ employeeId }: { employeeId: string | null }) {
             <p className="w-full text-xs text-gray-500">Early clock-out reason: {attendance.early_leave_reason}</p>
           )}
           {outBy && (
-            <EarlyClockOut open={confirmEarly} onOpenChange={setConfirmEarly} outBy={outBy} minutesLeft={outLeft} busy={acting}
+            <EarlyClockOut open={confirmEarly} onOpenChange={setConfirmEarly} outBy={outBy} minutesLeft={outLeft} fullMinutes={needMin} halfMinutes={shift?.half_day_threshold_minutes} busy={acting}
               onConfirm={async (reason) => { await act("check_out", reason); setConfirmEarly(false); }} />
           )}
         </div>

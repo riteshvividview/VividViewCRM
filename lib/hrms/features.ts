@@ -21,6 +21,10 @@ export const HRMS_FEATURES: HrmsFeature[] = [
     description: "Employees ask for a loan or salary advance; payroll recovers it month by month",
   },
   {
+    key: "comp_off", label: "Comp-off", href: "/dashboard/hrms/comp-off", resource: "comp-offs", defaultOn: false,
+    description: "Employees who worked on a day off ask for a day off in return",
+  },
+  {
     key: "helpdesk", label: "Helpdesk tickets", href: "/dashboard/hrms/helpdesk", resource: "tickets", defaultOn: false,
     description: "Employees raise questions or problems and HR answers them",
   },

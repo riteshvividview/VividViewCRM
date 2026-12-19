@@ -4,6 +4,7 @@ import { profileOf, signedIn } from "@/lib/auth/fast";
 import { cookies } from "next/headers";
 import { isComingSoonApp } from "@/lib/rbac/modules";
 import type { UserRole } from "@/types";
+import { DEFAULT_CYCLE, cycleOf, type CycleRules } from "@/lib/hrms/cycle";
 
 export function adminClient(): SupabaseClient {
   return createAdminClient(
@@ -67,6 +68,15 @@ export async function getAuthContext(): Promise<AuthContext | null> {
 
 export function isHR(role: string): boolean {
   return role === "super_admin" || role === "hr";
+}
+
+/** The workspace's monthly cycle and new-joiner rule. Calendar months until a super admin sets one. */
+export async function getCycleRules(admin: SupabaseClient, workspaceId: string): Promise<CycleRules> {
+  const { data } = await admin.from("hr_payroll_settings").select("*").eq("workspace_id", workspaceId).maybeSingle();
+  return {
+    startDay: Number(data?.cycle_start_day ?? DEFAULT_CYCLE.startDay),
+    joinerDays: Number(data?.joiner_cutoff_days ?? DEFAULT_CYCLE.joinerDays),
+  };
 }
 
 // ── Audit log (shared, generic/polymorphic — see hr_audit_logs) ────────────────
@@ -292,13 +302,13 @@ export async function isHoliday(
   });
 }
 
-/** True if the month containing dateStr (YYYY-MM-DD) has been closed via monthly attendance processing. */
+/** True if the monthly cycle containing dateStr (YYYY-MM-DD) has been closed via monthly attendance processing. */
 export async function isMonthClosed(
   admin: SupabaseClient,
   workspaceId: string,
   dateStr: string
 ): Promise<boolean> {
-  const [year, month] = dateStr.split("-").map(Number);
+  const { year, month } = cycleOf(dateStr, (await getCycleRules(admin, workspaceId)).startDay);
   const { data } = await admin
     .from("hr_attendance_monthly_closures")
     .select("status")
@@ -385,7 +395,8 @@ export function computeCheckOut(
   }
 
   let status: string;
-  if (officeMinutes < shift.half_day_threshold_minutes) status = "half_day";
+  if (officeMinutes < shift.half_day_threshold_minutes) status = "absent"; // too short to count even as half a day
+  else if (officeMinutes < shift.full_day_threshold_minutes) status = "half_day";
   else if (workMode === "work_from_home") status = "work_from_home";
   else if (lateMinutes > 0) status = "late";
   else status = "present";

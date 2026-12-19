@@ -1,16 +1,16 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { adminClient, getAuthContext, isHR, istToday, writeAuditLog } from "../_lib/helpers";
+import { adminClient, getAuthContext, getCycleRules, isHR, istToday, writeAuditLog } from "../_lib/helpers";
+import { cycleRange } from "@/lib/hrms/cycle";
 import { runAttendanceProcessing } from "../_lib/automation";
 import { computeMonthlyReports } from "../_lib/reports";
 import { notifyHR } from "../_lib/notifications";
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-function monthBounds(year: number, month: number) {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const daysInMonth = new Date(year, month, 0).getDate();
-  return { start: `${year}-${pad(month)}-01`, end: `${year}-${pad(month)}-${pad(daysInMonth)}` };
+async function monthBounds(admin: ReturnType<typeof adminClient>, workspaceId: string, year: number, month: number) {
+  const { from, to } = cycleRange(year, month, (await getCycleRules(admin, workspaceId)).startDay);
+  return { start: from, end: to };
 }
 
 function parseYearMonth(yearParam: string | null, monthParam: string | null) {
@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
   const { year, month } = ym;
 
   const admin = adminClient();
-  const { end } = monthBounds(year, month);
+  const { start, end } = await monthBounds(admin, ctx.workspaceId, year, month);
   const today = istToday();
 
   const { data: closure } = await admin
@@ -63,7 +63,7 @@ export async function GET(request: NextRequest) {
   const preview = await buildSummary(admin, ctx.workspaceId, year, month);
 
   return NextResponse.json({
-    year, month,
+    year, month, from: start, to: end,
     is_elapsed: end < today,
     closure: closure ?? null,
     preview,
@@ -84,7 +84,7 @@ export async function POST(request: NextRequest) {
   if (!["close", "reopen"].includes(action)) return NextResponse.json({ error: "Invalid action" }, { status: 400 });
 
   const admin = adminClient();
-  const { start, end } = monthBounds(year, month);
+  const { start, end } = await monthBounds(admin, ctx.workspaceId, year, month);
   const today = istToday();
   const monthLabel = `${MONTH_NAMES[month - 1]} ${year}`;
   const nowISO = new Date().toISOString();

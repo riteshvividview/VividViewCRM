@@ -32,7 +32,7 @@ interface LeaveType {
 }
 
 interface LeaveBalance {
-  leave_type_id: string; earned: number; carried: number; used: number; pending: number; available: number; monthly: boolean;
+  leave_type_id: string; earned: number; carried: number; used: number; pending: number; available: number; monthly: boolean; period?: "cycle" | "year";
 }
 
 interface TeamMember {
@@ -111,7 +111,7 @@ export default function ApplyLeavePage() {
 
   const isHalfDay = duration !== "full_day";
   // The server counts the days (days off, holidays, sandwich rule) and checks the balance.
-  const [check, setCheck] = useState<{ days: number; error: string | null } | null>(null);
+  const [check, setCheck] = useState<{ days: number; unpaid: number; error: string | null } | null>(null);
   const daysCount = check?.days ?? 0;
   const problem = check?.error ?? null;
   useEffect(() => {
@@ -124,7 +124,7 @@ export default function ApplyLeavePage() {
           body: JSON.stringify({ preview: true, employee_id: selectedEmployeeId, leave_type_id: leaveTypeId, from_date: fromDate, to_date: isHalfDay ? fromDate : toDate, is_half_day: isHalfDay }),
         });
         const json = await res.json();
-        setCheck({ days: json.days ?? 0, error: res.ok ? null : json.error ?? "This leave can't be requested" });
+        setCheck({ days: json.days ?? 0, unpaid: json.unpaid_days ?? 0, error: res.ok ? null : json.error ?? "This leave can't be requested" });
       } catch { /* a newer check replaced this one */ }
     }, 250);
     return () => { clearTimeout(t); stop.abort(); };
@@ -181,6 +181,7 @@ export default function ApplyLeavePage() {
           .from("hr_leave_types")
           .select("id, name, code, is_paid, days_per_year, requires_approval, applicable_gender")
           .eq("workspace_id", wid)
+          .eq("is_active", true)
           .order("name");
 
         if (isHR) {
@@ -548,7 +549,7 @@ export default function ApplyLeavePage() {
             {selectedBalance && selectedType && (
               <div className="mt-2 flex flex-wrap gap-3 text-xs">
                 <span className="text-muted-foreground">
-                  {selectedBalance.monthly ? "Earned so far" : "Total"}: <strong className="text-foreground">{selectedBalance.earned + selectedBalance.carried}</strong>
+                  {selectedBalance.period === "cycle" ? "This cycle" : selectedBalance.monthly ? "Earned so far" : "Total"}: <strong className="text-foreground">{selectedBalance.earned + selectedBalance.carried}</strong>
                 </span>
                 <span className="text-muted-foreground">
                   Used: <strong className="text-foreground">{selectedBalance.used}</strong>
@@ -623,7 +624,9 @@ export default function ApplyLeavePage() {
                 : "bg-indigo-50 text-indigo-700 dark:bg-indigo-900/20 dark:text-indigo-400"
             )}>
               {problem ? <AlertCircle className="h-4 w-4 shrink-0" /> : <CheckCircle2 className="h-4 w-4 shrink-0" />}
-              {problem ?? `${daysCount === 0.5 ? "Half a day" : `${daysCount} ${daysCount === 1 ? "day" : "days"}`} of leave, ${fromDate === (toDate || fromDate) ? fmtDate(fromDate) : `${fmtDate(fromDate)} to ${fmtDate(toDate)}`}`}
+              {!problem && check.unpaid > 0 && selectedType?.is_paid
+                ? `${daysCount} ${daysCount === 1 ? "day" : "days"} of leave: ${daysCount - check.unpaid} paid, ${check.unpaid} unpaid. The unpaid part is taken off the salary.`
+                : problem ?? `${daysCount === 0.5 ? "Half a day" : `${daysCount} ${daysCount === 1 ? "day" : "days"}`} of leave, ${fromDate === (toDate || fromDate) ? fmtDate(fromDate) : `${fmtDate(fromDate)} to ${fmtDate(toDate)}`}`}
             </div>
           )}
         </div>
@@ -655,7 +658,7 @@ export default function ApplyLeavePage() {
               <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" />
               <span>
                 {selectedType.requires_approval
-                  ? "This leave type requires approval from your reporting manager."
+                  ? "HR or the CEO has to approve it."
                   : "This leave type is auto-approved upon submission."}
                 {selectedType.is_paid ? " It is a paid leave." : " It is unpaid."}
               </span>

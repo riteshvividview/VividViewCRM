@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ScannerUpload } from "@/components/hrms/scanner-upload";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
@@ -206,7 +207,7 @@ function DevicesTab({ devices, loading, reload }: { devices: Device[]; loading: 
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Device | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [uploadTo, setUploadTo] = useState<Device | null>(null);
 
   function openAdd() {
     setEditTarget(null);
@@ -279,25 +280,6 @@ function DevicesTab({ devices, loading, reload }: { devices: Device[]; loading: 
     }
   }
 
-  async function syncNow(device: Device) {
-    setSyncingId(device.id);
-    try {
-      const res = await fetch(`/api/hrms/attendance/biometric/devices/${device.id}/sync`, { method: "POST" });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Sync failed to start");
-
-      const log = json.sync_log;
-      if (log.status === "success") toast.success(`Sync completed for "${device.device_name}"`);
-      else toast.error(log.error_message ?? `Sync failed for "${device.device_name}"`);
-
-      reload();
-    } catch (e: unknown) {
-      toast.error((e as Error).message);
-    } finally {
-      setSyncingId(null);
-    }
-  }
-
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
@@ -351,15 +333,14 @@ function DevicesTab({ devices, loading, reload }: { devices: Device[]; loading: 
                   <SyncStatusBadge status={device.last_sync_status} />
                   <span className="text-[11px] text-gray-400">{fmtRelative(device.last_sync_at)}</span>
                 </div>
-                <Button variant="outline" size="sm" className="gap-1.5 h-7" onClick={() => syncNow(device)} disabled={syncingId === device.id}>
-                  <RefreshCw className={cn("h-3.5 w-3.5", syncingId === device.id && "animate-spin")} />
-                  {syncingId === device.id ? "Syncing…" : "Sync Now"}
-                </Button>
+                <Button variant="outline" size="sm" className="h-7 min-h-0" onClick={() => setUploadTo(device)}>Add scans from file</Button>
               </div>
             </div>
           ))}
         </div>
       )}
+
+      {uploadTo && <ScannerUpload device={uploadTo} onClose={(changed) => { setUploadTo(null); if (changed) reload(); }} />}
 
       {/* Add/Edit dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -375,7 +356,7 @@ function DevicesTab({ devices, loading, reload }: { devices: Device[]; loading: 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label>Device Model</Label>
-                <Input placeholder="e.g. GEON X990" value={form.device_model} onChange={(e) => setForm({ ...form, device_model: e.target.value })} />
+                <Input placeholder="e.g. ZKTeco K40 Pro" value={form.device_model} onChange={(e) => setForm({ ...form, device_model: e.target.value })} />
               </div>
               <div>
                 <Label>Serial Number</Label>

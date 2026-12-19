@@ -12,11 +12,14 @@ const time = (d: Date) => d.toLocaleTimeString("en-IN", { hour: "2-digit", minut
  * Asked before clocking out early. The reason is optional and is saved on that day's
  * attendance so HR can see it.
  */
-export function EarlyClockOut({ open, onOpenChange, outBy, minutesLeft, busy, onConfirm }: {
+export function EarlyClockOut({ open, onOpenChange, outBy, minutesLeft, halfMinutes = 270, fullMinutes = 540, busy, onConfirm }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   outBy: Date;
   minutesLeft: number;
+  /** Time in the office needed for half a day, and for a full day. */
+  halfMinutes?: number;
+  fullMinutes?: number;
   busy?: boolean;
   onConfirm: (reason: string) => void;
 }) {
@@ -25,9 +28,9 @@ export function EarlyClockOut({ open, onOpenChange, outBy, minutesLeft, busy, on
     <Dialog open={open} onOpenChange={(v) => { if (!v) setReason(""); onOpenChange(v); }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Your 9-hour shift is not complete yet</DialogTitle>
+          <DialogTitle>Your {fullMinutes / 60}-hour shift is not complete yet</DialogTitle>
           <DialogDescription>
-            You still have {hm(minutesLeft)} to go (until {time(outBy)}). Clocking out now makes today a half day.
+            You still have {hm(minutesLeft)} to go (until {time(outBy)}). {fullMinutes - minutesLeft < halfMinutes ? `Less than ${hm(halfMinutes)} in the office counts as absent.` : "Clocking out now makes today a half day."}
             Are you sure you want to clock out?
           </DialogDescription>
         </DialogHeader>

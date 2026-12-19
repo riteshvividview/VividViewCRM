@@ -23,6 +23,7 @@ import { EmployeeLeavePolicyTab } from "@/components/hrms/employee-leave-policy-
 import { EmployeeBackgroundTab } from "@/components/hrms/employee-background-tab";
 import { EmployeeDocumentsTab } from "@/components/hrms/employee-documents-tab";
 import { EmployeeEditDialog } from "@/components/hrms/employee-edit-dialog";
+import { FillMyDetails } from "@/components/hrms/fill-my-details";
 import type { UserRole } from "@/types";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -74,11 +75,8 @@ interface AttendanceRecord {
 }
 
 interface LeaveBalance {
-  leave_type_id: string;
-  hr_leave_types: { name: string; code: string; is_paid: boolean } | null;
-  total_days: number;
-  used_days: number;
-  pending_days: number;
+  leave_type_id: string; name: string; code: string; is_paid: boolean;
+  earned: number; carried: number; used: number; pending: number; available: number;
 }
 
 interface LeaveApplication {
@@ -181,6 +179,7 @@ export function EmployeeDetail({ id }: { id: string }) {
   const [loginForm, setLoginForm] = useState({ full_name: "", email: "" });
   const [editOpen, setEditOpen] = useState(false);
   const [canEdit, setCanEdit] = useState(false);
+  const [canFill, setCanFill] = useState(false);
 
   async function load() {
     setLoading(true);
@@ -201,10 +200,7 @@ export function EmployeeDetail({ id }: { id: string }) {
     }
     const [empRes, leaveBalRes, leaveAppRes, payslipRes] = await Promise.all([
       fetch(`/api/hrms/employees/${id}`).then((r) => r.json()).catch(() => ({})),
-      supabase.from("hr_leave_balances")
-        .select("*, hr_leave_types(name, code, is_paid)")
-        .eq("employee_id", id)
-        .eq("year", new Date().getFullYear()),
+      fetch(`/api/hrms/leaves/balances?employee_id=${id}`).then((r) => r.json()).catch(() => ({})),
       supabase.from("hr_leave_applications")
         .select("id, from_date, to_date, days_count, status, reason, hr_leave_types(name, code)")
         .eq("employee_id", id)
@@ -220,7 +216,8 @@ export function EmployeeDetail({ id }: { id: string }) {
 
     setEmployee((empRes.employee ?? null) as EmployeeDetail | null);
     setCanEdit(!!empRes.canEdit);
-    setLeaveBalances((leaveBalRes.data ?? []) as LeaveBalance[]);
+    setCanFill(!!empRes.canFill);
+    setLeaveBalances((leaveBalRes.balances ?? []) as LeaveBalance[]);
     setLeaveApplications((leaveAppRes.data ?? []) as unknown as LeaveApplication[]);
     setPayslips((payslipRes.data ?? []) as Payslip[]);
     setLoading(false);
@@ -401,6 +398,8 @@ export function EmployeeDetail({ id }: { id: string }) {
           </div>
         </div>
       </div>
+
+      {canFill && <FillMyDetails id={id} employee={employee as unknown as Record<string, unknown>} onSaved={load} />}
 
       {/* Tabs */}
       <Tabs defaultValue={["attendance", "leaves", "payroll", "policy", "background", "documents"].includes(openTab ?? "") ? openTab! : "overview"}>
@@ -603,22 +602,21 @@ export function EmployeeDetail({ id }: { id: string }) {
           {leaveBalances.length > 0 && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {leaveBalances.map((b) => {
-                const total = Number(b.total_days);
-                const used = Number(b.used_days);
-                const pending = Number(b.pending_days);
-                const available = total - used - pending;
+                const { used, pending } = b;
+                const total = b.earned + b.carried;
+                const available = Math.max(0, b.available);
                 return (
                   <div key={b.leave_type_id} className="bg-white rounded-xl border border-gray-100 p-4">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
-                        {b.hr_leave_types?.code ?? "—"}
+                        {b.code || "—"}
                       </span>
-                      {b.hr_leave_types?.is_paid && (
+                      {b.is_paid && (
                         <span className="text-xs bg-green-50 text-green-600 px-1.5 py-0.5 rounded">Paid</span>
                       )}
                     </div>
                     <p className="text-2xl font-bold text-gray-900">{available}</p>
-                    <p className="text-xs text-gray-400 mt-0.5">{b.hr_leave_types?.name}</p>
+                    <p className="text-xs text-gray-400 mt-0.5">{b.name}</p>
                     <div className="mt-2 h-1 bg-gray-100 rounded-full">
                       <div
                         className="h-1 bg-indigo-400 rounded-full"

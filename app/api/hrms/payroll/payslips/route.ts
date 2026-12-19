@@ -20,8 +20,8 @@ export async function GET(request: NextRequest) {
     query = query.eq("payroll_run_id", runId);
   } else {
     if (!ctx.employeeId) return NextResponse.json({ payslips: [] });
-    // Employees only see payslips once the run is approved.
-    query = query.eq("employee_id", ctx.employeeId).eq("status", "final");
+    // Employees only see payslips once the run is approved ("paid" ones came from Keka).
+    query = query.eq("employee_id", ctx.employeeId).in("status", ["final", "paid"]);
   }
 
   const { data, error } = await query;

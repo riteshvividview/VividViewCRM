@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
 
   const rows = reports.map((r) => {
     const paidLeaveDays = (r.counts.on_leave ?? 0) - r.unpaid_leave_days;
-    const lopDays = round1((r.counts.absent ?? 0) + r.unpaid_leave_days + (r.counts.half_day ?? 0) * 0.5);
+    const lopDays = round1(r.lop_days);
     const payableDays = round1(r.working_days - lopDays);
     return {
       employee: r.employee,

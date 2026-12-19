@@ -98,9 +98,9 @@ export async function runAttendanceProcessing(
 
   let empQuery = admin
     .from("hr_employees")
-    .select("id, department_id")
+    .select("id, department_id, date_of_joining, date_of_exit")
     .eq("workspace_id", workspaceId)
-    .eq("status", "active");
+    .in("status", ["active", "on_notice"]);
   if (employeeId) empQuery = empQuery.eq("id", employeeId);
   const { data: employeesData } = await empQuery;
   const employees = employeesData ?? [];
@@ -224,7 +224,8 @@ export async function runAttendanceProcessing(
         continue;
       }
 
-      // No real punch for this day.
+      // No real punch for this day. Before joining or after leaving there is nothing to mark.
+      if ((emp.date_of_joining && dateStr < emp.date_of_joining) || (emp.date_of_exit && dateStr > emp.date_of_exit)) continue;
       const shiftForDay = assignedShift ?? defaultShift ?? allActiveShifts[0] ?? null;
       const isWeekendDay = isDayOff(shiftForDay, dateStr);
       const holidaysToday = holidaysByDate.get(dateStr) ?? [];

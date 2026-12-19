@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import * as XLSX from "xlsx";
 import {
-  adminClient, getAuthContext, isHR, isValidDateString,
+  adminClient, getAuthContext, getCycleRules, isHR, isValidDateString,
   istToday, istDateTimeToISO, writeAuditLog,
 } from "../_lib/helpers";
+import { cycleOf } from "@/lib/hrms/cycle";
 import { runAttendanceProcessing, MAX_PROCESS_DAYS } from "../_lib/automation";
 
 const VALID_STATUSES = ["present", "late", "half_day", "work_from_home", "on_leave", "holiday", "weekend", "absent"];
@@ -109,6 +110,8 @@ export async function POST(request: NextRequest) {
   ]);
   const employeeByCode = new Map((employees ?? []).map((e) => [e.employee_code.trim().toUpperCase(), e]));
   const closedMonths = new Set((closures ?? []).map((c) => `${c.year}-${pad(c.month)}`));
+  const { startDay } = await getCycleRules(admin, ctx.workspaceId);
+  const cycleKey = (date: string) => { const c = cycleOf(date, startDay); return `${c.year}-${pad(c.month)}`; };
 
   const results: ImportRowResult[] = [];
 
@@ -146,7 +149,7 @@ export async function POST(request: NextRequest) {
     if (workModeRaw && !VALID_WORK_MODES.includes(workModeRaw)) { results.push({ row: rowNum, employee_code: employeeCode, date, status: "error", message: `Invalid work mode "${workModeRaw}"` }); continue; }
     if (!checkIn && !checkOut && !statusRaw) { results.push({ row: rowNum, employee_code: employeeCode, date, status: "error", message: "Nothing to import — provide Check In/Out or Status" }); continue; }
 
-    if (closedMonths.has(date.slice(0, 7))) {
+    if (closedMonths.has(cycleKey(date))) {
       results.push({ row: rowNum, employee_code: employeeCode, date, status: "skipped", message: "Month is closed for processing" });
       continue;
     }

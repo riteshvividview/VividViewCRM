@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
     admin.from("hr_employees").select("id, employee_code, designation, pan_number, full_name, profiles(full_name)")
       .eq("id", employeeId).eq("workspace_id", ctx.workspaceId).maybeSingle(),
     admin.from("hr_payslips").select("month, year, basic_salary, hra, special_allowance, other_earnings, gross_salary, pf_employee, esi_employee, professional_tax, income_tax_tds, net_salary")
-      .eq("workspace_id", ctx.workspaceId).eq("employee_id", employeeId).eq("status", "final")
+      .eq("workspace_id", ctx.workspaceId).eq("employee_id", employeeId).in("status", ["final", "paid"])
       .or(`and(year.eq.${startYear},month.gte.4),and(year.eq.${startYear + 1},month.lte.3)`)
       .order("year").order("month"),
     admin.from("hr_tax_declarations").select("*").eq("employee_id", employeeId).eq("financial_year", fy).maybeSingle(),

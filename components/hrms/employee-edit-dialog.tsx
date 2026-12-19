@@ -24,6 +24,7 @@ const SECTIONS: { title: string; fields: Field[] }[] = [
     title: "Job",
     fields: [
       { name: "employee_code", label: "Employee code" },
+      { name: "attendance_number", label: "Scanner ID (on the fingerprint scanner)" },
       { name: "designation", label: "Designation" },
       { name: "department_id", label: "Department", type: "department" },
       { name: "reporting_manager_id", label: "Reporting manager", type: "employee" },

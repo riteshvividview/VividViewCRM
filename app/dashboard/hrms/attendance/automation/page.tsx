@@ -112,6 +112,8 @@ const ACTION_STYLE: Record<string, string> = {
   reopened: "bg-amber-100 text-amber-700",
 };
 
+const fmtDay = (d: string) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+
 function fmtDateTime(ts: string) {
   return new Date(ts).toLocaleString("en-IN", {
     timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
@@ -441,6 +443,8 @@ interface MonthlyPreview {
 interface MonthlyStatus {
   year: number;
   month: number;
+  from: string;
+  to: string;
   is_elapsed: boolean;
   closure: MonthlyClosure | null;
   preview: MonthlyPreview;
@@ -520,7 +524,10 @@ function MonthlyProcessingTab() {
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => shiftMonth(-1)}><ChevronLeft className="h-4 w-4" /></Button>
-            <p className="text-sm font-medium text-gray-900 w-36 text-center">{monthLabel}</p>
+            <div className="w-36 text-center">
+              <p className="text-sm font-medium text-gray-900">{monthLabel}</p>
+              {data && <p className="text-xs text-gray-500">{fmtDay(data.from)} to {fmtDay(data.to)}</p>}
+            </div>
             <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => shiftMonth(1)}><ChevronRight className="h-4 w-4" /></Button>
           </div>
           {!loading && data && (

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getActiveShift, isDayOff } from "../attendance/_lib/helpers";
-import { notifyUsers } from "../attendance/_lib/notifications";
+import { getActiveShift, getCycleRules, isDayOff } from "../attendance/_lib/helpers";
+import { cycleOf, daysIn, firstLeaveCycle, nextDay, type Cycle, type CycleRules } from "@/lib/hrms/cycle";
+import { dayRange, notifyUsers } from "../attendance/_lib/notifications";
 
 export const PENDING_STATUSES = ["pending", "pending_l1", "pending_l2"];
 
@@ -51,9 +52,15 @@ export async function countLeaveDays(
   return { days: dates.length, dates };
 }
 
+/**
+ * accrual_type:
+ *  - annual_upfront:  the whole quota on 1 January, unused days expire on 31 December
+ *  - monthly_accrual: quota / 12 more every cycle, unused days add up over the year
+ *  - per_cycle:       quota / 12 every cycle, unused days expire with the cycle
+ */
 type LeaveTypeRow = {
   id: string; name: string; code: string; days_per_year: number | null; carry_forward_limit: number | null; is_paid: boolean;
-  applicable_gender: string | null; accrual_type: string | null; allow_negative_balance: boolean | null;
+  applicable_gender: string | null; accrual_type: string | null; allow_negative_balance: boolean | null; is_active?: boolean | null;
 };
 
 /** Whether a leave type is meant for this employee (gendered types need the gender on their profile). */
@@ -65,43 +72,61 @@ export function genderFits(applicable: string | null | undefined, gender: string
 /** Comp-off is earned by working extra, never given as a yearly quota. */
 export const COMP_OFF_CODE = "CO";
 
+const half = (n: number) => Math.round(n * 2) / 2;
+const one = <T,>(v: unknown) => (Array.isArray(v) ? v[0] : v) as T | null;
+const byCycle = (accrual: string | null | undefined) => accrual === "per_cycle" || accrual === "monthly_accrual";
+
+/** The balance year a date counts towards. Leave that builds up by cycle follows the cycle: 26 December is already next year's. */
+export const leaveYear = (accrual: string | null | undefined, date: string, rules: CycleRules) =>
+  byCycle(accrual) ? cycleOf(date, rules.startDay).year : Number(date.slice(0, 4));
+
+/** Part of the yearly quota already earned on a date. Only "monthly accrual" types build up over the year. */
+export function earnedDays(total: number, accrualType: string | null | undefined, onDate: string, joined: string | null | undefined, rules: CycleRules): number {
+  if (accrualType !== "monthly_accrual") return total;
+  const now = cycleOf(onDate, rules.startDay);
+  const first = joined ? firstLeaveCycle(joined, rules) : null;
+  if (first && first.from > now.from) return 0;
+  const start = first?.year === now.year ? first.month : 1;
+  return half((total * (now.month - start + 1)) / 12);
+}
+
 /**
- * Makes sure everyone has their leave for the year: the quota from their leave policy, or
- * from the leave type when they have no policy. What was left last year is carried over up
- * to the limit. Existing quotas and used days are never changed.
+ * Makes sure everyone has their leave for the year `onDate` falls in: the quota from their
+ * leave policy, or from the leave type when they have no policy. What was left last year is
+ * carried over up to the limit. Existing quotas and used days are never changed.
+ * Per-cycle leave needs no row: it is worked out from the requests (see readBalances).
  */
-export async function ensureYearBalances(admin: SupabaseClient, workspaceId: string, year: number, employeeIds?: string[]) {
+export async function ensureYearBalances(admin: SupabaseClient, workspaceId: string, onDate: string, employeeIds?: string[]) {
   let empQuery = admin.from("hr_employees").select("id, gender, date_of_joining").eq("workspace_id", workspaceId).in("status", ["active", "on_notice"]);
   if (employeeIds) empQuery = empQuery.in("id", employeeIds);
-  const [{ data: types }, { data: emps }] = await Promise.all([
-    admin.from("hr_leave_types").select("id, name, code, days_per_year, carry_forward_limit, is_paid, applicable_gender, accrual_type, allow_negative_balance").eq("workspace_id", workspaceId),
+  const [{ data: allTypes }, { data: emps }, rules] = await Promise.all([
+    admin.from("hr_leave_types").select("*").eq("workspace_id", workspaceId),
     empQuery,
+    getCycleRules(admin, workspaceId),
   ]);
-  if (!types?.length || !emps?.length) return;
+  const types = ((allTypes ?? []) as LeaveTypeRow[]).filter((t) => t.is_active !== false && t.accrual_type !== "per_cycle");
+  if (!types.length || !emps?.length) return;
   const ids = emps.map((e) => e.id as string);
-  const [{ data: rows }, { data: assigned }] = await Promise.all([
-    admin.from("hr_leave_balances").select("id, employee_id, leave_type_id, year, total_days, used_days, pending_days, carried_forward_days").in("employee_id", ids).in("year", [year - 1, year]),
-    admin.from("hr_employee_leave_policy").select("employee_id, policy_id").eq("is_active", true).in("employee_id", ids),
+  const y = Number(onDate.slice(0, 4));
+  const [{ data: rows }, { policyOf, ruleOf }] = await Promise.all([
+    admin.from("hr_leave_balances").select("*").in("employee_id", ids).in("year", [y - 1, y, y + 1]),
+    loadPolicies(admin, ids),
   ]);
-  const policyIds = [...new Set((assigned ?? []).map((a) => a.policy_id as string))];
-  const { data: rules } = policyIds.length
-    ? await admin.from("hr_leave_policy_rules").select("policy_id, leave_type_id, annual_quota, carry_forward_limit").in("policy_id", policyIds)
-    : { data: [] };
 
-  const key = (e: string, t: string, y: number) => `${e}|${t}|${y}`;
+  const key = (e: string, t: string, yr: number) => `${e}|${t}|${yr}`;
   const byKey = new Map((rows ?? []).map((r) => [key(r.employee_id, r.leave_type_id, r.year), r]));
-  const policyOf = new Map((assigned ?? []).map((a) => [a.employee_id as string, a.policy_id as string]));
   const now = new Date().toISOString();
   const missing: Record<string, unknown>[] = [];
   const recarry: { id: string; carried: number }[] = [];
 
-  for (const e of emps) for (const t of types as LeaveTypeRow[]) {
+  for (const e of emps) for (const t of types) {
+    const year = leaveYear(t.accrual_type, onDate, rules);
     const policy = policyOf.get(e.id);
-    const rule = policy ? (rules ?? []).find((r) => r.policy_id === policy && r.leave_type_id === t.id) : null;
+    const rule = ruleOf(e.id, t.id);
     const quota = t.code === COMP_OFF_CODE ? 0 : policy ? Number(rule?.annual_quota ?? 0) : Number(t.days_per_year ?? 0);
     const prev = byKey.get(key(e.id, t.id, year - 1));
     const limit = Number((policy ? rule?.carry_forward_limit : t.carry_forward_limit) ?? 0);
-    const left = prev ? Number(prev.total_days ?? 0) + Number(prev.carried_forward_days ?? 0) - Number(prev.used_days ?? 0) - Number(prev.pending_days ?? 0) : 0;
+    const left = prev ? leftAtYearEnd(prev, t.accrual_type, e.date_of_joining, rules) - Number(prev.pending_days ?? 0) : 0;
     const carried = prev ? Math.max(0, Math.min(limit, left)) : 0;
     const row = byKey.get(key(e.id, t.id, year));
     if (row) {
@@ -115,40 +140,185 @@ export async function ensureYearBalances(admin: SupabaseClient, workspaceId: str
   await Promise.all(recarry.map((r) => admin.from("hr_leave_balances").update({ carried_forward_days: r.carried, updated_at: now }).eq("id", r.id)));
 }
 
-/** Part of the yearly quota already earned on a date. Only "monthly accrual" types build up over the year. */
-export function earnedDays(total: number, accrualType: string | null | undefined, onDate: string, joined?: string | null): number {
-  if (accrualType !== "monthly_accrual") return total;
-  const year = onDate.slice(0, 4);
-  if (joined && joined.slice(0, 7) > onDate.slice(0, 7)) return 0;
-  const start = joined?.slice(0, 4) === year ? Number(joined.slice(5, 7)) : 1;
-  const months = Number(onDate.slice(5, 7)) - start + 1;
-  return Math.round(((total * months) / 12) * 2) / 2; // to the nearest half day
+type StoredBalance = { year: number; total_days?: unknown; carried_forward_days?: unknown; used_days?: unknown; paid_out_days?: unknown };
+
+/** Days left when a balance year closed (or on the last working day, when that came first). */
+export function leftAtYearEnd(b: StoredBalance, accrual: string | null | undefined, joined: string | null | undefined, rules: CycleRules, exit?: string | null): number {
+  const lastDay = `${b.year}-12-01`; // inside the December cycle whatever the start day
+  const earned = earnedDays(Number(b.total_days ?? 0), accrual, exit && exit < lastDay ? exit : lastDay, joined, rules);
+  return earned + Number(b.carried_forward_days ?? 0) - Number(b.used_days ?? 0) - Number(b.paid_out_days ?? 0);
+}
+
+async function loadPolicies(admin: SupabaseClient, ids: string[]) {
+  const { data: assigned } = await admin.from("hr_employee_leave_policy").select("employee_id, policy_id").eq("is_active", true).in("employee_id", ids);
+  const policyOf = new Map((assigned ?? []).map((a) => [a.employee_id as string, a.policy_id as string]));
+  const policyIds = [...new Set(policyOf.values())];
+  const { data } = policyIds.length
+    ? await admin.from("hr_leave_policy_rules").select("policy_id, leave_type_id, annual_quota, carry_forward_limit").in("policy_id", policyIds)
+    : { data: [] };
+  const ruleOf = (emp: string, type: string) => (data ?? []).find((r) => r.policy_id === policyOf.get(emp) && r.leave_type_id === type) ?? null;
+  return { policyOf, ruleOf };
+}
+
+export interface LeaveApp {
+  employee_id: string; leave_type_id: string; from_date: string; to_date: string; days_count: number; is_half_day: boolean | null;
+  status: string; unpaid_days?: number | null; unpaid_dates?: string[] | null; long_leave?: boolean | null;
+}
+
+/** Days of a request taken from the balance (the rest is unpaid). */
+export const paidDays = (a: { days_count: unknown; unpaid_days?: unknown }) => Number(a.days_count) - Number(a.unpaid_days ?? 0);
+
+/** Days of a request taken from the balance inside one cycle. */
+async function daysInCycle(admin: SupabaseClient, workspaceId: string, app: LeaveApp, type: Record<string, unknown>, c: Cycle): Promise<number> {
+  if (app.from_date >= c.from && app.to_date <= c.to) return paidDays(app);
+  const { dates } = await countLeaveDays(admin, workspaceId, type, app.from_date, app.to_date, !!app.is_half_day, app.employee_id);
+  const unpaid = new Set(app.unpaid_dates ?? []);
+  return dates.filter((d) => d >= c.from && d <= c.to && !unpaid.has(d)).length;
+}
+
+async function appsInCycle(admin: SupabaseClient, workspaceId: string, c: Cycle, typeIds: string[], employeeIds?: string[]): Promise<LeaveApp[]> {
+  if (!typeIds.length) return [];
+  let q = admin.from("hr_leave_applications").select("*").eq("workspace_id", workspaceId).in("leave_type_id", typeIds)
+    .in("status", [...PENDING_STATUSES, "approved"]).lte("from_date", c.to).gte("to_date", c.from);
+  if (employeeIds) q = q.in("employee_id", employeeIds);
+  return ((await q).data ?? []) as LeaveApp[];
 }
 
 export interface BalanceRow {
   employee_id: string; leave_type_id: string; name: string; code: string; is_paid: boolean;
   total: number; carried: number; earned: number; used: number; pending: number; available: number; allow_negative: boolean; monthly: boolean;
+  /** "cycle": renews every cycle. "year": belongs to the year. */
+  period: "cycle" | "year";
+  /** The last day these days can be used. */
+  valid_until: string;
 }
 
 /** Balances as people should see them: what can be taken on `onDate`. */
 export async function readBalances(admin: SupabaseClient, workspaceId: string, onDate: string, employeeIds?: string[]): Promise<BalanceRow[]> {
-  let q = admin.from("hr_leave_balances")
-    .select("employee_id, leave_type_id, total_days, used_days, pending_days, carried_forward_days, hr_leave_types(name, code, is_paid, accrual_type, allow_negative_balance), hr_employees(date_of_joining)")
-    .eq("workspace_id", workspaceId).eq("year", Number(onDate.slice(0, 4)));
-  if (employeeIds) q = q.in("employee_id", employeeIds);
-  const { data } = await q;
-  const one = <T,>(v: unknown) => (Array.isArray(v) ? v[0] : v) as T | null;
-  return (data ?? []).map((b) => {
-    const t = one<LeaveTypeRow>(b.hr_leave_types);
-    const total = Number(b.total_days ?? 0), carried = Number(b.carried_forward_days ?? 0), used = Number(b.used_days ?? 0), pending = Number(b.pending_days ?? 0);
-    const earned = earnedDays(total, t?.accrual_type, onDate, one<{ date_of_joining: string | null }>(b.hr_employees)?.date_of_joining);
-    return {
-      employee_id: b.employee_id, leave_type_id: b.leave_type_id, name: t?.name ?? "Leave", code: t?.code ?? "", is_paid: t?.is_paid ?? true,
-      total, carried, earned, used, pending, available: earned + carried - used - pending,
-      allow_negative: !!t?.allow_negative_balance, monthly: t?.accrual_type === "monthly_accrual",
-    };
-  }).sort((a, b) => a.name.localeCompare(b.name));
+  const rules = await getCycleRules(admin, workspaceId);
+  const cycle = cycleOf(onDate, rules.startDay);
+  const calendarYear = Number(onDate.slice(0, 4));
+  let eq = admin.from("hr_employees").select("id, gender, date_of_joining").eq("workspace_id", workspaceId);
+  eq = employeeIds ? eq.in("id", employeeIds) : eq.in("status", ["active", "on_notice"]);
+  let bq = admin.from("hr_leave_balances").select("*").eq("workspace_id", workspaceId).in("year", [...new Set([calendarYear, cycle.year])]);
+  if (employeeIds) bq = bq.in("employee_id", employeeIds);
+  const [{ data: typeRows }, { data: emps }, { data: stored }] = await Promise.all([
+    admin.from("hr_leave_types").select("*").eq("workspace_id", workspaceId), eq, bq,
+  ]);
+  const types = ((typeRows ?? []) as LeaveTypeRow[]).filter((t) => t.is_active !== false);
+  const typeOf = new Map(types.map((t) => [t.id, t]));
+  const empOf = new Map((emps ?? []).map((e) => [e.id as string, e]));
+  const out: BalanceRow[] = [];
+
+  for (const b of stored ?? []) {
+    const t = typeOf.get(b.leave_type_id), e = empOf.get(b.employee_id);
+    if (!t || !e || t.accrual_type === "per_cycle" || b.year !== leaveYear(t.accrual_type, onDate, rules)) continue;
+    const total = Number(b.total_days ?? 0), carried = Number(b.carried_forward_days ?? 0);
+    const used = Number(b.used_days ?? 0), pending = Number(b.pending_days ?? 0), paidOut = Number(b.paid_out_days ?? 0);
+    // No quota at all (unpaid leave with history): there is no balance to show.
+    if (total + carried === 0 && Number(t.days_per_year ?? 0) === 0 && t.code !== COMP_OFF_CODE) continue;
+    const earned = earnedDays(total, t.accrual_type, onDate, e.date_of_joining, rules);
+    const monthly = t.accrual_type === "monthly_accrual";
+    out.push({
+      employee_id: b.employee_id, leave_type_id: t.id, name: t.name, code: t.code, is_paid: t.is_paid,
+      total, carried, earned, used, pending, available: earned + carried - used - pending - paidOut,
+      allow_negative: !!t.allow_negative_balance, monthly, period: "year",
+      valid_until: monthly ? cycleOf(`${b.year}-12-01`, rules.startDay).to : `${b.year}-12-31`,
+    });
+  }
+
+  const cycleTypes = types.filter((t) => t.accrual_type === "per_cycle");
+  if (cycleTypes.length && empOf.size) {
+    const [apps, { policyOf, ruleOf }] = await Promise.all([
+      appsInCycle(admin, workspaceId, cycle, cycleTypes.map((t) => t.id), employeeIds),
+      loadPolicies(admin, [...empOf.keys()]),
+    ]);
+    for (const e of empOf.values()) for (const t of cycleTypes) {
+      const rule = ruleOf(e.id, t.id);
+      if (!genderFits(t.applicable_gender, e.gender) || (policyOf.has(e.id) && !rule)) continue;
+      const eligible = !e.date_of_joining || firstLeaveCycle(e.date_of_joining, rules).from <= cycle.from;
+      const total = half(Number(rule?.annual_quota ?? t.days_per_year ?? 0) / 12);
+      const earned = eligible ? total : 0;
+      let used = 0, pending = 0;
+      for (const app of apps.filter((x) => x.employee_id === e.id && x.leave_type_id === t.id)) {
+        const n = await daysInCycle(admin, workspaceId, app, t as unknown as Record<string, unknown>, cycle);
+        if (app.status === "approved") used += n; else pending += n;
+      }
+      out.push({
+        employee_id: e.id, leave_type_id: t.id, name: t.name, code: t.code, is_paid: t.is_paid,
+        total, carried: 0, earned, used, pending, available: earned - used - pending,
+        allow_negative: !!t.allow_negative_balance, monthly: false, period: "cycle", valid_until: cycle.to,
+      });
+    }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
 }
+
+const n = (days: number) => `${days} ${days === 1 ? "day" : "days"}`;
+
+/**
+ * Checks a request against the balance and splits it into paid and unpaid days.
+ *  - per-cycle leave is checked for each cycle the dates touch
+ *  - max_per_cycle caps the paid days in a cycle, except for the long leave (long_leave_days
+ *    or more at once) allowed long_leaves_per_year times a year
+ *  - with overflow_unpaid the days beyond that become unpaid, otherwise the request is refused
+ */
+export async function checkBalance(
+  admin: SupabaseClient, workspaceId: string, type: Record<string, unknown> & LeaveTypeRow,
+  employeeId: string, dates: string[], isHalfDay: boolean,
+): Promise<{ error: string | null; available: number | null; unpaidDates: string[]; unpaidDays: number; longLeave: boolean; hasBalance: boolean }> {
+  const rules = await getCycleRules(admin, workspaceId);
+  const unit = isHalfDay ? 0.5 : 1;
+  const overflow = !!type.overflow_unpaid;
+  const balanceOn = async (d: string) => (await readBalances(admin, workspaceId, d, [employeeId])).find((b) => b.leave_type_id === type.id) ?? null;
+  const first = await balanceOn(dates[0]);
+  const result = { error: null as string | null, available: first?.available ?? null, unpaidDates: [] as string[], unpaidDays: 0, longLeave: false, hasBalance: !!first };
+  if (type.allow_negative_balance || (!first && !overflow)) return result;
+
+  const cycles = new Map<string, { c: Cycle; dates: string[] }>();
+  for (const d of dates) {
+    const c = cycleOf(d, rules.startDay);
+    const at = cycles.get(c.from) ?? { c, dates: [] };
+    at.dates.push(d);
+    cycles.set(c.from, at);
+  }
+
+  const cap = Number(type.max_per_cycle ?? 0), longFrom = Number(type.long_leave_days ?? 0);
+  if (longFrom > 0 && dates.length >= longFrom) {
+    const year = leaveYear(type.accrual_type, dates[0], rules);
+    const { data: before } = await admin.from("hr_leave_applications").select("from_date").eq("employee_id", employeeId).eq("leave_type_id", type.id)
+      .eq("long_leave", true).in("status", [...PENDING_STATUSES, "approved"]);
+    result.longLeave = (before ?? []).filter((l) => leaveYear(type.accrual_type, l.from_date, rules) === year).length < Number(type.long_leaves_per_year ?? 0);
+  }
+
+  let left = first?.available ?? 0; // yearly balance, shared by all cycles the request touches
+  for (const { c, dates: inCycle } of cycles.values()) {
+    if (type.accrual_type === "per_cycle") left = (c.from === cycleOf(dates[0], rules.startDay).from ? first : await balanceOn(inCycle[0]))?.available ?? 0;
+    let room = Infinity;
+    if (cap > 0 && !result.longLeave) {
+      const apps = await appsInCycle(admin, workspaceId, c, [type.id], [employeeId]);
+      let taken = 0;
+      for (const a of apps) taken += await daysInCycle(admin, workspaceId, a, type, c);
+      room = cap - taken;
+    }
+    const want = inCycle.length * unit;
+    if (!overflow && want > Math.min(left, room)) {
+      const per = type.accrual_type === "per_cycle" ? ` for ${dayRange(c.from, c.to)}` : "";
+      result.error = `Not enough ${type.name} left${per}: this takes ${n(want)}, ${Math.max(0, Math.min(left, room))} available`;
+      return result;
+    }
+    for (const d of inCycle) {
+      if (left >= unit && room >= unit) { left -= unit; room -= unit; }
+      else { result.unpaidDates.push(d); result.unpaidDays += unit; }
+    }
+  }
+  return result;
+}
+
+/** What one unused leave day is worth when it is paid out: a month's salary divided by 30. */
+export const dayRate = (annualCtc: unknown) => Math.round((Number(annualCtc ?? 0) / 12 / 30) * 100) / 100;
+
+export { daysIn, nextDay, one };
 
 /** Adds the given deltas to an employee's balance row for the leave's year (no-op if none allocated). */
 export async function adjustBalance(

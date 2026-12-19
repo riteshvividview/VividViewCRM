@@ -36,6 +36,11 @@ interface LeaveType {
   weekends_counted?: boolean;
   holidays_counted?: boolean;
   allow_negative_balance?: boolean;
+  is_active?: boolean;
+  max_per_cycle?: number | null;
+  long_leave_days?: number | null;
+  long_leaves_per_year?: number | null;
+  overflow_unpaid?: boolean;
 }
 
 const EMPTY: Omit<LeaveType, "id"> = {
@@ -55,6 +60,11 @@ const EMPTY: Omit<LeaveType, "id"> = {
   weekends_counted: false,
   holidays_counted: false,
   allow_negative_balance: false,
+  is_active: true,
+  max_per_cycle: 0,
+  long_leave_days: 0,
+  long_leaves_per_year: 0,
+  overflow_unpaid: false,
 };
 
 const GENDER_OPTS = [
@@ -64,8 +74,9 @@ const GENDER_OPTS = [
 ];
 
 const ACCRUAL_OPTS = [
-  { value: "annual_upfront",   label: "Annual Upfront (full quota on year start)" },
-  { value: "monthly_accrual",  label: "Monthly Accrual (quota divided by 12/month)" },
+  { value: "annual_upfront",   label: "All on 1 January, unused expire on 31 December" },
+  { value: "monthly_accrual",  label: "A twelfth every cycle, unused add up" },
+  { value: "per_cycle",        label: "A twelfth every cycle, unused expire" },
 ];
 
 const APPROVAL_OPTS = [
@@ -141,6 +152,11 @@ export default function LeaveTypesPage() {
       weekends_counted: lt.weekends_counted ?? false,
       holidays_counted: lt.holidays_counted ?? false,
       allow_negative_balance: lt.allow_negative_balance ?? false,
+      is_active: lt.is_active ?? true,
+      max_per_cycle: lt.max_per_cycle ?? 0,
+      long_leave_days: lt.long_leave_days ?? 0,
+      long_leaves_per_year: lt.long_leaves_per_year ?? 0,
+      overflow_unpaid: lt.overflow_unpaid ?? false,
     });
     setShowDialog(true);
   }
@@ -176,6 +192,11 @@ export default function LeaveTypesPage() {
         weekends_counted: form.weekends_counted,
         holidays_counted: form.holidays_counted,
         allow_negative_balance: form.allow_negative_balance,
+        is_active: form.is_active,
+        max_per_cycle: Number(form.max_per_cycle) || null,
+        long_leave_days: Number(form.long_leave_days) || null,
+        long_leaves_per_year: Number(form.long_leaves_per_year) || null,
+        overflow_unpaid: form.overflow_unpaid,
       };
 
       if (editingId) {
@@ -250,6 +271,7 @@ export default function LeaveTypesPage() {
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
                         <span className="font-medium text-foreground">{lt.name}</span>
+                        {lt.is_active === false && <Badge variant="secondary" className="text-[10px] px-1.5">Off</Badge>}
                         <Badge variant="outline" className="text-[10px] px-1.5">{lt.code}</Badge>
                       </div>
                     </td>
@@ -312,7 +334,7 @@ export default function LeaveTypesPage() {
                   <Input type="number" min="0" step="0.5" value={form.carry_forward_limit} onChange={(e) => set("carry_forward_limit", Number(e.target.value))} />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Accrual Type</Label>
+                  <Label>When it is given</Label>
                   <Select value={form.accrual_type ?? "annual_upfront"} onValueChange={(v) => set("accrual_type", v)}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
@@ -346,6 +368,19 @@ export default function LeaveTypesPage() {
                   <Label>Max Consecutive Days (0 = unlimited)</Label>
                   <Input type="number" min="0" value={form.max_consecutive_days ?? 0} onChange={(e) => set("max_consecutive_days", Number(e.target.value))} />
                 </div>
+                <div className="space-y-1.5">
+                  <Label>Most days in one cycle (0 = no limit)</Label>
+                  <Input type="number" min="0" step="0.5" value={form.max_per_cycle ?? 0} onChange={(e) => set("max_per_cycle", Number(e.target.value))} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Long leave: days at once (0 = none)</Label>
+                  <Input type="number" min="0" value={form.long_leave_days ?? 0} onChange={(e) => set("long_leave_days", Number(e.target.value))} />
+                  <p className="text-xs text-muted-foreground">A request this long may go over the limit per cycle.</p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Long leaves allowed per year</Label>
+                  <Input type="number" min="0" value={form.long_leaves_per_year ?? 0} onChange={(e) => set("long_leaves_per_year", Number(e.target.value))} />
+                </div>
               </div>
             </div>
 
@@ -354,9 +389,11 @@ export default function LeaveTypesPage() {
               <h3 className="text-xs font-semibold text-muted-foreground uppercase mb-3">Rules & Restrictions</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-4 gap-x-6">
                 {[
+                  { field: "is_active" as const,              label: "In use",                     sub: "Switch off to hide it. Old leave is kept" },
+                  { field: "overflow_unpaid" as const,        label: "Extra days unpaid",          sub: "Days over the balance are allowed without pay" },
                   { field: "is_paid" as const,                label: "Paid Leave",                 sub: "Employee is paid during this leave" },
                   { field: "requires_approval" as const,      label: "Requires Approval",           sub: "Must go through approval workflow" },
-                  { field: "encashable" as const,             label: "Encashment Allowed",          sub: "For information only: payouts are not calculated yet" },
+                  { field: "encashable" as const,             label: "Encashment Allowed",          sub: "Unused days are paid at year end and when leaving (see Balances)" },
                   { field: "sandwich_rule" as const,          label: "Sandwich Rule",               sub: "Days off between two leave days count as leave" },
                   { field: "weekends_counted" as const,       label: "Count Days Off",              sub: "Weekly days off count as leave days" },
                   { field: "holidays_counted" as const,       label: "Count Holidays",              sub: "Public holidays are counted as leave days" },

@@ -38,6 +38,8 @@ interface LeaveBalance {
   pending: number;
   available: number;
   monthly: boolean;
+  period?: "cycle" | "year";
+  valid_until?: string;
 }
 
 interface LeaveApplication {
@@ -48,6 +50,7 @@ interface LeaveApplication {
   reason: string | null;
   status: string;
   is_half_day: boolean;
+  unpaid_days?: number | null;
   created_at: string;
   rejection_reason?: string | null;
   hr_leave_types: { name: string; code: string; is_paid: boolean } | null;
@@ -117,7 +120,7 @@ function dateRange(from: string, to: string): string[] {
 // ── Balance Card ──────────────────────────────────────────────────────────────
 function BalanceCard({ balance }: { balance: LeaveBalance }) {
   const { used, pending } = balance;
-  const total = balance.total + balance.carried;
+  const total = balance.earned + balance.carried;
   const remaining = Math.max(0, balance.available);
   const pct = total > 0 ? Math.round(((used + pending) / total) * 100) : 0;
 
@@ -154,7 +157,7 @@ function BalanceCard({ balance }: { balance: LeaveBalance }) {
         </div>
       </div>
 
-      <p className="text-[11px] text-muted-foreground/60 text-center">{total} days this year{balance.carried > 0 ? ` (${balance.carried} from last year)` : ""}{balance.monthly ? `, ${balance.earned} earned so far` : ""}</p>
+      <p className="text-[11px] text-muted-foreground/60 text-center">{total} {total === 1 ? "day" : "days"} {balance.period === "cycle" ? "this cycle" : balance.monthly ? `so far, ${balance.total / 12} more every cycle` : "this year"}{balance.valid_until ? `. Use by ${fmtDate(balance.valid_until)}` : ""}</p>
     </div>
   );
 }
@@ -205,6 +208,7 @@ function LeaveCard({
           <span className="text-sm text-muted-foreground">{leave.hr_leave_types?.name ?? "Leave"}</span>
           <span className="text-muted-foreground/40">·</span>
           <span className="text-sm text-muted-foreground">{leave.days_count} day{Number(leave.days_count) !== 1 ? "s" : ""}</span>
+          {Number(leave.unpaid_days) > 0 && leave.hr_leave_types?.is_paid && <Badge variant="outline" className="h-4 border-amber-300 px-1.5 text-[10px] text-amber-700">{Number(leave.unpaid_days)} unpaid</Badge>}
           {leave.is_half_day && <Badge variant="outline" className="text-[10px] h-4 px-1.5">Half Day</Badge>}
           <span className="text-muted-foreground/40">·</span>
           <span className="text-xs text-muted-foreground/80">{fmtRange(leave.from_date, leave.to_date)}</span>
@@ -373,7 +377,7 @@ export default function LeavesPage() {
       const eid = empRow?.id ?? null;
       setEmployeeId(eid);
 
-      const leaveSelect = "id, days_count, from_date, to_date, reason, status, is_half_day, created_at, rejection_reason, hr_leave_types(name, code, is_paid), hr_employees(id, employee_code, full_name, profiles(full_name, avatar_url, role))";
+      const leaveSelect = "id, days_count, from_date, to_date, reason, status, is_half_day, unpaid_days, created_at, rejection_reason, hr_leave_types(name, code, is_paid), hr_employees(id, employee_code, full_name, profiles(full_name, avatar_url, role))";
 
       if (eid) {
         // Compute this week's date range (Mon–Sun)

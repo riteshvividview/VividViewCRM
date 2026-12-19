@@ -48,3 +48,7 @@ RUN-ME-*.sql
 
 # local-only: image prompts for the game
 *.local.html
+
+# Company policy notes and screenshots, not for the public repo
+/Policies/
+/needtoconfirm.md

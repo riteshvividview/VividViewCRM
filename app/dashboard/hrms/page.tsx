@@ -36,7 +36,7 @@ interface HomeData {
 }
 interface Punch {
   attendance: { check_in: string | null; check_out: string | null; status: string } | null;
-  shift?: { name: string; full_day_threshold_minutes: number | null } | null;
+  shift?: { name: string; full_day_threshold_minutes: number | null; half_day_threshold_minutes?: number | null } | null;
 }
 
 // ── Small Notion-style building blocks ────────────────────────────────────────
@@ -235,7 +235,7 @@ function ClockCard() {
       </div>
 
       {outBy && (
-        <EarlyClockOut open={confirmEarly} onOpenChange={setConfirmEarly} outBy={outBy} minutesLeft={left} busy={busy}
+        <EarlyClockOut open={confirmEarly} onOpenChange={setConfirmEarly} outBy={outBy} minutesLeft={left} fullMinutes={need} halfMinutes={punch?.shift?.half_day_threshold_minutes ?? undefined} busy={busy}
           onConfirm={(reason) => act("check_out", reason)} />
       )}
 
@@ -265,6 +265,7 @@ export default function HrmsHomePage() {
   const [error, setError] = useState<string | null>(null);
 
   const helpdesk = useFeature(hrmsFeatureKey("helpdesk"));
+  const compOff = useFeature(hrmsFeatureKey("comp_off"));
 
   // Loaded again when a notification arrives, so new requests show up by themselves.
   useEffect(() => {
@@ -286,7 +287,7 @@ export default function HrmsHomePage() {
     ["Leave requests", data.pending_approvals, "/dashboard/hrms/leaves"],
     ["Attendance corrections", data.stats.pending_corrections, "/dashboard/hrms/attendance?tab=corrections"],
     ["Expense claims", data.stats.pending_expenses, "/dashboard/hrms/expenses"],
-    ["Comp-off requests", data.stats.pending_comp_offs, "/dashboard/hrms/comp-off"],
+    ...(compOff ? [["Comp-off requests", data.stats.pending_comp_offs, "/dashboard/hrms/comp-off"] as [string, number, string]] : []),
     ["Resignations", data.stats.pending_exits, "/dashboard/hrms/exits"],
     ["Open tickets", data.stats.open_tickets ?? 0, "/dashboard/hrms/helpdesk"],
   ] as [string, number, string][]).filter(([, n]) => n > 0) : [];

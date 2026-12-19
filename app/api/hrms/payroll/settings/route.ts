@@ -24,6 +24,12 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: `Invalid ${k}` }, { status: 400 });
     }
   }
+  if ("cycle_start_day" in row && !(Number.isInteger(row.cycle_start_day) && Number(row.cycle_start_day) >= 1 && Number(row.cycle_start_day) <= 28)) {
+    return NextResponse.json({ error: "The cycle has to start between the 1st and the 28th" }, { status: 400 });
+  }
+  if ("joiner_cutoff_days" in row && !(Number.isInteger(row.joiner_cutoff_days) && Number(row.joiner_cutoff_days) >= 1 && Number(row.joiner_cutoff_days) <= 31)) {
+    return NextResponse.json({ error: "New joiner days must be between 1 and 31" }, { status: 400 });
+  }
 
   const { error } = await adminClient().from("hr_payroll_settings").upsert(row, { onConflict: "workspace_id" });
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });

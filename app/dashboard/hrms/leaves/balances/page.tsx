@@ -4,13 +4,14 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Loader2, Search } from "@/components/shared/fa-icons";
 import { HRGuard } from "@/components/hrms/hr-guard";
+import { LeavePayouts } from "@/components/hrms/leave-payouts";
 import { LeaveNav } from "@/components/hrms/leave-nav";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 
-interface Balance { employee_id: string; leave_type_id: string; name: string; code: string; total: number; carried: number; used: number; pending: number; available: number }
+interface Balance { employee_id: string; leave_type_id: string; name: string; code: string; total: number; earned: number; carried: number; used: number; pending: number; available: number }
 interface Emp { id: string; employee_code: string; hr_departments: { name: string } | null; profiles: { full_name: string } | null }
 
 /** Everyone's leave at a glance: what is left of each type this year. */
@@ -39,8 +40,9 @@ function Balances() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={`Leave balances ${data.year}`} subtitle="Days left, and how many were used. Click a person to change their leave policy."
+      <PageHeader title={`Leave balances ${data.year}`} subtitle="Days that can be taken now, and how many were used. Click a person to change their leave policy."
         actions={<div className="relative w-64"><Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" /><Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search people" className="h-9 pl-8" /></div>} />
+      <LeavePayouts />
       {!types.length ? (
         <div className="rounded-xl border border-dashed py-14 text-center">
           <p className="text-sm text-muted-foreground">Add your leave types first. Everyone then gets their days automatically.</p>
@@ -64,7 +66,7 @@ function Balances() {
                     const b = find.get(e.id + id);
                     return (
                       <td key={id} className="px-4 py-2.5 text-right tabular-nums">
-                        {b ? <><span className="font-semibold">{b.available}</span><span className="text-muted-foreground"> of {b.total + b.carried}</span>
+                        {b ? <><span className="font-semibold">{b.available}</span><span className="text-muted-foreground"> of {b.earned + b.carried}</span>
                           <p className="text-xs text-muted-foreground">{b.used} used{b.pending > 0 ? `, ${b.pending} waiting` : ""}</p></> : <span className="text-muted-foreground">None</span>}
                       </td>
                     );

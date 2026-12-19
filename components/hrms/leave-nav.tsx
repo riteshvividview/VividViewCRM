@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useShellProfile } from "@/lib/supabase/profile-context";
+import { hrmsFeatureForPath, hrmsFeatureKey } from "@/lib/hrms/features";
 import { cn } from "@/lib/utils";
 
 const TABS = [
@@ -17,11 +18,13 @@ const TABS = [
 /** Everything about leave, one click apart. Shown on top of each leave page. */
 export function LeaveNav() {
   const path = usePathname();
-  const role = useShellProfile()?.role;
+  const profile = useShellProfile();
+  const role = profile?.role;
+  const isOn = (href: string) => { const f = hrmsFeatureForPath(href); return !f || !!profile?.features?.includes(hrmsFeatureKey(f.key)); };
   const hr = role === "super_admin" || role === "hr";
   return (
     <nav aria-label="Leaves" className="mb-5 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-border">
-      {TABS.filter((t) => hr || !t.hr).map((t) => {
+      {TABS.filter((t) => (hr || !t.hr) && isOn(t.href)).map((t) => {
         const active = path === t.href;
         return (
           <Link key={t.href} href={t.href} aria-current={active ? "page" : undefined}

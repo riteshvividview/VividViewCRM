@@ -95,7 +95,7 @@ const EMPLOYEE_SELECT =
   "*, hr_departments!department_id(id, name), manager:hr_employees!reporting_manager_id(id, employee_code, full_name, profiles(full_name)), full_name, profiles(full_name, avatar_url, role)";
 
 const EDITABLE_FIELDS = [
-  "employee_code", "designation", "department_id", "reporting_manager_id", "employment_type", "status",
+  "employee_code", "attendance_number", "designation", "department_id", "reporting_manager_id", "employment_type", "status",
   "date_of_joining", "probation_end_date", "date_of_exit", "work_location", "notice_period_days",
   "date_of_birth", "gender", "phone", "personal_email", "blood_group", "marital_status",
   "current_address", "permanent_address",
@@ -103,6 +103,14 @@ const EDITABLE_FIELDS = [
   "bank_name", "bank_ifsc", "bank_account_number",
   "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relation",
 ];
+/** Salary details people add themselves, once. After that only HR can change them. */
+const SELF_FILL: Record<string, { label: string; ok: RegExp }> = {
+  pan_number: { label: "PAN", ok: /^[A-Z]{5}\d{4}[A-Z]$/ },
+  uan_number: { label: "UAN", ok: /^\d{12}$/ },
+  bank_name: { label: "bank name", ok: /^.{2,80}$/ },
+  bank_ifsc: { label: "IFSC code", ok: /^[A-Z]{4}0[A-Z0-9]{6}$/ },
+  bank_account_number: { label: "account number", ok: /^\d{8,18}$/ },
+};
 const NUMERIC_FIELDS = new Set(["salary_ctc", "salary_basic", "notice_period_days"]);
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -119,16 +127,42 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     .maybeSingle();
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
   if (!data) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  return NextResponse.json({ employee: data, canEdit: isHR(ctx.role) });
+  return NextResponse.json({ employee: data, canEdit: isHR(ctx.role), canFill: !isHR(ctx.role) });
+}
+
+async function selfFill(id: string, workspaceId: string, userId: string, body: Record<string, unknown>) {
+  const admin = adminClient();
+  const { data: mine } = await admin.from("hr_employees").select("*").eq("id", id).eq("workspace_id", workspaceId).maybeSingle();
+  if (!mine) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const update: Record<string, unknown> = {};
+  for (const [key, raw] of Object.entries(body)) {
+    const rule = Object.hasOwn(SELF_FILL, key) ? SELF_FILL[key] : null;
+    if (!rule) return NextResponse.json({ error: "Only HR can change this" }, { status: 403 });
+    if (mine[key]) return NextResponse.json({ error: `Your ${rule.label} is already saved. Ask HR to change it.` }, { status: 403 });
+    const text = String(raw ?? "").trim();
+    const value = key === "bank_name" ? text : text.replace(/\s/g, "").toUpperCase();
+    if (!rule.ok.test(value)) return NextResponse.json({ error: `Check the ${rule.label}: it doesn't look right` }, { status: 400 });
+    update[key] = value;
+  }
+  if (!Object.keys(update).length) return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
+  const { error } = await admin.from("hr_employees").update({ ...update, updated_at: new Date().toISOString() }).eq("id", id).eq("workspace_id", workspaceId);
+  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  await writeAuditLog(admin, workspaceId, {
+    entity_type: "employee", entity_id: id, action: "update",
+    description: `Added their own ${Object.keys(update).map((k) => SELF_FILL[k].label).join(", ")}`, performed_by: userId,
+  }).catch(() => {});
+  return NextResponse.json({ ok: true });
 }
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const ctx = await getAuthContext();
   if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!isHR(ctx.role)) return NextResponse.json({ error: "Only HR can edit employee records" }, { status: 403 });
-
   const body = await request.json().catch(() => ({}));
+  if (!isHR(ctx.role)) {
+    if (ctx.employeeId !== id) return NextResponse.json({ error: "Only HR can edit employee records" }, { status: 403 });
+    return selfFill(id, ctx.workspaceId, ctx.userId, body);
+  }
   const update: Record<string, unknown> = {};
   for (const key of EDITABLE_FIELDS) {
     if (!(key in body)) continue;

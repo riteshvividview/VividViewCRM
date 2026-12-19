@@ -83,7 +83,7 @@ export async function runDeviceSync(
       records_created: 0,
       records_updated: 0,
       records_failed: 0,
-      error_message: `No integration adapter configured for device model "${device.device_model || "unspecified"}". Device-specific sync arrives with Prompt 3 (GEON Integration).`,
+      error_message: "This scanner is not connected over the network yet. Add its scans from a file instead.",
     };
   } else {
     try {

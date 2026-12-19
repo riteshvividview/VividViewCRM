@@ -4,11 +4,14 @@ import { fmtINR } from "./resource-manager";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
+const day = (d: string) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function PayslipView({ slip }: { slip: Record<string, any> }) {
   const emp = slip.employee ?? {};
   const earnings: [string, number][] = [
     ["Basic", slip.basic_salary], ["HRA", slip.hra], ["Special allowance", slip.special_allowance], ["Reimbursements", slip.other_earnings],
+    ["Leave payout", slip.leave_payout],
   ];
   const deductions: [string, number][] = [
     ["Provident Fund", slip.pf_employee], ["ESI", slip.esi_employee], ["Professional Tax", slip.professional_tax],
@@ -21,6 +24,7 @@ export function PayslipView({ slip }: { slip: Record<string, any> }) {
         <div>
           <p className="text-lg font-semibold">Payslip</p>
           <p className="text-slate-500">{MONTHS[slip.month - 1]} {slip.year}</p>
+          {slip.period_from && <p className="text-xs text-slate-500">{day(slip.period_from)} to {day(slip.period_to)}</p>}
         </div>
         <div className="text-right">
           <p className="font-semibold">{emp.profiles?.full_name ?? emp.full_name ?? "—"}</p>

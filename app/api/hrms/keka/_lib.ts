@@ -1,4 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { leaveKind } from "@/lib/hrms/leave-rules";
+import { getCycleRules, istToday } from "../attendance/_lib/helpers";
+import { earnedDays, leaveYear } from "../leaves/_lib";
 
 /**
  * Keka HR, read only. Every call here is a GET (plus the token request).
@@ -152,6 +155,13 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
     return saved;
   }
 
+  /** New leave types one by one: the rules differ, so the rows don't have the same columns. */
+  async function putEach(rows: Row[]) {
+    const saved: Row[] = [];
+    for (const r of rows) saved.push(...(await put("hr_leave_types", "name", [r], "leave_types")));
+    return saved;
+  }
+
   // ── Departments ──
   const deptByKeka = new Map<string, string>();
   const deptByName = new Map<string, string>();
@@ -276,6 +286,16 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
   if (want("leave_types") || want("balances") || want("leaves")) {
     const types = await kekaAll<Row>("time/leavetypes");
     if (want("leave_types")) {
+      // A leave type that was added in the app already: link it instead of making a second one.
+      const { data: own } = await admin.from("hr_leave_types").select("id, name, keka_id").eq("workspace_id", workspaceId);
+      const linked = new Set((own ?? []).map((r) => r.keka_id).filter(Boolean));
+      const free = (own ?? []).filter((r) => !r.keka_id);
+      for (const t of types) {
+        const id = t.identifier ?? t.id, name = str(t.name) ?? "Leave";
+        if (linked.has(id)) continue;
+        const at = free.findIndex((r) => String(r.name).toLowerCase() === name.toLowerCase() || (leaveKind(name) && leaveKind(r.name)?.kind === leaveKind(name)?.kind));
+        if (at >= 0) await admin.from("hr_leave_types").update({ keka_id: id }).eq("id", free.splice(at, 1)[0].id);
+      }
       const { data: codes } = await admin.from("hr_leave_types").select("code, keka_id").eq("workspace_id", workspaceId);
       const taken = new Set((codes ?? []).filter((r) => !r.keka_id).map((r) => r.code));
       const rows = types.map((t) => {
@@ -288,7 +308,11 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
       const { data: had } = await admin.from("hr_leave_types").select("keka_id, code").eq("workspace_id", workspaceId).not("keka_id", "is", null);
       const keep = new Map((had ?? []).map((r) => [r.keka_id, r.code]));
       rows.forEach((r) => { if (keep.has(r.keka_id)) r.code = keep.get(r.keka_id); });
-      (await put("hr_leave_types", "name", rows, "leave_types")).forEach((s) => { typeByKeka.set(s.keka_id, s.id); typeByName.set(String(s.name).toLowerCase(), s.id); });
+      // New ones get the company's rules. Types it doesn't use come in switched off, so old leave keeps its name.
+      for (const r of rows as Row[]) if (!keep.has(r.keka_id)) Object.assign(r, leaveKind(r.name)?.set ?? { is_active: false });
+      const fresh = (rows as Row[]).filter((r) => !keep.has(r.keka_id));
+      const known = (rows as Row[]).filter((r) => keep.has(r.keka_id));
+      [...(await putEach(fresh)), ...(await put("hr_leave_types", "name", known, "leave_types"))].forEach((s) => { typeByKeka.set(s.keka_id, s.id); typeByName.set(String(s.name).toLowerCase(), s.id); });
     } else {
       const { data } = await admin.from("hr_leave_types").select("id, keka_id, name").eq("workspace_id", workspaceId);
       (data ?? []).forEach((t) => { if (t.keka_id) typeByKeka.set(t.keka_id, t.id); typeByName.set(String(t.name).toLowerCase(), t.id); });
@@ -297,7 +321,14 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
 
   // ── Leave balances (this year) ──
   if (want("balances")) {
-    const year = new Date().getFullYear();
+    const today = istToday();
+    const [rules, { data: typeRows }, { data: joinRows }] = await Promise.all([
+      getCycleRules(admin, workspaceId),
+      admin.from("hr_leave_types").select("id, accrual_type, days_per_year").eq("workspace_id", workspaceId),
+      admin.from("hr_employees").select("id, date_of_joining").eq("workspace_id", workspaceId),
+    ]);
+    const typeInfo = new Map((typeRows ?? []).map((t) => [t.id, t]));
+    const joined = new Map((joinRows ?? []).map((e) => [e.id, e.date_of_joining as string | null]));
     const rows: Row[] = [];
     for (const p of await kekaAll<Row>("time/leavebalance")) {
       const emp = empByKeka.get(p.employeeIdentifier);
@@ -305,7 +336,15 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
       for (const b of p.leaveBalance ?? []) {
         const type = typeByKeka.get(b.leaveTypeId) ?? typeByName.get(String(b.leaveTypeName ?? "").toLowerCase());
         if (!type) { c("balances").skipped++; continue; }
-        rows.push({ workspace_id: workspaceId, employee_id: emp, leave_type_id: type, year, total_days: Number(b.accruedAmount ?? b.annualQuota ?? 0), used_days: Number(b.consumedAmount ?? 0) });
+        const info = typeInfo.get(type);
+        if (info?.accrual_type === "per_cycle") { c("balances").skipped++; continue; } // counted from the leave itself
+        const accrued = Number(b.accruedAmount ?? b.annualQuota ?? 0);
+        const base = { workspace_id: workspaceId, employee_id: emp, leave_type_id: type, year: leaveYear(info?.accrual_type, today, rules), used_days: Number(b.consumedAmount ?? 0) };
+        if (info?.accrual_type === "monthly_accrual") {
+          // It keeps growing here every cycle; the difference makes today's balance the same as in Keka.
+          const total = Number(info.days_per_year ?? 0);
+          rows.push({ ...base, total_days: total, carried_forward_days: accrued - earnedDays(total, "monthly_accrual", today, joined.get(emp), rules) });
+        } else rows.push({ ...base, total_days: accrued, carried_forward_days: 0 });
       }
     }
     for (let i = 0; i < rows.length; i += 200) {

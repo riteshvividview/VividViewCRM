@@ -29,7 +29,7 @@ export async function GET() {
   const hr = isHR(ctx.role);
   const ws = ctx.workspaceId;
 
-  if (ctx.employeeId) await ensureYearBalances(admin, ws, year, [ctx.employeeId]);
+  if (ctx.employeeId) await ensureYearBalances(admin, ws, today, [ctx.employeeId]);
   const [employeesRes, leavesTodayRes, holidaysRes, announcementsRes, balancesRes, myLeavesRes] = await Promise.all([
     admin.from("hr_employees")
       .select("id, user_id, employee_code, designation, department_id, reporting_manager_id, date_of_joining, date_of_birth, status, hr_departments!department_id(name), full_name, profiles(full_name, avatar_url)")
