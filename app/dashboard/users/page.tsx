@@ -6,7 +6,7 @@ import {
   Puzzle, Trash2, Eye, EyeOff,
 } from "@/components/shared/fa-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faEnvelope, faKey, faMobileScreen, faWandMagicSparkles, faCode } from "@fortawesome/free-solid-svg-icons";
+import { faEnvelope, faKey, faMobileScreen, faWandMagicSparkles, faCode, faPen } from "@fortawesome/free-solid-svg-icons";
 import { faGoogle } from "@fortawesome/free-brands-svg-icons";
 import { Checkbox } from "@/components/ui/checkbox";
 import { MODULES } from "@/lib/rbac/modules";
@@ -24,6 +24,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { EditPersonDialog, RemovePersonDialog } from "@/components/users/person-dialogs";
 import { PageHeader } from "@/components/shared/page-header";
 import { getInitials, cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -115,7 +116,7 @@ export default function UsersPage() {
   const [modulesGranted, setModulesGranted] = useState<Set<string>>(new Set());
   const [modulesSaving, setModulesSaving] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<UserRow | null>(null);
-  const [removing, setRemoving] = useState(false);
+  const [editTarget, setEditTarget] = useState<UserRow | null>(null);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -160,6 +161,7 @@ export default function UsersPage() {
       });
       const data = await res.json();
       if (!res.ok) { toast.error(data.error ?? "Could not add this person"); return; }
+      if (data.returning) toast.success(`${inviteForm.full_name} is back, with their earlier work.`, { duration: 8000 });
       if (data.mode === "password") toast.success(`${inviteForm.full_name} was added. Share the password with them; they will choose their own at first sign-in.`, { duration: 8000 });
       else toast.success(`${inviteForm.full_name} was added. They activate the account on the sign-in page ("First time here?").`, { duration: 8000 });
       setInviteOpen(false);
@@ -229,23 +231,6 @@ export default function UsersPage() {
       toast.success(disabled ? "User deactivated" : "User reactivated");
     } else {
       toast.error((await res.json().catch(() => ({}))).error ?? "Failed to update user");
-    }
-  }
-
-  async function confirmRemove() {
-    if (!removeTarget) return;
-    setRemoving(true);
-    try {
-      const res = await fetch(`/api/users/${removeTarget.id}/remove`, { method: "DELETE" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Failed to remove employee");
-      toast.success(`${removeTarget.full_name || removeTarget.email} removed`);
-      setUsers((prev) => prev.map((u) => u.id === removeTarget.id ? { ...u, disabled: true } : u));
-      setRemoveTarget(null);
-    } catch (e: unknown) {
-      toast.error((e as Error).message ?? "Failed to remove employee");
-    } finally {
-      setRemoving(false);
     }
   }
 
@@ -330,6 +315,7 @@ export default function UsersPage() {
                             onRoleChange={handleRoleChange}
                             onToggleDisabled={handleToggleDisabled}
                             onManageModules={openModulesDialog}
+                            onEdit={setEditTarget}
                             onRemove={(u) => (u.console_owner ? toast.error(CONSOLE_MESSAGE) : setRemoveTarget(u))}
                             onHelp={helpAccess}
                             busy={helpBusy === user.id}
@@ -370,6 +356,7 @@ export default function UsersPage() {
                       onRoleChange={handleRoleChange}
                       onToggleDisabled={handleToggleDisabled}
                       onManageModules={openModulesDialog}
+                      onEdit={setEditTarget}
                       onRemove={(u) => (u.console_owner ? toast.error(CONSOLE_MESSAGE) : setRemoveTarget(u))}
                       onHelp={helpAccess}
                       busy={helpBusy === user.id}
@@ -559,26 +546,13 @@ export default function UsersPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Remove confirm dialog */}
-      <Dialog open={!!removeTarget} onOpenChange={(open) => { if (!open && !removing) setRemoveTarget(null); }}>
-        <DialogContent className="w-full sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Remove Employee?</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            This will permanently remove{" "}
-            <span className="font-medium text-foreground">{removeTarget?.full_name || removeTarget?.email}</span>{" "}
-            from HRMS — their department assignment, attendance, leave and payroll records (if any) will be deleted,
-            and their login will be disabled so they can no longer access the system. This cannot be undone.
-          </p>
-          <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => setRemoveTarget(null)} disabled={removing}>Cancel</Button>
-            <Button variant="destructive" onClick={confirmRemove} disabled={removing}>
-              {removing ? "Removing…" : "Remove"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <EditPersonDialog person={editTarget} onClose={() => setEditTarget(null)} onSaved={loadUsers} />
+      <RemovePersonDialog
+        person={removeTarget}
+        onClose={() => setRemoveTarget(null)}
+        onRemoved={(id) => setUsers((prev) => prev.filter((u) => u.id !== id))}
+        onDeactivate={(id) => handleToggleDisabled(id, true)}
+      />
     </div>
   );
 }
@@ -588,6 +562,7 @@ function UserActionsMenu({
   onRoleChange,
   onToggleDisabled,
   onManageModules,
+  onEdit,
   onRemove,
   onHelp,
   busy,
@@ -596,6 +571,7 @@ function UserActionsMenu({
   onRoleChange: (id: string, role: UserRole) => void;
   onToggleDisabled: (id: string, disabled: boolean) => void;
   onManageModules: (user: UserRow) => void;
+  onEdit: (user: UserRow) => void;
   onRemove: (user: UserRow) => void;
   onHelp: (user: UserRow, action: "remind" | "reset_code" | "reset_2fa") => void;
   busy?: boolean;
@@ -636,6 +612,9 @@ function UserActionsMenu({
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => onEdit(user)}>
+          <FontAwesomeIcon icon={faPen} className="mr-2 h-3.5 w-3.5" />Edit name and email
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={() => onManageModules(user)}>
           <Puzzle className="h-4 w-4 mr-2 text-purple-600" />
           Manage Modules

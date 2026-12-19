@@ -42,10 +42,15 @@ export async function getCeo(): Promise<Ceo | null> {
 export const forbidden = () => NextResponse.json({ error: "Only the CEO can manage users" }, { status: 403 });
 export const notFound = () => NextResponse.json({ error: "User not found" }, { status: 404 });
 
-/** The target user's profile, only when they belong to the CEO's workspace. */
+/** The target user's profile, only when they belong to the CEO's workspace and were not removed. */
 export async function targetProfile(admin: SupabaseClient, ceo: Ceo, userId: string) {
   const { data } = await admin.from("profiles").select("user_id, role, disabled, workspace_id").eq("user_id", userId).maybeSingle();
-  return data && data.workspace_id === ceo.workspaceId ? data : null;
+  if (!data || data.workspace_id !== ceo.workspaceId) return null;
+  if (data.disabled) {
+    const { data: u } = await admin.auth.admin.getUserById(userId);
+    if (u.user?.app_metadata?.removed_at) return null;
+  }
+  return data;
 }
 
 /** ~100 years: Supabase's way of switching a login off until it is switched back on. */
