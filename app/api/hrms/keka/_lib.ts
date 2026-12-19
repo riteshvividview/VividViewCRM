@@ -94,7 +94,14 @@ const noticeDays = (n: { noticePeriodDuration?: { unit?: number; duration?: numb
   return Math.round(d.duration * (d.unit === 1 ? 7 : d.unit === 2 ? 30 : 1)); // 0 days, 1 weeks, 2 months
 };
 
-export const PARTS = ["departments", "employees", "leave_types", "balances", "holidays", "leaves", "attendance", "history", "salaries", "expenses"] as const;
+/** "VV - 006" -> "VV-006", "013" -> "VV-013". */
+export function cleanCode(v: unknown): string | null {
+  const t = String(v ?? "").toUpperCase().replace(/\s+/g, "");
+  if (!t) return null;
+  return /^\d+$/.test(t) ? `VV-${t.padStart(3, "0")}` : t;
+}
+
+export const PARTS = ["departments", "employees", "leave_types", "balances", "holidays", "leaves", "attendance", "history", "salaries", "bank", "payslips", "expenses"] as const;
 export type Part = (typeof PARTS)[number];
 
 export interface ImportOptions {
@@ -184,13 +191,17 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
     const byCode = new Map((ours ?? []).map((e) => [String(e.employee_code).toLowerCase(), e]));
     const byEmail = new Map((ours ?? []).filter((e) => e.work_email).map((e) => [String(e.work_email).toLowerCase(), e]));
 
+    // Codes already used by someone who is not this person.
+    const takenCodes = new Set<string>();
     const first: Row[] = [];
     for (const p of kekaPeople) {
       const working = p.employmentStatus === 0;
       if (!working && !opts.includeFormer) { c("employees").skipped++; continue; }
       const email = str(p.email)?.toLowerCase() ?? null;
       const userId = email ? emailToUser.get(email) ?? null : null;
-      const match = byKeka.get(p.id) ?? (userId ? byUser.get(userId) : undefined) ?? (email ? byEmail.get(email) : undefined) ?? byCode.get(String(p.employeeNumber ?? "").toLowerCase());
+      const code = cleanCode(p.employeeNumber);
+      // A code can be reused after someone leaves, so only current staff match by code.
+      const match = byKeka.get(p.id) ?? (userId ? byUser.get(userId) : undefined) ?? (email ? byEmail.get(email) : undefined) ?? (working && code ? byCode.get(code.toLowerCase()) : undefined);
       const name = str(p.displayName) ?? [str(p.firstName), str(p.lastName)].filter(Boolean).join(" ");
       const row: Row = {
         workspace_id: workspaceId,
@@ -227,13 +238,14 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
       };
       if (match) {
         row.id = match.id;
-        row.employee_code = match.employee_code;
+        row.employee_code = code && !takenCodes.has(code.toLowerCase()) ? code : match.employee_code;
         if (!match.user_id && userId) row.user_id = userId;
       } else {
         row.user_id = userId && !byUser.has(userId) ? userId : null;
-        row.employee_code = str(p.employeeNumber) ?? `KEKA-${String(p.id).slice(0, 8)}`;
-        if (byCode.has(row.employee_code.toLowerCase())) row.employee_code = `${row.employee_code}-K`;
+        row.employee_code = code ?? `KEKA-${String(p.id).slice(0, 8)}`;
+        if (takenCodes.has(row.employee_code.toLowerCase())) row.employee_code = `${row.employee_code}-${String(p.id).slice(0, 4).toUpperCase()}`;
       }
+      takenCodes.add(String(row.employee_code).toLowerCase());
       first.push(row);
     }
     // Existing rows update by id; new rows insert.
@@ -411,6 +423,108 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
       const basic = (s.earnings ?? []).find((e: Row) => /^basic/i.test(e.title ?? e.name ?? ""));
       const { error } = await admin.from("hr_employees").update({ salary_ctc: Number(s.ctc) || null, salary_basic: basic ? Number(basic.amount) || null : null }).eq("id", emp);
       if (error) problems.push(`salary: ${error.message}`); else c("salaries").updated++;
+    }
+  }
+
+  // ── Bank details, UAN and PAN ── only fills what Keka has; never blanks a value.
+  if (want("bank")) {
+    const fill = async (emp: string, v: Row) => {
+      const row = Object.fromEntries(Object.entries(v).filter(([, x]) => x != null && x !== ""));
+      if (!Object.keys(row).length) { c("bank").skipped++; return; }
+      const { error } = await admin.from("hr_employees").update(row).eq("id", emp);
+      if (error) problems.push(`bank: ${error.message}`); else c("bank").updated++;
+    };
+    const panOf = new Map<string, string>();
+    for (const f of await kekaAll<Row>("payroll/employees/financialdetails")) {
+      const emp = empByKeka.get(f.employeeId);
+      if (!emp) { c("bank").skipped++; continue; }
+      await fill(emp, {
+        bank_name: str(f.bankDetails?.name), bank_account_number: str(f.bankDetails?.accountNumber), bank_ifsc: str(f.bankDetails?.ifscCode),
+        uan_number: str(f.pfAccountInformation?.universalAccountNumber),
+      });
+    }
+    // PAN lives on the PAN Card document in Keka.
+    for (const [kekaId, emp] of empByKeka) {
+      const docs = await kekaAll<Row>(`hris/employees/${kekaId}/documents`).catch(() => [] as Row[]);
+      for (const d of docs) for (const a of d.attributes ?? []) {
+        const v = str(a.value);
+        if (v && /permanent account number|^pan/i.test(String(a.title ?? ""))) panOf.set(emp, v.toUpperCase());
+      }
+    }
+    for (const [emp, pan] of panOf) {
+      const { error } = await admin.from("hr_employees").update({ pan_number: pan }).eq("id", emp);
+      if (error) problems.push(`pan: ${error.message}`); else c("pan").updated++;
+    }
+  }
+
+  // ── Past payslips: one per person per processed Keka pay cycle ──
+  if (want("payslips")) {
+    const groups = await kekaAll<Row>("payroll/paygroups");
+    const STATUS: Record<number, string> = { 8: "paid", 0: "on_hold", 3: "pending_settlement" };
+    const pick = (list: Row[], re: RegExp) => (list ?? []).filter((x) => re.test(String(x.componentTitle ?? x.title ?? ""))).reduce((t, x) => t + Number(x.amount || 0), 0);
+    // Payslips made in the app are never replaced.
+    const { data: own } = await admin.from("hr_payslips").select("employee_id, month, year").eq("workspace_id", workspaceId).neq("source", "keka");
+    const ownKey = new Set((own ?? []).map((r) => `${r.employee_id}:${r.month}:${r.year}`));
+    for (const g of groups) {
+      const cycles = await kekaAll<Row>(`payroll/paygroups/${g.identifier ?? g.id}/paycycles`);
+      for (const cy of cycles) {
+        if (cy.runStatus !== 1) { c("payslips").skipped++; continue; } // not processed in Keka yet
+        // The cycle's own dates decide the month: "Jul" runs 26 Jun to 25 Jul.
+        const end = new Date(String(cy.endDate)), start = new Date(String(cy.startDate));
+        if (isNaN(end.getTime()) || isNaN(start.getTime())) { c("payslips").skipped++; continue; }
+        const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        const month = end.getMonth() + 1, year = end.getFullYear(), from = iso(start), to = iso(end);
+        // The register also lists people paid in older cycles (their own month is on the row), so keep only this cycle's,
+        // and add up a person's rows when Keka paid them twice (arrears, extra payouts).
+        const merged = new Map<string, Row>();
+        for (const r of await kekaAll<Row>(`payroll/paygroups/${g.identifier ?? g.id}/paycycles/${cy.identifier}/payregister`)) {
+          if (Number(r.cycleMonth) !== month || Number(r.cycleYear) !== year) continue;
+          const had = merged.get(r.identifier);
+          if (!had) { merged.set(r.identifier, { ...r }); continue; }
+          for (const k of ["grossAmount", "netAmount", "totalDeductions"]) had[k] = Number(had[k] || 0) + Number(r[k] || 0);
+          for (const k of ["lossOfPayDays", "noOfPayDays", "cyclePayDays"]) had[k] = Math.max(Number(had[k] || 0), Number(r[k] || 0));
+          for (const k of ["earnings", "deductions", "contributions", "reimbursements"]) had[k] = [...(had[k] ?? []), ...(r[k] ?? [])];
+          if (r.status === 8) had.status = 8;
+        }
+        const reg = [...merged.values()];
+        const slips: Row[] = [];
+        for (const r of reg) {
+          const emp = empByKeka.get(r.identifier);
+          const gross = Number(r.grossAmount || 0), net = Number(r.netAmount || 0);
+          if (!emp || (gross <= 0 && net <= 0) || ownKey.has(`${emp}:${month}:${year}`)) { c("payslips").skipped++; continue; }
+          const basic = pick(r.earnings, /basic/i), hra = pick(r.earnings, /hra|house rent/i), special = pick(r.earnings, /special/i);
+          const pf = pick(r.deductions, /\bpf\b|provident/i), pt = pick(r.deductions, /professional|\bpt\b/i), tds = pick(r.deductions, /tds|income tax/i);
+          const ded = Number(r.totalDeductions || 0);
+          slips.push({
+            workspace_id: workspaceId, employee_id: emp, month, year, source: "keka", keka_id: `${cy.identifier}:${r.identifier}`,
+            period_from: from, period_to: to,
+            days_in_month: Math.round(Number(r.cyclePayDays || 0)) || null, days_worked: Number(r.noOfPayDays ?? 0), days_lop: Number(r.lossOfPayDays ?? 0),
+            basic_salary: basic, hra, special_allowance: special, other_earnings: Math.max(0, gross - basic - hra - special), gross_salary: gross,
+            pf_employee: pf, pf_employer: pick(r.contributions, /\bpf\b|provident/i), esi_employee: pick(r.deductions, /esi/i), professional_tax: pt, income_tax_tds: tds,
+            other_deductions: Math.max(0, ded - pf - pt - tds), total_deductions: ded, net_salary: net,
+            status: STATUS[r.status] ?? "paid",
+            components: { earnings: r.earnings ?? [], deductions: r.deductions ?? [], contributions: r.contributions ?? [], reimbursements: r.reimbursements ?? [], status: str(r.statusDescription) },
+          });
+          if (!(r.panNumber == null) && str(r.panNumber)) await admin.from("hr_employees").update({ pan_number: String(r.panNumber).toUpperCase() }).eq("id", emp).is("pan_number", null);
+        }
+        if (!slips.length) continue;
+        const run = { workspace_id: workspaceId, month, year, status: "approved", source: "keka", keka_id: cy.identifier, period_from: from, period_to: to,
+          employee_count: slips.length, total_gross: slips.reduce((t, x) => t + x.gross_salary, 0), total_deductions: slips.reduce((t, x) => t + x.total_deductions, 0),
+          total_net: slips.reduce((t, x) => t + x.net_salary, 0), processed_at: to ? `${to}T12:00:00Z` : null };
+        const { data: had } = await admin.from("hr_payroll_runs").select("id, source").eq("workspace_id", workspaceId).eq("month", month).eq("year", year).maybeSingle();
+        if (had && had.source !== "keka") { problems.push(`Payroll ${month}/${year} already exists in the app, so Keka's run was not added (payslips still were).`); }
+        const { data: saved, error } = had
+          ? (had.source === "keka" ? await admin.from("hr_payroll_runs").update(run).eq("id", had.id).select("id").single() : { data: had, error: null })
+          : await admin.from("hr_payroll_runs").insert(run).select("id").single();
+        if (error || !saved) { problems.push(`payroll ${month}/${year}: ${error?.message}`); continue; }
+        c("payroll_runs")[had ? "updated" : "added"]++;
+        slips.forEach((x) => (x.payroll_run_id = saved.id));
+        const { data: ex } = await admin.from("hr_payslips").select("employee_id").eq("workspace_id", workspaceId).eq("month", month).eq("year", year).eq("source", "keka");
+        const exSet = new Set((ex ?? []).map((r) => r.employee_id));
+        const { error: e2 } = await admin.from("hr_payslips").upsert(slips, { onConflict: "employee_id,month,year" });
+        if (e2) { problems.push(`payslips ${month}/${year}: ${e2.message}`); continue; }
+        slips.forEach((x) => c("payslips")[exSet.has(x.employee_id) ? "updated" : "added"]++);
+      }
     }
   }
 

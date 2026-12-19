@@ -14,6 +14,8 @@ const PARTS = [
   { key: "attendance", label: "Attendance" },
   { key: "history", label: "Education, past jobs and exits" },
   { key: "salaries", label: "Salaries (CTC and basic)" },
+  { key: "bank", label: "Bank details, UAN and PAN" },
+  { key: "payslips", label: "Past payslips (every processed pay cycle)" },
   { key: "expenses", label: "Expense claims" },
 ];
 // Keka keeps leave history back to 2024; one part per request keeps each call short.

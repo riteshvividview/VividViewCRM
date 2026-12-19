@@ -208,7 +208,7 @@ function HrPayroll() {
             <tbody>
               {slips.map((s) => (
                 <tr key={s.id} className="border-b last:border-0">
-                  <td className="py-2">{s.employee?.profiles?.full_name ?? s.employee?.employee_code}</td>
+                  <td className="py-2">{s.employee?.profiles?.full_name ?? s.employee?.full_name ?? s.employee?.employee_code}</td>
                   <td className="text-right">{s.days_worked}/{s.days_in_month}</td>
                   <td className="text-right">{fmtINR(s.gross_salary)}</td>
                   <td className="text-right text-red-600">{fmtINR(s.total_deductions)}</td>

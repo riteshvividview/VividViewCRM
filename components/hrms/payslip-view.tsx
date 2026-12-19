@@ -23,7 +23,7 @@ export function PayslipView({ slip }: { slip: Record<string, any> }) {
           <p className="text-slate-500">{MONTHS[slip.month - 1]} {slip.year}</p>
         </div>
         <div className="text-right">
-          <p className="font-semibold">{emp.profiles?.full_name ?? "—"}</p>
+          <p className="font-semibold">{emp.profiles?.full_name ?? emp.full_name ?? "—"}</p>
           <p className="text-slate-500">{emp.employee_code} · {emp.designation ?? ""}</p>
         </div>
       </div>
