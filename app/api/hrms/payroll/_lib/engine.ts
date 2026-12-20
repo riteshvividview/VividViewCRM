@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isFreelancer } from "@/lib/hrms/people";
 import { computeMonthlyReports } from "../../attendance/_lib/reports";
 import { cycleRange, daysIn } from "@/lib/hrms/cycle";
 
@@ -95,7 +96,7 @@ export function financialYear(month: number, year: number): string {
   return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
 }
 
-interface Employee { id: string; salary_ctc: number | null; salary_basic: number | null; date_of_joining?: string | null; date_of_exit?: string | null }
+interface Employee { id: string; salary_ctc: number | null; salary_basic: number | null; date_of_joining?: string | null; date_of_exit?: string | null; employment_type?: string | null }
 
 export interface PayslipDraft {
   employee_id: string;
@@ -193,13 +194,14 @@ export async function processRun(
 
   const { data: employees, error } = await admin
     .from("hr_employees")
-    .select("id, salary_ctc, salary_basic, date_of_joining, date_of_exit")
+    .select("id, salary_ctc, salary_basic, date_of_joining, date_of_exit, employment_type")
     .eq("workspace_id", workspaceId)
     // Everyone employed at some point in the cycle, so someone who left half-way still gets their days.
     .or(`status.in.(active,on_notice),date_of_exit.gte.${cycle.from}`)
     .gt("salary_ctc", 0);
   if (error) throw new Error(error.message);
-  const emps = ((employees ?? []) as Employee[]).filter((e) => (!e.date_of_joining || e.date_of_joining <= cycle.to) && (!e.date_of_exit || e.date_of_exit >= cycle.from));
+  // Freelancers are paid outside the payroll.
+  const emps = ((employees ?? []) as Employee[]).filter((e) => !isFreelancer(e) && (!e.date_of_joining || e.date_of_joining <= cycle.to) && (!e.date_of_exit || e.date_of_exit >= cycle.from));
   const ids = emps.map((e) => e.id);
   if (ids.length === 0) throw new Error("No active employees with a CTC set. Add salary details on employee profiles first.");
 

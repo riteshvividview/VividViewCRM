@@ -1,5 +1,6 @@
 "use client";
 
+import { NO_TIMINGS } from "@/lib/hrms/people";
 import { useEffect, useState } from "react";
 import { Loader2 } from "@/components/shared/fa-icons";
 import { toast } from "sonner";
@@ -28,7 +29,8 @@ const SECTIONS: { title: string; fields: Field[] }[] = [
       { name: "designation", label: "Designation" },
       { name: "department_id", label: "Department", type: "department" },
       { name: "reporting_manager_id", label: "Reporting manager", type: "employee" },
-      { name: "employment_type", label: "Employment type", type: "select", options: opt("full_time", "part_time", "contract", "intern") },
+      { name: "employment_type", label: "Employment type", type: "select", options: opt("full_time", "part_time", "contract", "intern", "freelancer") },
+      { name: "time_type", label: "Timings", type: "select", options: [...opt("full_time", "part_time"), { value: NO_TIMINGS, label: "No timings: full salary without clocking in" }] },
       { name: "status", label: "Status", type: "select", options: opt("active", "on_notice", "inactive", "terminated") },
       { name: "work_location", label: "Work location", type: "select", options: opt("office", "remote", "hybrid") },
       { name: "date_of_joining", label: "Date of joining", type: "date" },

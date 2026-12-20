@@ -174,6 +174,7 @@ export default function NewEmployeePage() {
                   <SelectItem value="part_time">Part-time</SelectItem>
                   <SelectItem value="contract">Contract</SelectItem>
                   <SelectItem value="intern">Intern</SelectItem>
+                  <SelectItem value="freelancer">Freelancer</SelectItem>
                 </SelectContent>
               </Select>
             </div>

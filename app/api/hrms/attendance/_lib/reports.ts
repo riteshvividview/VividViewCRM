@@ -1,3 +1,4 @@
+import { NOT_FREELANCER, hasNoTimings } from "@/lib/hrms/people";
 import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getCycleRules, getDefaultShift, isDayOff, noPunchStatus, istToday, type Shift } from "./helpers";
@@ -6,6 +7,8 @@ import { cycleRange, nextDay } from "@/lib/hrms/cycle";
 export interface MonthlyReportFilter {
   departmentId?: string | null;
   employeeIds?: string[] | null;
+  /** Also list people who don't have to clock in. Naming someone in employeeIds always includes them. */
+  includeNoTimings?: boolean;
 }
 
 export interface DayRecord {
@@ -43,6 +46,7 @@ export interface EmployeeMonthlyReport {
  * workspace + year/month, where the month is the company's cycle (see lib/hrms/cycle.ts). Shared by the Reports and Analytics endpoints.
  * For the current (in-progress) month, days after today (IST) are excluded from
  * counts/working_days so attendance percentage reflects only elapsed days.
+ * Freelancers are never listed. People without timings are never absent, late or short of hours.
  */
 export async function computeMonthlyReports(
   admin: SupabaseClient,
@@ -57,16 +61,18 @@ export async function computeMonthlyReports(
 
   let employeeQuery = admin
     .from("hr_employees")
-    .select("id, employee_code, designation, department_id, date_of_joining, date_of_exit, hr_departments!department_id(name), full_name, profiles(full_name, avatar_url)")
+    .select("id, employee_code, designation, department_id, date_of_joining, date_of_exit, time_type, hr_departments!department_id(name), full_name, profiles(full_name, avatar_url)")
     .eq("workspace_id", workspaceId)
+    .or(NOT_FREELANCER)
     .order("employee_code");
   // Payroll names the people it needs, including someone who left during the cycle.
   if (!filter.employeeIds) employeeQuery = employeeQuery.in("status", ["active", "on_notice"]);
   if (filter.departmentId) employeeQuery = employeeQuery.eq("department_id", filter.departmentId);
   if (filter.employeeIds) employeeQuery = employeeQuery.in("id", filter.employeeIds);
 
-  const { data: employees } = await employeeQuery;
-  if (!employees || employees.length === 0) return [];
+  const { data: found } = await employeeQuery;
+  const employees = (found ?? []).filter((e) => filter.includeNoTimings || filter.employeeIds || !hasNoTimings(e));
+  if ( employees.length === 0) return [];
 
   const employeeIds = employees.map((e) => e.id);
 
@@ -113,6 +119,7 @@ export async function computeMonthlyReports(
     const attendanceByDate = attendanceByEmployee.get(emp.id) ?? new Map();
     const leaves = leavesByEmployee.get(emp.id) ?? [];
     const assignments = assignmentsByEmployee.get(emp.id) ?? [];
+    const noTimings = hasNoTimings(emp);
 
     const resolveShift = (dateStr: string): Shift | null => {
       const match = assignments.find(
@@ -148,8 +155,9 @@ export async function computeMonthlyReports(
 
       const status = attendance?.status ?? noPunchStatus({ isHoliday: isHolidayDay, isWeekend: isWeekendDay, isOnLeave: onLeave });
 
-      if (status in counts) counts[status]++;
       if (!isWeekendDay && !isHolidayDay) workingDays++;
+      if (noTimings && ["absent", "half_day", "late"].includes(status)) continue;
+      if (status in counts) counts[status]++;
 
       if (attendance) {
         totalWorkMinutes += attendance.work_minutes;
@@ -169,7 +177,7 @@ export async function computeMonthlyReports(
 
 
     const presentDays = counts.present + counts.late + counts.half_day + counts.work_from_home;
-    const attendancePercentage = workingDays > 0 ? Math.round((presentDays / workingDays) * 1000) / 10 : 0;
+    const attendancePercentage = noTimings ? 100 : workingDays > 0 ? Math.round((presentDays / workingDays) * 1000) / 10 : 0;
 
     return {
       employee: {

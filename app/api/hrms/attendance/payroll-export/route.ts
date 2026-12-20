@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
   }
 
   const [reports, closureRes] = await Promise.all([
-    computeMonthlyReports(admin, ctx.workspaceId, year, month, { departmentId: departmentId || undefined }),
+    computeMonthlyReports(admin, ctx.workspaceId, year, month, { departmentId: departmentId || undefined, includeNoTimings: true }),
     admin.from("hr_attendance_monthly_closures").select("status, processed_at").eq("workspace_id", ctx.workspaceId).eq("year", year).eq("month", month).maybeSingle(),
   ]);
 

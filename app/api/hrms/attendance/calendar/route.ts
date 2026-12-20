@@ -1,3 +1,4 @@
+import { NO_TIMINGS, hasNoTimings, isFreelancer } from "@/lib/hrms/people";
 import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
@@ -41,13 +42,15 @@ export async function GET(request: NextRequest) {
   const monthStart = `${year}-${pad(month)}-01`;
   const monthEnd = `${year}-${pad(month)}-${pad(daysInMonth)}`;
 
-  const [attendanceRes, holidaysRes, leavesRes, assignmentsRes, defaultShift] = await Promise.all([
+  const [attendanceRes, holidaysRes, leavesRes, assignmentsRes, defaultShift, { data: person }] = await Promise.all([
     admin.from("hr_attendance").select("*").eq("workspace_id", ctx.workspaceId).eq("employee_id", employeeId).gte("date", monthStart).lte("date", monthEnd),
     admin.from("hr_holidays").select("date, name, department_ids").neq("holiday_type", "optional").eq("workspace_id", ctx.workspaceId).gte("date", monthStart).lte("date", monthEnd),
     admin.from("hr_leave_applications").select("from_date, to_date").eq("workspace_id", ctx.workspaceId).eq("employee_id", employeeId).eq("status", "approved").or(REAL_LEAVE).lte("from_date", monthEnd).gte("to_date", monthStart),
     admin.from("hr_shift_assignments").select("effective_from, effective_to, hr_shifts(*)").eq("workspace_id", ctx.workspaceId).eq("employee_id", employeeId).lte("effective_from", monthEnd).or(`effective_to.is.null,effective_to.gte.${monthStart}`).order("effective_from", { ascending: true }),
     getDefaultShift(admin, ctx.workspaceId),
+    admin.from("hr_employees").select("time_type, employment_type").eq("id", employeeId).maybeSingle(),
   ]);
+  const noTimings = hasNoTimings(person) || isFreelancer(person);
 
   const attendanceByDate = new Map((attendanceRes.data ?? []).map((a) => [a.date, a]));
 
@@ -81,7 +84,8 @@ export async function GET(request: NextRequest) {
     );
     const onLeave = leaves.some((l) => l.from_date <= dateStr && l.to_date >= dateStr);
 
-    const status = attendance?.status ?? noPunchStatus({ isHoliday: isHolidayDay, isWeekend: isWeekendDay, isOnLeave: onLeave });
+    const found = attendance?.status ?? noPunchStatus({ isHoliday: isHolidayDay, isWeekend: isWeekendDay, isOnLeave: onLeave });
+    const status = noTimings && ["absent", "half_day", "late"].includes(found) ? NO_TIMINGS : found;
 
     days.push({
       date: dateStr,

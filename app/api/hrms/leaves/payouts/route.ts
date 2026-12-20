@@ -1,3 +1,4 @@
+import { NOT_FREELANCER } from "@/lib/hrms/people";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -22,7 +23,7 @@ async function due(admin: SupabaseClient, workspaceId: string): Promise<Due[]> {
   if (!use.length) return [];
   const year = cycleOf(today, rules.startDay).year;
   const [{ data: emps }, { data: rows }, { data: done }] = await Promise.all([
-    admin.from("hr_employees").select("id, employee_code, full_name, status, salary_ctc, date_of_joining, date_of_exit, profiles(full_name)").eq("workspace_id", workspaceId)
+    admin.from("hr_employees").select("id, employee_code, full_name, status, salary_ctc, date_of_joining, date_of_exit, profiles(full_name)").eq("workspace_id", workspaceId).or(NOT_FREELANCER)
       .or(`status.in.(active,on_notice),date_of_exit.gte.${nextDay(today, -EXIT_WINDOW_DAYS)}`),
     admin.from("hr_leave_balances").select("*").eq("workspace_id", workspaceId).in("leave_type_id", use.map((t) => t.id)).gte("year", year - 1).lte("year", year),
     admin.from("hr_leave_payouts").select("employee_id, leave_type_id, year").eq("workspace_id", workspaceId),

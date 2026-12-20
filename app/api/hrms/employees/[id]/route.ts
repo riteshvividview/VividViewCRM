@@ -95,7 +95,7 @@ const EMPLOYEE_SELECT =
   "*, hr_departments!department_id(id, name), manager:hr_employees!reporting_manager_id(id, employee_code, full_name, profiles(full_name)), full_name, profiles(full_name, avatar_url, role)";
 
 const EDITABLE_FIELDS = [
-  "employee_code", "attendance_number", "designation", "department_id", "reporting_manager_id", "employment_type", "status",
+  "employee_code", "attendance_number", "designation", "department_id", "reporting_manager_id", "employment_type", "time_type", "status",
   "date_of_joining", "probation_end_date", "date_of_exit", "work_location", "notice_period_days",
   "date_of_birth", "gender", "phone", "personal_email", "blood_group", "marital_status",
   "current_address", "permanent_address",

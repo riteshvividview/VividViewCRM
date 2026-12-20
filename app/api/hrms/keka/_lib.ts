@@ -1,3 +1,4 @@
+import { hasNoTimings, isFreelancer } from "@/lib/hrms/people";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { AUTO_DEDUCTION, leaveKind, REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { getCycleRules, istToday } from "../attendance/_lib/helpers";
@@ -187,7 +188,7 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
 
   if (want("employees")) {
     // Match people already in the app: keka_id, then login email, then employee code.
-    const { data: ours } = await admin.from("hr_employees").select("id, user_id, keka_id, employee_code, work_email").eq("workspace_id", workspaceId);
+    const { data: ours } = await admin.from("hr_employees").select("id, user_id, keka_id, employee_code, work_email, employment_type, time_type").eq("workspace_id", workspaceId);
     const { data: profiles } = await admin.from("profiles").select("user_id, full_name").eq("workspace_id", workspaceId);
     const inWs = new Set((profiles ?? []).map((p) => p.user_id));
     const emailToUser = new Map<string, string>();
@@ -263,6 +264,9 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
         row.employee_code = code && !takenCodes.has(code.toLowerCase()) ? code : match.employee_code;
         if (!match.user_id && userId && !byUser.has(userId)) row.user_id = userId;
         // An empty value in Keka never wipes one filled in here. Leaving details are the exception: they do get cleared.
+        // Set here, unknown to Keka: freelancers and people without timings stay that way.
+        if (isFreelancer(match)) delete row.employment_type;
+        if (hasNoTimings(match)) delete row.time_type;
         for (const k of Object.keys(row)) if (row[k] == null && !["date_of_exit", "resignation_date", "exit_reason", "exit_type"].includes(k)) delete row[k];
       } else {
         row.user_id = userId && !byUser.has(userId) ? userId : null;

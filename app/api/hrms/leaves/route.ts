@@ -1,3 +1,4 @@
+import { isFreelancer } from "@/lib/hrms/people";
 import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
@@ -44,11 +45,12 @@ export async function POST(request: NextRequest) {
   }
 
   const [{ data: employee }, { data: leaveType }] = await Promise.all([
-    admin.from("hr_employees").select("id, user_id, reporting_manager_id, status, gender, full_name, profiles(full_name)")
+    admin.from("hr_employees").select("id, user_id, reporting_manager_id, status, gender, employment_type, full_name, profiles(full_name)")
       .eq("id", employeeId).eq("workspace_id", ctx.workspaceId).maybeSingle(),
     admin.from("hr_leave_types").select("*").eq("id", body.leave_type_id ?? "").eq("workspace_id", ctx.workspaceId).maybeSingle(),
   ]);
   if (!employee) return NextResponse.json({ error: "Employee not found" }, { status: 404 });
+  if (isFreelancer(employee)) return NextResponse.json({ error: "Freelancers don't have leave here" }, { status: 400 });
   if (!leaveType) return NextResponse.json({ error: "Select a valid leave type" }, { status: 400 });
   if (leaveType.is_active === false) return NextResponse.json({ error: `${leaveType.name} is not in use` }, { status: 400 });
   if (!["active", "on_notice"].includes(employee.status)) return NextResponse.json({ error: "This person has left, so leave can't be added" }, { status: 400 });

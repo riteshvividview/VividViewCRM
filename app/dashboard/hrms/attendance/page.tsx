@@ -813,6 +813,11 @@ function MyCorrectionsSection({ employeeId }: { employeeId: string }) {
 
 // ── Calendar Tab ────────────────────────────────────────────────────────────
 
+const CALENDAR_STATUS: typeof STATUS_CONFIG = {
+  ...STATUS_CONFIG,
+  no_timings: { label: "No timings", icon: null, color: "text-gray-500 bg-gray-50" },
+};
+
 function CalendarTab({ employeeId, isHRLevel }: { employeeId: string | null; isHRLevel: boolean }) {
   const [employees, setEmployees] = useState<{ id: string; label: string }[]>([]);
   const [selectedEmployee, setSelectedEmployee] = useState<string>("");
@@ -904,7 +909,7 @@ function CalendarTab({ employeeId, isHRLevel }: { employeeId: string | null; isH
       {!loading && days.length > 0 && (
         <div className="flex flex-wrap gap-2 text-xs">
           {Object.entries(counts).map(([status, count]) => {
-            const sc = STATUS_CONFIG[status] ?? STATUS_CONFIG.absent;
+            const sc = CALENDAR_STATUS[status] ?? STATUS_CONFIG.absent;
             return (
               <span key={status} className={cn("inline-flex items-center gap-1 px-2 py-1 rounded-full font-medium", sc.color)}>
                 {sc.icon}{sc.label}: {count}
@@ -924,7 +929,7 @@ function CalendarTab({ employeeId, isHRLevel }: { employeeId: string | null; isH
             ))}
             {Array.from({ length: firstDayOffset }).map((_, i) => <div key={`empty-${i}`} />)}
             {days.map((day) => {
-              const sc = STATUS_CONFIG[day.status] ?? STATUS_CONFIG.absent;
+              const sc = CALENDAR_STATUS[day.status] ?? STATUS_CONFIG.absent;
               const [textCls, bgCls] = sc.color.split(" ");
               const dayNum = Number(day.date.split("-")[2]);
               const isToday = day.date === istToday();

@@ -1,3 +1,4 @@
+import { NOT_FREELANCER } from "@/lib/hrms/people";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, isHR, isValidDateString, istToday } from "../../attendance/_lib/helpers";
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest) {
     const [balances, { data: emps }] = await Promise.all([
       readBalances(admin, ctx.workspaceId, date),
       admin.from("hr_employees").select("id, employee_code, hr_departments!department_id(name), full_name, profiles(full_name, avatar_url)")
-        .eq("workspace_id", ctx.workspaceId).in("status", ["active", "on_notice"]).order("employee_code"),
+        .eq("workspace_id", ctx.workspaceId).or(NOT_FREELANCER).in("status", ["active", "on_notice"]).order("employee_code"),
     ]);
     return NextResponse.json({ year, balances, employees: emps ?? [] });
   }

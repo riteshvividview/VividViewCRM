@@ -1,5 +1,6 @@
 "use client";
 
+import { hasNoTimings } from "@/lib/hrms/people";
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -35,6 +36,7 @@ interface EmployeeDetail {
   employee_code: string;
   designation: string;
   employment_type: string;
+  time_type?: string | null;
   status: string;
   date_of_joining: string;
   user_id: string | null;
@@ -112,7 +114,7 @@ const STATUS_STYLES: Record<string, string> = {
 
 const TYPE_LABELS: Record<string, string> = {
   full_time: "Full-time", part_time: "Part-time",
-  contract: "Contract", intern: "Intern",
+  contract: "Contract", intern: "Intern", freelancer: "Freelancer",
 };
 
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -432,6 +434,7 @@ export function EmployeeDetail({ id }: { id: string }) {
                   ["Department", employee.hr_departments?.name ?? "—"],
                   ["Reporting Manager", employee.manager?.profiles?.full_name ?? employee.manager?.employee_code ?? "—"],
                   ["Employment Type", TYPE_LABELS[employee.employment_type] ?? employee.employment_type],
+                  ...(hasNoTimings(employee) ? [["Timings", "No timings, full salary"]] : []),
                   ["Work Location", employee.work_location],
                   ["Date of Joining", fmtDate(employee.date_of_joining)],
                   ["Probation End", fmtDate(employee.probation_end_date)],

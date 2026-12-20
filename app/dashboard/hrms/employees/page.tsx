@@ -38,7 +38,7 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 const TYPE_LABELS: Record<string, string> = {
-  full_time: "Full-time", part_time: "Part-time", contract: "Contract", intern: "Intern",
+  full_time: "Full-time", part_time: "Part-time", contract: "Contract", intern: "Intern", freelancer: "Freelancer",
 };
 
 function initials(name: string) {

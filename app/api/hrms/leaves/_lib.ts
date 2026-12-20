@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { NOT_FREELANCER } from "@/lib/hrms/people";
 import { getActiveShift, getCycleRules, isDayOff } from "../attendance/_lib/helpers";
 import { cycleOf, daysIn, firstLeaveCycle, nextDay, type Cycle, type CycleRules } from "@/lib/hrms/cycle";
 import { dayRange, notifyUsers } from "../attendance/_lib/notifications";
@@ -97,7 +98,7 @@ export function earnedDays(total: number, accrualType: string | null | undefined
  * Per-cycle leave needs no row: it is worked out from the requests (see readBalances).
  */
 export async function ensureYearBalances(admin: SupabaseClient, workspaceId: string, onDate: string, employeeIds?: string[]) {
-  let empQuery = admin.from("hr_employees").select("id, gender, date_of_joining").eq("workspace_id", workspaceId).in("status", ["active", "on_notice"]);
+  let empQuery = admin.from("hr_employees").select("id, gender, date_of_joining").eq("workspace_id", workspaceId).or(NOT_FREELANCER).in("status", ["active", "on_notice"]);
   if (employeeIds) empQuery = empQuery.in("id", employeeIds);
   const [{ data: allTypes }, { data: emps }, rules] = await Promise.all([
     admin.from("hr_leave_types").select("*").eq("workspace_id", workspaceId),
@@ -198,7 +199,7 @@ export async function readBalances(admin: SupabaseClient, workspaceId: string, o
   const rules = await getCycleRules(admin, workspaceId);
   const cycle = cycleOf(onDate, rules.startDay);
   const calendarYear = Number(onDate.slice(0, 4));
-  let eq = admin.from("hr_employees").select("id, gender, date_of_joining").eq("workspace_id", workspaceId);
+  let eq = admin.from("hr_employees").select("id, gender, date_of_joining").eq("workspace_id", workspaceId).or(NOT_FREELANCER);
   eq = employeeIds ? eq.in("id", employeeIds) : eq.in("status", ["active", "on_notice"]);
   let bq = admin.from("hr_leave_balances").select("*").eq("workspace_id", workspaceId).in("year", [...new Set([calendarYear, cycle.year])]);
   if (employeeIds) bq = bq.in("employee_id", employeeIds);

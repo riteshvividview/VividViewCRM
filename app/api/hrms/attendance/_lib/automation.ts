@@ -1,3 +1,4 @@
+import { NOT_FREELANCER, hasNoTimings } from "@/lib/hrms/people";
 import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -99,12 +100,14 @@ export async function runAttendanceProcessing(
 
   let empQuery = admin
     .from("hr_employees")
-    .select("id, department_id, date_of_joining, date_of_exit")
+    .select("id, department_id, date_of_joining, date_of_exit, time_type")
     .eq("workspace_id", workspaceId)
+    .or(NOT_FREELANCER)
     .in("status", ["active", "on_notice"]);
   if (employeeId) empQuery = empQuery.eq("id", employeeId);
   const { data: employeesData } = await empQuery;
-  const employees = employeesData ?? [];
+  // People without timings are never marked absent or late.
+  const employees = (employeesData ?? []).filter((e) => !hasNoTimings(e));
   if (employees.length === 0) return empty(0);
 
   const employeeIds = employees.map((e) => e.id);
