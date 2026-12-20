@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Link from "next/link";
 
 /** Sign-in pages: brand at the top, the card centred, everything inside one screen (no scrolling). */
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
@@ -11,6 +12,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">Vivid View</span>
       </div>
       <div className="w-full max-w-[400px]">{children}</div>
+      <Link href="/privacy" className="mt-5 text-xs text-muted-foreground transition-colors hover:text-foreground">Privacy policy</Link>
     </div>
   );
 }

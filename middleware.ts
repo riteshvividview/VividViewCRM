@@ -10,10 +10,11 @@ const PUBLIC_ROUTES = [
   "/auth/callback",
   "/auth/activate",
   "/auth/mfa",
+  "/privacy",
   "/play/", // the game's guest link (people without an account)
 ];
 // Public pages a signed-in person may still need (finishing a step, opening a setup link).
-const STAY_WHEN_SIGNED_IN = ["/auth/mfa", "/auth/callback", "/play/"];
+const STAY_WHEN_SIGNED_IN = ["/auth/mfa", "/auth/callback", "/privacy", "/play/"];
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
