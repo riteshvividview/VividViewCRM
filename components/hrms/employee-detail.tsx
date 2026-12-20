@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { EmployeeLeavePolicyTab } from "@/components/hrms/employee-leave-policy-tab";
 import { EmployeeBackgroundTab } from "@/components/hrms/employee-background-tab";
+import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { EmployeeDocumentsTab } from "@/components/hrms/employee-documents-tab";
 import { EmployeeEditDialog } from "@/components/hrms/employee-edit-dialog";
 import { FillMyDetails } from "@/components/hrms/fill-my-details";
@@ -29,6 +30,7 @@ import type { UserRole } from "@/types";
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface EmployeeDetail {
+  full_name?: string | null;
   id: string;
   employee_code: string;
   designation: string;
@@ -204,6 +206,7 @@ export function EmployeeDetail({ id }: { id: string }) {
       supabase.from("hr_leave_applications")
         .select("id, from_date, to_date, days_count, status, reason, hr_leave_types(name, code)")
         .eq("employee_id", id)
+        .or(REAL_LEAVE)
         .order("created_at", { ascending: false })
         .limit(10),
       supabase.from("hr_payslips")
@@ -307,7 +310,7 @@ export function EmployeeDetail({ id }: { id: string }) {
     );
   }
 
-  const fullName = employee.profiles?.full_name ?? "Unknown";
+  const fullName = employee.profiles?.full_name ?? employee.full_name ?? "Unknown";
   const attByDate = Object.fromEntries(attendance.map((a) => [a.date.split("T")[0], a]));
   const presentCount = attendance.filter((a) => a.status === "present").length;
   const lateCount = attendance.filter((a) => a.status === "late").length;
@@ -365,11 +368,11 @@ export function EmployeeDetail({ id }: { id: string }) {
               </div>
             </div>
 
-            {!employee.profiles && (
+            {!employee.profiles && employee.status !== "terminated" && (
               <div className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-800">
                 <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
                 <span>
-                  No login account is linked to this employee, so their name and photo can&apos;t be shown.
+                  No login account is linked to this employee, so they can&apos;t sign in.
                   Click <span className="font-medium">Create Login</span> to set up their account and email them credentials.
                 </span>
               </div>

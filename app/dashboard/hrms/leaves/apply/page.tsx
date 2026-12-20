@@ -18,6 +18,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { createClient } from "@/lib/supabase/client";
+import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -266,6 +267,7 @@ export default function ApplyLeavePage() {
         .select("id, from_date, to_date, status, hr_leave_types(name), hr_employees(id, full_name, profiles(full_name, avatar_url))")
         .in("employee_id", empIds)
         .in("status", ["approved", "pending", "pending_l1", "pending_l2"])
+        .or(REAL_LEAVE)
         .lte("from_date", effectiveTo)
         .gte("to_date", fromDate);
 

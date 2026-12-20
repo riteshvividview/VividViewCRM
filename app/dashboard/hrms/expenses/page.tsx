@@ -1,6 +1,7 @@
 "use client";
 
 import { ResourceManager, StatusPill, fmtDate, fmtINR, empName, type Row, type Me } from "@/components/hrms/resource-manager";
+import { Receipts } from "@/components/hrms/receipts";
 
 const CATEGORIES = ["travel", "food", "accommodation", "fuel", "internet", "medical", "office_supplies", "other"].map((v) => ({ value: v, label: v.replace("_", " ") }));
 const STATUSES = [
@@ -33,6 +34,7 @@ export default function ExpensesPage() {
         { key: "expense_date", label: "Date", render: (r) => fmtDate(r.expense_date) },
         { key: "description", label: "Description", className: "hidden lg:table-cell max-w-xs truncate" },
         { key: "amount", label: "Amount", render: (r) => <span className="font-medium">{fmtINR(r.amount)}</span> },
+        { key: "receipt_url", label: "Receipt", render: (r) => <Receipts id={r.id} value={r.receipt_url} /> },
         { key: "status", label: "Status", render: (r) => <StatusPill value={r.status} /> },
       ]}
       actions={[

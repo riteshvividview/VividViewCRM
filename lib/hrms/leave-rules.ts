@@ -11,4 +11,12 @@ export const LEAVE_RULES: { kind: string; match: RegExp; set: Record<string, unk
   },
 ];
 
+/**
+ * Keka wrote an "unpaid leave" by itself for every day without enough hours ("Leave deducted as no attendance logged...").
+ * They are kept as history. They are not requests, and here the attendance itself decides what is unpaid.
+ */
+export const AUTO_DEDUCTION = "Leave deducted as";
+/** Supabase .or() filter: everything except those automatic deductions. */
+export const REAL_LEAVE = `reason.is.null,reason.not.ilike."${AUTO_DEDUCTION}%"`;
+
 export const leaveKind = (name: string) => LEAVE_RULES.find((r) => r.match.test(name)) ?? null;

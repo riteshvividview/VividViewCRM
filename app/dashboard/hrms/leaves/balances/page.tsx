@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 
 interface Balance { employee_id: string; leave_type_id: string; name: string; code: string; total: number; earned: number; carried: number; used: number; pending: number; available: number }
-interface Emp { id: string; employee_code: string; hr_departments: { name: string } | null; profiles: { full_name: string } | null }
+interface Emp { id: string; full_name: string | null; employee_code: string; hr_departments: { name: string } | null; profiles: { full_name: string } | null }
 
 /** Everyone's leave at a glance: what is left of each type this year. */
 function Balances() {
@@ -36,7 +36,7 @@ function Balances() {
 
   if (!data) return <div className="flex justify-center py-16"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
   const q = search.trim().toLowerCase();
-  const people = data.employees.filter((e) => !q || `${e.profiles?.full_name} ${e.employee_code} ${e.hr_departments?.name}`.toLowerCase().includes(q));
+  const people = data.employees.filter((e) => !q || `${e.profiles?.full_name ?? e.full_name} ${e.employee_code} ${e.hr_departments?.name}`.toLowerCase().includes(q));
 
   return (
     <div className="space-y-4">
@@ -59,7 +59,7 @@ function Balances() {
               {people.map((e) => (
                 <tr key={e.id} className="border-b last:border-0 hover:bg-muted/30">
                   <td className="px-4 py-2.5">
-                    <Link href={`/dashboard/hrms/employees/${e.id}?tab=policy`} className="font-medium hover:text-primary hover:underline">{e.profiles?.full_name ?? e.employee_code}</Link>
+                    <Link href={`/dashboard/hrms/employees/${e.id}?tab=policy`} className="font-medium hover:text-primary hover:underline">{e.profiles?.full_name ?? e.full_name ?? e.employee_code}</Link>
                     <p className="text-xs text-muted-foreground">{e.hr_departments?.name ?? e.employee_code}</p>
                   </td>
                   {types.map(([id]) => {

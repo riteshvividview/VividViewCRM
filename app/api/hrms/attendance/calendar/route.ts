@@ -1,3 +1,4 @@
+import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, isHR, getDefaultShift, isDayOff, noPunchStatus, type Shift } from "../_lib/helpers";
@@ -42,8 +43,8 @@ export async function GET(request: NextRequest) {
 
   const [attendanceRes, holidaysRes, leavesRes, assignmentsRes, defaultShift] = await Promise.all([
     admin.from("hr_attendance").select("*").eq("workspace_id", ctx.workspaceId).eq("employee_id", employeeId).gte("date", monthStart).lte("date", monthEnd),
-    admin.from("hr_holidays").select("date, name, department_ids").eq("workspace_id", ctx.workspaceId).gte("date", monthStart).lte("date", monthEnd),
-    admin.from("hr_leave_applications").select("from_date, to_date").eq("workspace_id", ctx.workspaceId).eq("employee_id", employeeId).eq("status", "approved").lte("from_date", monthEnd).gte("to_date", monthStart),
+    admin.from("hr_holidays").select("date, name, department_ids").neq("holiday_type", "optional").eq("workspace_id", ctx.workspaceId).gte("date", monthStart).lte("date", monthEnd),
+    admin.from("hr_leave_applications").select("from_date, to_date").eq("workspace_id", ctx.workspaceId).eq("employee_id", employeeId).eq("status", "approved").or(REAL_LEAVE).lte("from_date", monthEnd).gte("to_date", monthStart),
     admin.from("hr_shift_assignments").select("effective_from, effective_to, hr_shifts(*)").eq("workspace_id", ctx.workspaceId).eq("employee_id", employeeId).lte("effective_from", monthEnd).or(`effective_to.is.null,effective_to.gte.${monthStart}`).order("effective_from", { ascending: true }),
     getDefaultShift(admin, ctx.workspaceId),
   ]);

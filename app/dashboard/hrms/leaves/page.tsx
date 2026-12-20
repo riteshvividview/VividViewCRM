@@ -23,6 +23,8 @@ import { Label } from "@/components/ui/label";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
+import { KekaDeductions } from "@/components/hrms/keka-deductions";
 import { LeaveNav } from "@/components/hrms/leave-nav";
 import { LEAVES_CHANGED } from "@/components/hrms/use-pending-leaves";
 import type { UserRole } from "@/types";
@@ -395,6 +397,7 @@ export default function LeavesPage() {
             .from("hr_leave_applications")
             .select(leaveSelect)
             .eq("employee_id", eid)
+            .or(REAL_LEAVE)
             .order("created_at", { ascending: false }),
           // Colleagues on leave this week (approved, any overlapping day)
           supabase
@@ -402,6 +405,7 @@ export default function LeavesPage() {
             .select("from_date, to_date, hr_leave_types(name, code), hr_employees(id, full_name, profiles(full_name, avatar_url))")
             .eq("workspace_id", wid)
             .eq("status", "approved")
+            .or(REAL_LEAVE)
             .lte("from_date", we)
             .gte("to_date", ws)
             .neq("employee_id", eid)
@@ -419,7 +423,8 @@ export default function LeavesPage() {
         let q = supabase
           .from("hr_leave_applications")
           .select(leaveSelect)
-          .eq("workspace_id", wid);
+          .eq("workspace_id", wid)
+          .or(REAL_LEAVE);
 
         // Team lead: only load direct reports' leaves
         if (tlLevel && eid) {
@@ -584,6 +589,7 @@ WHERE workspace_id IS NULL;`}
               <TabsTrigger value="approved">Approved ({allLeaves.filter(l => l.status === "approved").length})</TabsTrigger>
               <TabsTrigger value="all">All requests</TabsTrigger>
               {isHRLevel && <TabsTrigger value="today">Off today ({offToday.length})</TabsTrigger>}
+              {isHRLevel && <TabsTrigger value="keka">Keka deductions</TabsTrigger>}
               {employeeId && <TabsTrigger value="mine">My leaves</TabsTrigger>}
             </TabsList>
 
@@ -618,6 +624,8 @@ WHERE workspace_id IS NULL;`}
                   : offToday.map((l) => <LeaveCard key={l.id} leave={l} mine={l.hr_employees?.id === employeeId} onDecide={decide} currentRole={role} />)}
               </TabsContent>
             )}
+
+            {isHRLevel && <TabsContent value="keka" className="mt-4"><KekaDeductions /></TabsContent>}
 
             {employeeId && (
               <TabsContent value="mine" className="mt-4 space-y-3">

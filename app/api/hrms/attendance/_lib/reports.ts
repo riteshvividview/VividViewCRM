@@ -1,3 +1,4 @@
+import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getCycleRules, getDefaultShift, isDayOff, noPunchStatus, istToday, type Shift } from "./helpers";
 import { cycleRange, nextDay } from "@/lib/hrms/cycle";
@@ -71,8 +72,8 @@ export async function computeMonthlyReports(
 
   const [attendanceRes, holidaysRes, leavesRes, assignmentsRes, defaultShift] = await Promise.all([
     admin.from("hr_attendance").select("employee_id, date, status, work_minutes, overtime_minutes, late_minutes, is_regularized").eq("workspace_id", workspaceId).gte("date", monthStart).lte("date", monthEnd).in("employee_id", employeeIds),
-    admin.from("hr_holidays").select("date, department_ids").eq("workspace_id", workspaceId).gte("date", monthStart).lte("date", monthEnd),
-    admin.from("hr_leave_applications").select("*, hr_leave_types(is_paid)").eq("workspace_id", workspaceId).eq("status", "approved").lte("from_date", monthEnd).gte("to_date", monthStart).in("employee_id", employeeIds),
+    admin.from("hr_holidays").select("date, department_ids").neq("holiday_type", "optional").eq("workspace_id", workspaceId).gte("date", monthStart).lte("date", monthEnd),
+    admin.from("hr_leave_applications").select("*, hr_leave_types(is_paid)").eq("workspace_id", workspaceId).eq("status", "approved").or(REAL_LEAVE).lte("from_date", monthEnd).gte("to_date", monthStart).in("employee_id", employeeIds),
     admin.from("hr_shift_assignments").select("employee_id, effective_from, effective_to, hr_shifts(*)").eq("workspace_id", workspaceId).lte("effective_from", monthEnd).or(`effective_to.is.null,effective_to.gte.${monthStart}`).in("employee_id", employeeIds).order("effective_from", { ascending: true }),
     getDefaultShift(admin, workspaceId),
   ]);
@@ -176,7 +177,7 @@ export async function computeMonthlyReports(
         employee_code: emp.employee_code,
         designation: emp.designation,
         department: emp.department_id ? { id: emp.department_id, name: (emp.hr_departments as unknown as { name: string } | null)?.name ?? "" } : null,
-        profile: emp.profiles as unknown as { full_name: string; avatar_url: string | null } | null,
+        profile: (emp.profiles ?? (emp.full_name ? { full_name: emp.full_name, avatar_url: null } : null)) as unknown as { full_name: string; avatar_url: string | null } | null,
       },
       counts,
       daily,

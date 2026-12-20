@@ -36,7 +36,7 @@ export async function countLeaveDays(
   const [shift, { data: emp }, { data: hols }] = await Promise.all([
     getActiveShift(admin, workspaceId, employeeId, from),
     admin.from("hr_employees").select("department_id").eq("id", employeeId).maybeSingle(),
-    admin.from("hr_holidays").select("date, department_ids").eq("workspace_id", workspaceId).gte("date", from).lte("date", to),
+    admin.from("hr_holidays").select("date, department_ids").neq("holiday_type", "optional").eq("workspace_id", workspaceId).gte("date", from).lte("date", to),
   ]);
   const holidays = new Set((hols ?? [])
     .filter((h) => !h.department_ids?.length || (!!emp?.department_id && h.department_ids.includes(emp.department_id)))

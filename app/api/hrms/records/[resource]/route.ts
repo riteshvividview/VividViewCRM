@@ -24,7 +24,7 @@ export async function GET(request: NextRequest, { params }: Params) {
     .select(cfg.select)
     .eq("workspace_id", ctx.workspaceId)
     .order(cfg.order.column, { ascending: cfg.order.ascending })
-    .limit(500);
+    .limit(1000);
 
   if (cfg.read === "own" && !hr) {
     if (!ctx.employeeId) return NextResponse.json({ records: [] });

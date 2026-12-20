@@ -1,3 +1,4 @@
+import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { SupabaseClient } from "@supabase/supabase-js";
 import {
   type Shift,
@@ -111,8 +112,8 @@ export async function runAttendanceProcessing(
   const rangeEnd = dates[dates.length - 1];
 
   const [holidaysRes, leavesRes, assignmentsRes, existingRes, defaultShift, allActiveShifts] = await Promise.all([
-    admin.from("hr_holidays").select("date, department_ids").eq("workspace_id", workspaceId).gte("date", rangeStart).lte("date", rangeEnd),
-    admin.from("hr_leave_applications").select("employee_id, from_date, to_date").eq("workspace_id", workspaceId).eq("status", "approved").lte("from_date", rangeEnd).gte("to_date", rangeStart).in("employee_id", employeeIds),
+    admin.from("hr_holidays").select("date, department_ids").neq("holiday_type", "optional").eq("workspace_id", workspaceId).gte("date", rangeStart).lte("date", rangeEnd),
+    admin.from("hr_leave_applications").select("employee_id, from_date, to_date").eq("workspace_id", workspaceId).eq("status", "approved").or(REAL_LEAVE).lte("from_date", rangeEnd).gte("to_date", rangeStart).in("employee_id", employeeIds),
     admin.from("hr_shift_assignments").select("employee_id, effective_from, effective_to, hr_shifts(*)").eq("workspace_id", workspaceId).lte("effective_from", rangeEnd).or(`effective_to.is.null,effective_to.gte.${rangeStart}`).in("employee_id", employeeIds).order("effective_from", { ascending: true }),
     admin.from("hr_attendance").select("*").eq("workspace_id", workspaceId).gte("date", rangeStart).lte("date", rangeEnd).in("employee_id", employeeIds),
     getDefaultShift(admin, workspaceId),

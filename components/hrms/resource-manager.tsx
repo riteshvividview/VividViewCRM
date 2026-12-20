@@ -72,7 +72,7 @@ export const fmtINR = (v: unknown) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(Number(v));
 export const fmtDate = (v: unknown) =>
   v ? new Date(String(v)).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
-export const empName = (row: Row, key = "employee") => row[key]?.profiles?.full_name ?? row[key]?.employee_code ?? "—";
+export const empName = (row: Row, key = "employee") => row[key]?.profiles?.full_name ?? row[key]?.full_name ?? row[key]?.employee_code ?? "—";
 
 const STATUS_COLORS: Record<string, string> = {
   pending: "bg-amber-100 text-amber-700", requested: "bg-amber-100 text-amber-700", open: "bg-blue-100 text-blue-700",

@@ -36,7 +36,7 @@ async function due(admin: SupabaseClient, workspaceId: string): Promise<Due[]> {
     const leaving = !!exit && leaveYear(t.accrual_type, exit, rules) === b.year;
     if (!leaving && b.year >= leaveYear(t.accrual_type, today, rules)) continue;
     // What carries over into the new year is not paid out as well.
-    const left = leftAtYearEnd(b, t.accrual_type, e.date_of_joining, rules, leaving ? exit : null) - (leaving ? 0 : Number(t.carry_forward_limit ?? 0));
+    const left = round2(leftAtYearEnd(b, t.accrual_type, e.date_of_joining, rules, leaving ? exit : null)) - (leaving ? 0 : Number(t.carry_forward_limit ?? 0));
     if (left <= 0) continue;
     const profile = (Array.isArray(e.profiles) ? e.profiles[0] : e.profiles) as { full_name: string } | null;
     out.push({
@@ -46,6 +46,8 @@ async function due(admin: SupabaseClient, workspaceId: string): Promise<Due[]> {
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
 
 const refuse = (ctx: AuthContext | null) =>
   ctx ? NextResponse.json({ error: "Forbidden" }, { status: 403 }) : NextResponse.json({ error: "Unauthorized" }, { status: 401 });

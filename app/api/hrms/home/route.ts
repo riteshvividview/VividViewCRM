@@ -1,3 +1,4 @@
+import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { NextResponse } from "next/server";
 import { adminClient, getAuthContext, isHR, istToday } from "../attendance/_lib/helpers";
 import { ensureYearBalances, readBalances } from "../leaves/_lib";
@@ -36,7 +37,7 @@ export async function GET() {
       .eq("workspace_id", ws).in("status", ["active", "on_notice"]),
     admin.from("hr_leave_applications")
       .select("employee_id, from_date, to_date, is_half_day, hr_leave_types(name)")
-      .eq("workspace_id", ws).eq("status", "approved").lte("from_date", today).gte("to_date", today),
+      .eq("workspace_id", ws).eq("status", "approved").or(REAL_LEAVE).lte("from_date", today).gte("to_date", today),
     admin.from("hr_holidays").select("name, date, holiday_type").eq("workspace_id", ws).gte("date", today).order("date").limit(5),
     admin.from("hr_announcements").select("id, title, body, category, pinned, created_at, expires_on")
       .eq("workspace_id", ws).order("pinned", { ascending: false }).order("created_at", { ascending: false }).limit(5),
@@ -45,7 +46,7 @@ export async function GET() {
       : Promise.resolve([]),
     ctx.employeeId
       ? admin.from("hr_leave_applications").select("id, from_date, to_date, days_count, status, hr_leave_types(name)")
-          .eq("employee_id", ctx.employeeId).order("created_at", { ascending: false }).limit(5)
+          .eq("employee_id", ctx.employeeId).or(REAL_LEAVE).order("created_at", { ascending: false }).limit(5)
       : Promise.resolve({ data: [] }),
   ]);
 

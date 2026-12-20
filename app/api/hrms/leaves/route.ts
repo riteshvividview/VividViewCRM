@@ -1,3 +1,4 @@
+import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, getCycleRules, isHR, isValidDateString, isMonthClosed, istToday } from "../attendance/_lib/helpers";
@@ -75,7 +76,7 @@ export async function POST(request: NextRequest) {
 
   // No overlapping active request
   const { data: overlap } = await admin.from("hr_leave_applications").select("id")
-    .eq("employee_id", employeeId).in("status", [...PENDING_STATUSES, "approved"])
+    .eq("employee_id", employeeId).in("status", [...PENDING_STATUSES, "approved"]).or(REAL_LEAVE)
     .lte("from_date", to).gte("to_date", from).limit(1);
   if (overlap?.length) return NextResponse.json({ error: "You already have leave applied for some of these dates" }, { status: 409 });
 

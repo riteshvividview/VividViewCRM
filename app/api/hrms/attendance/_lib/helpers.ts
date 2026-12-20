@@ -1,3 +1,4 @@
+import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { createServerClient } from "@supabase/ssr";
 import { createClient as createAdminClient, SupabaseClient } from "@supabase/supabase-js";
 import { profileOf, signedIn } from "@/lib/auth/fast";
@@ -293,6 +294,7 @@ export async function isHoliday(
     .from("hr_holidays")
     .select("department_ids")
     .eq("workspace_id", workspaceId)
+    .neq("holiday_type", "optional") // floater holidays are only off for those who take the leave
     .eq("date", dateStr);
 
   if (!data || data.length === 0) return false;
@@ -331,6 +333,7 @@ export async function isOnApprovedLeave(
     .eq("workspace_id", workspaceId)
     .eq("employee_id", employeeId)
     .eq("status", "approved")
+    .or(REAL_LEAVE)
     .lte("from_date", dateStr)
     .gte("to_date", dateStr)
     .limit(1);

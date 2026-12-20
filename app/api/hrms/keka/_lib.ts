@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { leaveKind } from "@/lib/hrms/leave-rules";
+import { AUTO_DEDUCTION, leaveKind, REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { getCycleRules, istToday } from "../attendance/_lib/helpers";
-import { earnedDays, leaveYear } from "../leaves/_lib";
+import { datesBetween, earnedDays, leaveYear } from "../leaves/_lib";
 
 /**
  * Keka HR, read only. Every call here is a GET (plus the token request).
@@ -188,7 +188,7 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
   if (want("employees")) {
     // Match people already in the app: keka_id, then login email, then employee code.
     const { data: ours } = await admin.from("hr_employees").select("id, user_id, keka_id, employee_code, work_email").eq("workspace_id", workspaceId);
-    const { data: profiles } = await admin.from("profiles").select("user_id").eq("workspace_id", workspaceId);
+    const { data: profiles } = await admin.from("profiles").select("user_id, full_name").eq("workspace_id", workspaceId);
     const inWs = new Set((profiles ?? []).map((p) => p.user_id));
     const emailToUser = new Map<string, string>();
     for (let page = 1; page < 50; page++) {
@@ -201,6 +201,18 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
     const byCode = new Map((ours ?? []).map((e) => [String(e.employee_code).toLowerCase(), e]));
     const byEmail = new Map((ours ?? []).filter((e) => e.work_email).map((e) => [String(e.work_email).toLowerCase(), e]));
 
+    // Someone can sign in here with another email than in Keka. Then a full name that fits exactly one person on both sides decides.
+    const nameKey = (v: unknown) => String(v ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+    const current = kekaPeople.filter((p) => p.employmentStatus === 0);
+    const kekaEmails = new Set(kekaPeople.map((p) => str(p.email)?.toLowerCase()).filter(Boolean));
+    const emailOf = new Map([...emailToUser].map(([e, u]) => [u, e]));
+    const userByName = (name: string) => {
+      const here = (profiles ?? []).filter((p) => nameKey(p.full_name) === nameKey(name));
+      const there = current.filter((p) => nameKey(p.displayName) === nameKey(name));
+      const id = here.length === 1 && there.length === 1 ? here[0].user_id as string : null;
+      return id && !kekaEmails.has(emailOf.get(id) ?? "") ? id : null;
+    };
+
     // Codes already used by someone who is not this person.
     const takenCodes = new Set<string>();
     const first: Row[] = [];
@@ -208,7 +220,7 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
       const working = p.employmentStatus === 0;
       if (!working && !opts.includeFormer) { c("employees").skipped++; continue; }
       const email = str(p.email)?.toLowerCase() ?? null;
-      const userId = email ? emailToUser.get(email) ?? null : null;
+      const userId = (email ? emailToUser.get(email) : undefined) ?? (working ? userByName(p.displayName ?? "") : null);
       const code = cleanCode(p.employeeNumber);
       // A code can be reused after someone leaves, so only current staff match by code.
       const match = byKeka.get(p.id) ?? (userId ? byUser.get(userId) : undefined) ?? (email ? byEmail.get(email) : undefined) ?? (working && code ? byCode.get(code.toLowerCase()) : undefined);
@@ -249,7 +261,9 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
       if (match) {
         row.id = match.id;
         row.employee_code = code && !takenCodes.has(code.toLowerCase()) ? code : match.employee_code;
-        if (!match.user_id && userId) row.user_id = userId;
+        if (!match.user_id && userId && !byUser.has(userId)) row.user_id = userId;
+        // An empty value in Keka never wipes one filled in here. Leaving details are the exception: they do get cleared.
+        for (const k of Object.keys(row)) if (row[k] == null && !["date_of_exit", "resignation_date", "exit_reason", "exit_type"].includes(k)) delete row[k];
       } else {
         row.user_id = userId && !byUser.has(userId) ? userId : null;
         row.employee_code = code ?? `KEKA-${String(p.id).slice(0, 8)}`;
@@ -338,7 +352,8 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
         if (!type) { c("balances").skipped++; continue; }
         const info = typeInfo.get(type);
         if (info?.accrual_type === "per_cycle") { c("balances").skipped++; continue; } // counted from the leave itself
-        const accrued = Number(b.accruedAmount ?? b.annualQuota ?? 0);
+        // Leave given once a year has no accrued amount in Keka, only what is left.
+        const accrued = Number(b.annualQuota) > 0 && b.availableBalance != null ? Number(b.availableBalance) + Number(b.consumedAmount ?? 0) : Number(b.accruedAmount ?? 0);
         const base = { workspace_id: workspaceId, employee_id: emp, leave_type_id: type, year: leaveYear(info?.accrual_type, today, rules), used_days: Number(b.consumedAmount ?? 0) };
         if (info?.accrual_type === "monthly_accrual") {
           // It keeps growing here every cycle; the difference makes today's balance the same as in Keka.
@@ -356,7 +371,8 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
   // ── Holidays ──
   if (want("holidays")) {
     const cals = await kekaAll<Row>("time/holidayscalendar");
-    const years = [...new Set([opts.from.slice(0, 4), opts.to.slice(0, 4)])];
+    const years: number[] = [];
+    for (let y = Number(opts.from.slice(0, 4)); y <= Number(opts.to.slice(0, 4)) + 1; y++) years.push(y);
     const rows: Row[] = [];
     for (const cal of cals) for (const y of years) {
       const list = await kekaAll<Row>(`time/holidayscalendar/${cal.id}/holidays?calendarYear=${y}`);
@@ -368,6 +384,7 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
   // ── Leave history ──
   if (want("leaves")) {
     const status: Record<number, string> = { 0: "pending", 1: "approved", 2: "rejected", 3: "cancelled" };
+    const unpaidTypes = new Set(((await admin.from("hr_leave_types").select("id").eq("workspace_id", workspaceId).eq("is_paid", false)).data ?? []).map((t) => t.id));
     const rows: Row[] = [];
     for (const [a, b] of windows(opts.from, opts.to, 10)) {
       for (const l of await kekaAll<Row>(`time/leaverequests?from=${a}&to=${b}`)) {
@@ -376,11 +393,14 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
         const type = typeByKeka.get(sel?.leaveTypeIdentifier);
         const from = day(l.fromDate), to = day(l.toDate);
         if (!emp || !type || !from || !to) { c("leaves").skipped++; continue; }
+        let reason = str(l.note) ?? str(l.leaveReason);
+        // A deduction that was changed into real leave is leave, not a deduction.
+        if (reason?.startsWith(AUTO_DEDUCTION) && !unpaidTypes.has(type)) reason = `Keka: ${reason}`;
         const days = (l.selection ?? []).reduce((s: number, x: Row) => s + Number(x.count ?? 0), 0) || 1;
         rows.push({
           workspace_id: workspaceId, keka_id: l.id, employee_id: emp, leave_type_id: type, from_date: from, to_date: to,
           days_count: days, is_half_day: days < 1, half_day_session: days < 1 ? (l.fromSession === 1 ? "second_half" : "first_half") : null,
-          reason: str(l.note) ?? str(l.leaveReason), status: status[l.status] ?? "pending",
+          reason, status: status[l.status] ?? "pending",
           rejection_reason: l.status === 2 ? str(l.cancelRejectReason) : null,
           cancel_reason: l.status === 3 ? str(l.cancelRejectReason) : null,
           created_at: l.requestedOn ?? undefined,
@@ -394,6 +414,14 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
   // ── Attendance ── never replaces a day already in the app.
   if (want("attendance")) {
     const rows: Row[] = [];
+    // Keka doesn't say on the day itself that someone was on leave, so look at the approved leave (a 1000 at a time).
+    const onLeave = new Set<string>();
+    for (let i = 0; ; i += 1000) {
+      const { data } = await admin.from("hr_leave_applications").select("employee_id, from_date, to_date, is_half_day").eq("workspace_id", workspaceId)
+        .eq("status", "approved").or(REAL_LEAVE).lte("from_date", opts.to).gte("to_date", opts.from).order("id").range(i, i + 999);
+      for (const l of data ?? []) if (!l.is_half_day) for (const d of datesBetween(l.from_date, l.to_date)) onLeave.add(`${l.employee_id}:${d}`);
+      if ((data?.length ?? 0) < 1000) break;
+    }
     // Keka's API only gives the last three months of attendance.
     const floor = new Date(); floor.setUTCDate(1); floor.setUTCMonth(floor.getUTCMonth() - 3);
     const aFrom = opts.from > floor.toISOString().slice(0, 10) ? opts.from : floor.toISOString().slice(0, 10);
@@ -404,7 +432,7 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
         const date = day(d.attendanceDate);
         if (!emp || !date) { c("attendance").skipped++; continue; }
         const inAt = d.firstInOfTheDay?.timestamp ?? null, outAt = d.lastOutOfTheDay?.timestamp ?? null;
-        const status = inAt ? "present" : d.dayType === 2 ? "weekend" : d.dayType === 1 ? "holiday" : d.leaveDayStatuses?.length ? "on_leave" : "absent";
+        const status = inAt ? "present" : d.dayType === 2 ? "weekend" : d.dayType === 1 ? "holiday" : d.leaveDayStatuses?.length || onLeave.has(`${emp}:${date}`) ? "on_leave" : "absent";
         rows.push({
           workspace_id: workspaceId, keka_id: d.id ?? `${d.employeeIdentifier}:${date}`, employee_id: emp, date,
           check_in: inAt, check_out: outAt, status, source: "import", is_auto_generated: false,
@@ -506,6 +534,22 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
     const ownKey = new Set((own ?? []).map((r) => `${r.employee_id}:${r.month}:${r.year}`));
     for (const g of groups) {
       const cycles = await kekaAll<Row>(`payroll/paygroups/${g.identifier ?? g.id}/paycycles`);
+      const registers = new Map<string, Row[]>();
+      for (const cy of cycles) if (cy.runStatus === 1) registers.set(cy.identifier, await kekaAll<Row>(`payroll/paygroups/${g.identifier ?? g.id}/paycycles/${cy.identifier}/payregister`));
+      // A first salary paid late is only listed in a later cycle, with its own month on the row.
+      const paid = (r: Row) => Number(r.grossAmount || 0) > 0 || Number(r.netAmount || 0) > 0;
+      const ofMonth = (cy: Row, month: number, year: number) => {
+        const own = (registers.get(cy.identifier) ?? []).filter((r) => Number(r.cycleMonth) === month && Number(r.cycleYear) === year);
+        const there = new Set(own.filter(paid).map((r) => r.identifier));
+        const late: Row[] = [];
+        for (const [id, rows] of registers) {
+          if (id === cy.identifier) continue;
+          const extra = rows.filter((r) => Number(r.cycleMonth) === month && Number(r.cycleYear) === year && paid(r) && !there.has(r.identifier));
+          extra.forEach((r) => there.add(r.identifier));
+          late.push(...extra);
+        }
+        return [...own, ...late];
+      };
       for (const cy of cycles) {
         if (cy.runStatus !== 1) { c("payslips").skipped++; continue; } // not processed in Keka yet
         // The cycle's own dates decide the month: "Jul" runs 26 Jun to 25 Jul.
@@ -516,8 +560,7 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
         // The register also lists people paid in older cycles (their own month is on the row), so keep only this cycle's,
         // and add up a person's rows when Keka paid them twice (arrears, extra payouts).
         const merged = new Map<string, Row>();
-        for (const r of await kekaAll<Row>(`payroll/paygroups/${g.identifier ?? g.id}/paycycles/${cy.identifier}/payregister`)) {
-          if (Number(r.cycleMonth) !== month || Number(r.cycleYear) !== year) continue;
+        for (const r of ofMonth(cy, month, year)) {
           const had = merged.get(r.identifier);
           if (!had) { merged.set(r.identifier, { ...r }); continue; }
           for (const k of ["grossAmount", "netAmount", "totalDeductions"]) had[k] = Number(had[k] || 0) + Number(r[k] || 0);
