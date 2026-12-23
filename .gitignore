@@ -52,3 +52,4 @@ RUN-ME-*.sql
 # Company policy notes and screenshots, not for the public repo
 /Policies/
 /needtoconfirm.md
+Scannerinfo/

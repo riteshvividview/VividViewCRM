@@ -3,7 +3,7 @@ import { notifyUsers } from "./notify";
 
 /**
  * Tasks on hold: a flag inside the task (hold_at / hold_by / hold_reason), not a status.
- * The CEO and team leads put a task on hold with a reason; anyone in its team can resume it.
+ * The CEO, team leads and the task's creator put a task on hold with a reason; anyone in its team can resume it.
  * Nothing in a held task is removed: files, chat and media stay; edits wait until it's resumed.
  */
 

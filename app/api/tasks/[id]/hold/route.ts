@@ -10,7 +10,7 @@ async function load(id: string) {
   if (!ctx) return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
   if (ctx.readOnly) return { error: readOnlyResponse() };
   const admin = adminClient();
-  const { data: task, error } = await hideTrashed(admin.from("tasks").select("id, title, status, hold_at, hold_by, hold_reason, workspace_id, team_id"), await trashReady(admin))
+  const { data: task, error } = await hideTrashed(admin.from("tasks").select("id, title, status, hold_at, hold_by, hold_reason, workspace_id, team_id, created_by"), await trashReady(admin))
     .eq("id", id).eq("workspace_id", ctx.workspaceId).maybeSingle();
   if (error) return { error: NextResponse.json({ error: "Run RUN-ME-57-task-on-hold.sql in Supabase first." }, { status: 400 }) };
   if (!task || !(await canAccessTask(admin, ctx, id))) return { error: NextResponse.json({ error: "Task not found" }, { status: 404 }) };
@@ -20,13 +20,13 @@ async function load(id: string) {
 const nameOf = async (admin: ReturnType<typeof adminClient>, userId: string) =>
   (await admin.from("profiles").select("full_name").eq("user_id", userId).maybeSingle()).data?.full_name || "Someone";
 
-/** POST { reason }: put the task on hold. Only the CEO and team leads can; a reason is required. */
+/** POST { reason }: put the task on hold. The CEO, team leads and the task's creator can; a reason is required. */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const r = await load(id);
   if ("error" in r) return r.error;
   const { ctx, admin, task } = r;
-  if (!isLead(ctx.role)) return NextResponse.json({ error: "Only a team lead can put a task on hold" }, { status: 403 });
+  if (!isLead(ctx.role) && task.created_by !== ctx.userId) return NextResponse.json({ error: "Only the person who created this task, a team lead or the CEO can put it on hold" }, { status: 403 });
   const body = await request.json().catch(() => ({}));
   const reason = typeof body.reason === "string" ? body.reason.trim() : "";
   if (reason.length < 3) return NextResponse.json({ error: "Please give a reason for putting this task on hold" }, { status: 400 });

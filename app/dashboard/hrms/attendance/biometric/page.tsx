@@ -96,6 +96,7 @@ const SYNC_STATUS_CONFIG: Record<string, { label: string; className: string; ico
   success: { label: "Success", className: "bg-green-100 text-green-700", icon: CheckCircle2 },
   partial: { label: "Partial", className: "bg-amber-100 text-amber-700", icon: AlertTriangle },
   failed: { label: "Failed", className: "bg-red-100 text-red-700", icon: XCircle },
+  connected: { label: "Connected", className: "bg-green-100 text-green-700", icon: CheckCircle2 },
   running: { label: "Running", className: "bg-blue-100 text-blue-700", icon: Loader2 },
 };
 

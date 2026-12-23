@@ -268,7 +268,7 @@ export const MODULES: Module[] = [
       { id: "task-team",      href: "/dashboard/actions/teams",    icon: "Users",         label: "Team" },
       { id: "task-projects",  href: "/dashboard/actions/brands",   icon: "Tag",           label: "Brands" },
       { id: "task-storage",   href: "/dashboard/actions/storage",  icon: "HardDrive",     label: "Storage",  roles: ["super_admin"] },
-      { id: "task-on-hold",   href: "/dashboard/actions/on-hold",  icon: "PauseCircle",   label: "On hold",  roles: ["super_admin"] },
+      { id: "task-on-hold",   href: "/dashboard/actions/on-hold",  icon: "PauseCircle",   label: "Tasks on hold" },
       { id: "task-reports",   href: "/dashboard/actions/reports",  icon: "BarChart3",     label: "Reports",  roles: ["super_admin"] },
       { id: "task-trash",     href: "/dashboard/actions/trash",    icon: "Trash2",        label: "Trash",    roles: ["super_admin"] },
       { id: "task-settings",  href: "/dashboard/actions/settings", icon: "Settings",      label: "Settings", roles: ["super_admin"] },

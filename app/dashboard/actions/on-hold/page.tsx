@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCirclePause, faCirclePlay, faLock, faMagnifyingGlass, faPaperclip, faSpinner, faXmark, faArrowUpRightFromSquare } from "@fortawesome/free-solid-svg-icons";
+import { faCirclePause, faCirclePlay, faMagnifyingGlass, faPaperclip, faSpinner, faXmark, faArrowUpRightFromSquare } from "@fortawesome/free-solid-svg-icons";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,15 +13,16 @@ interface Person { id: string; full_name: string; avatar_url: string | null }
 interface Item {
   id: string; title: string; code: string | null; status: string; priority: string; due_date: string | null;
   brand: { name: string; color: string | null } | null; team: { name: string; color: string | null } | null;
-  hold_at: string; hold_reason: string | null; held_by: Person | null; assignees: Person[]; files: number;
+  hold_at: string; hold_reason: string | null; held_by: Person | null; assignees: Person[]; files: number; can_resume: boolean;
 }
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const ago = (iso: string) => { const d = Math.floor((Date.now() - new Date(iso).getTime()) / 864e5); return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`; };
 
-/** Tasks on hold (CEO only): who held each one, when and why; resume any of them. */
+/** Tasks on hold that this person can see: who held each one, when and why; resume the ones they work on. */
 export default function OnHoldPage() {
   const isCeo = useShellProfile()?.role === "super_admin";
+  const ready = !!useShellProfile();
   const [items, setItems] = useState<Item[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -35,13 +36,13 @@ export default function OnHoldPage() {
     if (!res.ok) { setError(json.error ?? "Could not load tasks on hold"); setItems([]); return; }
     setItems(json.items ?? []);
   }, []);
-  useEffect(() => { if (isCeo) void load(); }, [isCeo, load]);
+  useEffect(() => { if (ready) void load(); }, [ready, load]);
   // Someone puts a task on hold while this page is open: the list follows.
   useEffect(() => {
-    const f = () => { if (isCeo) void load(); };
+    const f = () => { if (ready) void load(); };
     window.addEventListener("tasks:sync", f);
     return () => window.removeEventListener("tasks:sync", f);
-  }, [isCeo, load]);
+  }, [ready, load]);
 
   // Brands that have tasks on hold, for the filter.
   const brands = useMemo(() => [...new Map((items ?? []).filter((t) => t.brand).map((t) => [t.brand!.name, t.brand!])).values()].sort((a, b) => a.name.localeCompare(b.name)), [items]);
@@ -55,23 +56,15 @@ export default function OnHoldPage() {
       if (!res.ok) { toast.error(json.error ?? "Could not resume"); return; }
       toast.success(`"${t.title}" resumed`);
       setItems((list) => (list ?? []).filter((x) => x.id !== t.id));
+      window.dispatchEvent(new Event("tasks:hold"));
     } finally { setBusy(null); }
-  }
-
-  if (!isCeo) {
-    return (
-      <div className="mx-auto max-w-md py-24 text-center">
-        <FontAwesomeIcon icon={faLock} className="h-7 w-7 text-muted-foreground" />
-        <p className="mt-3 font-medium">You don't have access to this page</p>
-      </div>
-    );
   }
 
   return (
     <div className="flex w-full flex-col gap-4 pb-10">
       <div>
         <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight"><FontAwesomeIcon icon={faCirclePause} className="h-4 w-4 text-amber-500" />Tasks on hold</h1>
-        <p className="text-sm text-muted-foreground">Who put each task on hold and why. Summary every Monday at 10:00.</p>
+        <p className="text-sm text-muted-foreground">Who put each task on hold and why.{isCeo ? " Summary every Monday at 10:00." : ""}</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -119,9 +112,11 @@ export default function OnHoldPage() {
                 <span className="font-medium text-foreground">{t.held_by?.full_name ?? "Someone"}</span> · {ago(t.hold_at)}
               </p>
               <p className="truncate text-xs text-muted-foreground">{t.assignees.map((x) => x.full_name).join(", ") || "-"}</p>
-              <Button size="sm" className="h-8 w-[92px] gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700" disabled={busy === t.id} onClick={() => resume(t)}>
-                <FontAwesomeIcon icon={busy === t.id ? faSpinner : faCirclePlay} spin={busy === t.id} className="h-3 w-3" />Resume
-              </Button>
+              {t.can_resume ? (
+                <Button size="sm" className="h-8 w-[92px] gap-1.5 bg-emerald-600 text-white hover:bg-emerald-700" disabled={busy === t.id} onClick={() => resume(t)}>
+                  <FontAwesomeIcon icon={busy === t.id ? faSpinner : faCirclePlay} spin={busy === t.id} className="h-3 w-3" />Resume
+                </Button>
+              ) : <span className="w-[92px]" />}
             </div>
           ))}
         </div>

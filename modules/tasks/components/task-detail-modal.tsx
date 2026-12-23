@@ -161,8 +161,8 @@ export function TaskDetailModal(props: Props) {
   const held = !!task.hold_at;
   const locked = viewOnly || done || (held && !isCeo);
   const heldBy = held ? members.find((m) => m.id === task.hold_by)?.full_name ?? "Someone" : "";
-  // The CEO and team leads put tasks on hold; anyone in the task's team (or working on it) can resume.
-  const canHold = isLead && !done && !held && !viewOnly && task.can_chat !== false;
+  // The CEO, team leads and whoever created the task put it on hold; anyone in the task's team (or working on it) can resume.
+  const canHold = (isLead || task.created_by === currentUserId) && !done && !held && !viewOnly && task.can_chat !== false;
   const canResume = held && (isLead || (task.can_chat !== false && (!!task.team_id || task.created_by === currentUserId || task.assignees.some((a) => a.id === currentUserId))));
   async function hold() {
     if (!task) return;
@@ -174,6 +174,7 @@ export function TaskDetailModal(props: Props) {
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { toast.error(j.error ?? "Could not put the task on hold"); return; }
       toast.success("Task put on hold");
+      window.dispatchEvent(new Event("tasks:hold"));
       setHoldOpen(false); setHoldReason("");
       onRefresh(task.id);
     } finally { setHoldBusy(false); }
@@ -186,6 +187,7 @@ export function TaskDetailModal(props: Props) {
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { toast.error(j.error ?? "Could not resume the task"); return; }
       toast.success("Task resumed");
+      window.dispatchEvent(new Event("tasks:hold"));
       onRefresh(task.id);
     } finally { setHoldBusy(false); }
   }

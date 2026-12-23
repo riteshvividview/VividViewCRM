@@ -11,10 +11,11 @@ const PUBLIC_ROUTES = [
   "/auth/activate",
   "/auth/mfa",
   "/privacy",
+  "/iclock/", // the fingerprint scanner sends its scans here (it checks its own serial number)
   "/play/", // the game's guest link (people without an account)
 ];
 // Public pages a signed-in person may still need (finishing a step, opening a setup link).
-const STAY_WHEN_SIGNED_IN = ["/auth/mfa", "/auth/callback", "/privacy", "/play/"];
+const STAY_WHEN_SIGNED_IN = ["/auth/mfa", "/auth/callback", "/privacy", "/iclock/", "/play/"];
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;

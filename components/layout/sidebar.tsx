@@ -28,6 +28,7 @@ import { Separator } from "@/components/ui/separator";
 import { useMemo } from "react";
 import { usePendingLeaves } from "@/components/hrms/use-pending-leaves";
 import { usePendingTaskCount } from "@/modules/tasks/hooks/use-pending-task-count";
+import { useHoldCount } from "@/modules/tasks/hooks/use-hold-count";
 
 const ICON_MAP: Record<string, React.ElementType> = {
   UserRoundSearch, Handshake, Users, Building2, CircleCheck,
@@ -103,6 +104,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const role = (profile?.role ?? "employee") as UserRole;
   const hasTasks = allowedModuleIds.includes("tasks" as ModuleId);
   const pendingTaskCount = usePendingTaskCount(hasTasks);
+  const holdCount = useHoldCount(hasTasks && getAppForPath(pathname) === "tasks");
   const pendingLeaves = usePendingLeaves(getAppForPath(pathname) === "hrms" && !isComingSoonApp("hrms", role));
 
   const allowedSet = useMemo(
@@ -176,6 +178,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
                   badge={
                     item.id === "actions" && hasTasks && pendingTaskCount > 0
                       ? pendingTaskCount
+                      : item.id === "task-on-hold" && holdCount > 0 ? holdCount
                       : item.id === "leaves" && pendingLeaves > 0 ? pendingLeaves : undefined
                   }
                 />
