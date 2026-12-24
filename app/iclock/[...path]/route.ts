@@ -37,11 +37,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if ((await kind(params)) === "cdata") {
     await touch(device.id, "connected");
     // First call: tells the scanner how to send. Realtime=1 sends each scan straight away.
-    // No TimeZone: the K40 Pro read "5.5" as 5 hours and set its clock 30 minutes back.
-    // The scanner keeps the time set on it.
+    // TimeZone in minutes (330 = IST, +5:30). The K40 Pro read "5.5" as 5 hours and set its clock
+    // 30 minutes back; leaving it out kept that wrong zone, so the right one has to be sent.
     return text([
       `GET OPTION FROM: ${serial}`, "ATTLOGStamp=None", "OPERLOGStamp=9999", "ATTPHOTOStamp=9999", "ErrorDelay=60", "Delay=30",
-      "TransTimes=00:00;14:05", "TransInterval=1", "TransFlag=TransData AttLog", "Realtime=1", "Encrypt=None",
+      "TransTimes=00:00;14:05", "TransInterval=1", "TransFlag=TransData AttLog", "TimeZone=330", "Realtime=1", "Encrypt=None",
     ].join("\n"));
   }
   // getrequest: we never send commands to the scanner.
