@@ -158,13 +158,15 @@ function BiometricContent() {
         <SummaryCard icon={Clock} label="Last Sync" value={fmtRelative(summary.lastSyncAt)} />
       </div>
 
-      <Tabs defaultValue="devices" className="w-full">
+      <Tabs defaultValue="scans" className="w-full">
         <TabsList className="flex-wrap h-auto gap-1">
+          <TabsTrigger value="scans">Scans</TabsTrigger>
           <TabsTrigger value="devices">Devices</TabsTrigger>
           <TabsTrigger value="sync-logs">Sync Logs</TabsTrigger>
           <TabsTrigger value="audit-logs">Audit Logs</TabsTrigger>
         </TabsList>
 
+        <TabsContent value="scans"><ScansTab /></TabsContent>
         <TabsContent value="devices"><DevicesTab devices={devices} loading={loadingDevices} reload={loadDevices} /></TabsContent>
         <TabsContent value="sync-logs"><SyncLogsTab devices={devices} /></TabsContent>
         <TabsContent value="audit-logs"><AuditLogsTab /></TabsContent>
@@ -420,6 +422,62 @@ function DevicesTab({ devices, loading, reload }: { devices: Device[]; loading: 
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+// ── Scans Tab: who scanned and when ─────────────────────────────────────────
+
+type ScanRow = { id: string; at: string; pin: string; name: string | null; code: string | null; designation: string | null; kind: "in" | "out" | "scan" };
+const istDay = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+const KIND_LABEL: Record<ScanRow["kind"], string> = { in: "Clock-in", out: "Clock-out", scan: "Scan" };
+
+function ScansTab() {
+  const [date, setDate] = useState(istDay());
+  const [rows, setRows] = useState<ScanRow[] | null>(null);
+  const load = useCallback(async () => {
+    const res = await fetch(`/api/hrms/attendance/biometric/scans?date=${date}`);
+    const json = await res.json().catch(() => ({}));
+    if (res.ok) setRows(json.scans ?? []); else toast.error(json.error ?? "Could not load scans");
+  }, [date]);
+  useEffect(() => {
+    setRows(null);
+    void load();
+    // Today's list refreshes by itself, so new scans appear within a minute.
+    if (date !== istDay()) return;
+    const t = setInterval(() => void load(), 30_000);
+    return () => clearInterval(t);
+  }, [date, load]);
+
+  return (
+    <div className="space-y-3 pt-2">
+      <div className="flex flex-wrap items-center gap-3">
+        <Input type="date" value={date} max={istDay()} onChange={(e) => e.target.value && setDate(e.target.value)} className="w-44" />
+        {rows && <span className="text-xs text-gray-500">{rows.length} {rows.length === 1 ? "scan" : "scans"}{date === istDay() ? ", updates every 30 seconds" : ""}</span>}
+      </div>
+      {!rows ? <p className="py-10 text-center text-sm text-gray-400">Loading…</p>
+        : rows.length === 0 ? <p className="py-10 text-center text-sm text-gray-400">No scans on this day.</p>
+        : (
+          <div className="overflow-x-auto rounded-xl border bg-white">
+            <table className="w-full text-sm">
+              <thead className="border-b bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
+                <tr><th className="px-4 py-3">Person</th><th className="px-4 py-3">Time</th><th className="px-4 py-3">Counted as</th></tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.id} className="border-b last:border-0">
+                    <td className="px-4 py-3">
+                      {r.name ? <><p className="font-medium text-gray-900">{r.name}</p><p className="text-xs text-gray-500">{r.code}{r.designation ? ` · ${r.designation}` : ""}</p></>
+                        : <><p className="font-medium text-red-600">Not matched</p><p className="text-xs text-gray-500">Scanner ID {r.pin}: add it to the person's profile</p></>}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">{new Date(r.at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}</td>
+                    <td className="px-4 py-3"><Badge variant="outline" className={cn(r.kind === "in" && "border-green-200 bg-green-50 text-green-700", r.kind === "out" && "border-blue-200 bg-blue-50 text-blue-700")}>{KIND_LABEL[r.kind]}</Badge></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
     </div>
   );
 }
