@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isFreelancer } from "@/lib/hrms/people";
+import { hasNoTimings, isFreelancer } from "@/lib/hrms/people";
 import { computeMonthlyReports } from "../../attendance/_lib/reports";
 import { cycleRange, daysIn } from "@/lib/hrms/cycle";
 
@@ -18,6 +18,8 @@ export interface PayrollSettings {
   cycle_start_day: number;
   /** Joining within this many days of a cycle's start gives that cycle's leave. */
   joiner_cutoff_days: number;
+  /** Share of a day's pay held back for a day worked from home (0 = no cut). */
+  wfh_cut_percent: number;
 }
 
 export const DEFAULT_SETTINGS: PayrollSettings = {
@@ -27,6 +29,7 @@ export const DEFAULT_SETTINGS: PayrollSettings = {
   pt_enabled: true, pt_amount: 200, pt_threshold: 15000,
   tds_enabled: true,
   cycle_start_day: 1, joiner_cutoff_days: 10,
+  wfh_cut_percent: 20,
 };
 
 export async function loadSettings(admin: SupabaseClient, workspaceId: string): Promise<PayrollSettings> {
@@ -96,7 +99,7 @@ export function financialYear(month: number, year: number): string {
   return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
 }
 
-interface Employee { id: string; salary_ctc: number | null; salary_basic: number | null; date_of_joining?: string | null; date_of_exit?: string | null; employment_type?: string | null }
+interface Employee { id: string; salary_ctc: number | null; salary_basic: number | null; date_of_joining?: string | null; date_of_exit?: string | null; employment_type?: string | null; time_type?: string | null; wfh_cut_percent?: number | null }
 
 export interface PayslipDraft {
   employee_id: string;
@@ -108,6 +111,8 @@ export interface PayslipDraft {
   special_allowance: number;
   other_earnings: number;
   leave_payout: number;
+  wfh_days: number;
+  wfh_cut: number;
   gross_salary: number;
   pf_employee: number;
   pf_employer: number;
@@ -128,7 +133,7 @@ export function computePayslip(
   reimbursements: number,
   loanEmi: number,
   declaration: TaxDeclaration | null = null,
-  extra: { daysOutside?: number; leavePayout?: number } = {},
+  extra: { daysOutside?: number; leavePayout?: number; wfhDays?: number; wfhCutDays?: number } = {},
 ): PayslipDraft {
   const monthlyCtc = Number(emp.salary_ctc ?? 0) / 12;
   const basicFull = emp.salary_basic ? Number(emp.salary_basic) / 12 : monthlyCtc * (s.basic_percent / 100);
@@ -142,7 +147,10 @@ export function computePayslip(
   const employed = Math.max(0, daysInMonth - (extra.daysOutside ?? 0));
   const leavePayout = extra.leavePayout ?? 0;
   const lop = Math.min(Math.max(lopDays, 0), employed);
-  const factor = daysInMonth > 0 ? (employed - lop) / daysInMonth : 1;
+  // Work from home: a share of each WFH day's pay is held back (wfhCutDays = days x cut %).
+  const wfhCutDays = Math.min(Math.max(extra.wfhCutDays ?? 0, 0), employed - lop);
+  const factor = daysInMonth > 0 ? (employed - lop - wfhCutDays) / daysInMonth : 1;
+  const wfhCut = daysInMonth > 0 ? fullGross * wfhCutDays / daysInMonth : 0;
   const basic = basicFull * factor;
   const hra = hraFull * factor;
   const special = specialFull * factor;
@@ -169,6 +177,8 @@ export function computePayslip(
     special_allowance: r2(special),
     other_earnings: r2(reimbursements),
     leave_payout: r2(leavePayout),
+    wfh_days: r2(extra.wfhDays ?? 0),
+    wfh_cut: r2(wfhCut),
     gross_salary: r2(gross),
     pf_employee: r2(pfEmployee),
     pf_employer: r2(pfEmployer),
@@ -194,7 +204,7 @@ export async function processRun(
 
   const { data: employees, error } = await admin
     .from("hr_employees")
-    .select("id, salary_ctc, salary_basic, date_of_joining, date_of_exit, employment_type")
+    .select("id, salary_ctc, salary_basic, date_of_joining, date_of_exit, employment_type, time_type, wfh_cut_percent")
     .eq("workspace_id", workspaceId)
     // Everyone employed at some point in the cycle, so someone who left half-way still gets their days.
     .or(`status.in.(active,on_notice),date_of_exit.gte.${cycle.from}`)
@@ -214,6 +224,8 @@ export async function processRun(
       lopByEmp.set(r.employee.id, inUse ? r.lop_days : r.unpaid_leave_days);
     }
   }
+
+  const wfh = useAttendance ? await wfhCuts(admin, workspaceId, emps, cycle, settings.wfh_cut_percent) : new Map<string, { days: number; cutDays: number }>();
 
   const [payoutRes, expensesRes, loansRes, declRes] = await Promise.all([
     admin.from("hr_leave_payouts").select("employee_id, amount").eq("workspace_id", workspaceId).eq("status", "pending").in("employee_id", ids),
@@ -239,7 +251,7 @@ export async function processRun(
 
   const slips = emps.map((e) => ({
     ...computePayslip(e, settings, daysInMonth, lopByEmp.get(e.id) ?? 0, reimb.get(e.id) ?? 0, emi.get(e.id) ?? 0, declByEmp.get(e.id) ?? null,
-      { daysOutside: outside(e), leavePayout: payout.get(e.id) ?? 0 }),
+      { daysOutside: outside(e), leavePayout: payout.get(e.id) ?? 0, wfhDays: wfh.get(e.id)?.days ?? 0, wfhCutDays: wfh.get(e.id)?.cutDays ?? 0 }),
     period_from: cycle.from,
     period_to: cycle.to,
     workspace_id: workspaceId,
@@ -270,6 +282,44 @@ export async function processRun(
   }).eq("id", run.id);
 
   return { count: slips.length, ...totals };
+}
+
+/**
+ * Days worked from home in the cycle, and how many days' pay that holds back.
+ * The cut for a day: an approved WFH request covering it (its own % if the CEO set one),
+ * else the person's own %, else the company %. Half days count as half.
+ */
+export async function wfhCuts(
+  admin: SupabaseClient, workspaceId: string, emps: Employee[], cycle: { from: string; to: string }, companyPercent: number,
+) {
+  const out = new Map<string, { days: number; cutDays: number }>();
+  const people = emps.filter((e) => !hasNoTimings(e));
+  if (people.length === 0) return out;
+  const ids = people.map((e) => e.id);
+  const [att, reqs] = await Promise.all([
+    admin.from("hr_attendance").select("employee_id, date, status, work_mode").eq("workspace_id", workspaceId)
+      .gte("date", cycle.from).lte("date", cycle.to).in("employee_id", ids)
+      .or("status.eq.work_from_home,work_mode.eq.work_from_home"),
+    admin.from("hr_wfh_requests").select("employee_id, from_date, to_date, cut_percent").eq("workspace_id", workspaceId)
+      .eq("status", "approved").lte("from_date", cycle.to).gte("to_date", cycle.from).in("employee_id", ids),
+  ]);
+  if (att.error) throw new Error(att.error.message);
+  // Before RUN-ME-75 the requests table may not exist: then every WFH day uses the default cut.
+  const requests = reqs.error ? [] : reqs.data ?? [];
+  const own = new Map(people.map((e) => [e.id, e.wfh_cut_percent]));
+  for (const a of att.data ?? []) {
+    if (!own.has(a.employee_id)) continue;
+    const weight = a.status === "half_day" ? 0.5 : ["present", "late", "work_from_home"].includes(a.status) ? 1 : 0;
+    if (!weight) continue;
+    const req = requests.find((r) => r.employee_id === a.employee_id && r.from_date <= a.date && r.to_date >= a.date && r.cut_percent != null);
+    const p = own.get(a.employee_id);
+    const percent = req ? Number(req.cut_percent) : p != null ? Number(p) : companyPercent;
+    const cur = out.get(a.employee_id) ?? { days: 0, cutDays: 0 };
+    cur.days += weight;
+    cur.cutDays += weight * Math.min(Math.max(percent, 0), 100) / 100;
+    out.set(a.employee_id, cur);
+  }
+  return out;
 }
 
 /** Finalises a processed run: locks payslips, pays out reimbursements and recovers loan EMIs. */

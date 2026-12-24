@@ -188,6 +188,19 @@ export const RESOURCES: Record<string, ResourceConfig> = {
     filters: ["status", "employee_id"],
     decisionStatuses: ["approved", "rejected"],
   },
+  "wfh-requests": {
+    table: "hr_wfh_requests",
+    select: `*, ${EMP}`,
+    order: { column: "from_date", ascending: false },
+    read: "own", create: "any",
+    // cut_percent and status are HR/CEO-only: they decide how much of the day's pay is cut.
+    fields: ["employee_id", "from_date", "to_date", "reason", "status", "cut_percent"],
+    required: ["from_date", "to_date"],
+    ownerFields: ["from_date", "to_date", "reason"],
+    ownerEditableWhen: { field: "status", values: ["pending"] },
+    filters: ["status", "employee_id"],
+    decisionStatuses: ["approved", "rejected"],
+  },
   "tax-declarations": {
     table: "hr_tax_declarations",
     select: `*, ${EMP}`,

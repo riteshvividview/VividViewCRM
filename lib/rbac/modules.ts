@@ -165,7 +165,7 @@ export const MODULES: Module[] = [
     id: "hrms_self_service", app: "hrms", label: "Employee Self-Service", group: "HRMS",
     exactRoutes: ["/dashboard/hrms"],
     routePrefixes: [
-      "/dashboard/hrms/me", "/dashboard/hrms/comp-off", "/dashboard/hrms/tax",
+      "/dashboard/hrms/me", "/dashboard/hrms/comp-off", "/dashboard/hrms/wfh", "/dashboard/hrms/tax",
       "/dashboard/hrms/org-chart", "/dashboard/hrms/announcements", "/dashboard/hrms/expenses",
       "/dashboard/hrms/loans", "/dashboard/hrms/helpdesk", "/dashboard/hrms/payslips", "/dashboard/hrms/exits",
     ],
@@ -192,6 +192,7 @@ export const MODULES: Module[] = [
     nav: { groupId: "hrms_time", groupLabel: "Time & Pay", items: [
       { id: "attendance", href: "/dashboard/hrms/attendance", icon: "Clock", label: "Attendance",
         roleLabels: { employee: "My Attendance", team_lead: "Team Attendance" } },
+      { id: "location-checks", href: "/dashboard/hrms/attendance/location-checks", icon: "MapPin", label: "Location checks", roles: ["super_admin", "hr"] },
     ]},
   },
   {

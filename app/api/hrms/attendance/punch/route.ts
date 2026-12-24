@@ -5,6 +5,27 @@ import {
   istToday, istMinutesNow, tsToISTMinutes,
 } from "../_lib/helpers";
 import { buildPunchLocation, type PunchCoordinates } from "../_lib/geo";
+import { getLocationRules, locationExempt } from "@/lib/hrms/location";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+const hasCoords = (loc: PunchCoordinates | undefined) => !!loc && typeof loc.latitude === "number" && typeof loc.longitude === "number";
+
+/** With location checks on, clocking in or out from any device needs the live location. */
+async function locationNeeded(admin: SupabaseClient, workspaceId: string, employeeId: string) {
+  const rules = await getLocationRules(admin, workspaceId);
+  if (!rules.enabled) return false;
+  const { data } = await admin.from("hr_employees").select("time_type, employment_type, location_exempt").eq("id", employeeId).maybeSingle();
+  return !locationExempt(data);
+}
+
+/** Clock-in and clock-out count as location checks too. */
+async function logPunchLocation(admin: SupabaseClient, workspaceId: string, employeeId: string, attendanceId: string, kind: "clock_in" | "clock_out", at: string, loc: PunchCoordinates | undefined) {
+  if (!hasCoords(loc)) return;
+  await admin.from("hr_location_pings").insert({
+    workspace_id: workspaceId, employee_id: employeeId, attendance_id: attendanceId, at, kind,
+    latitude: loc!.latitude, longitude: loc!.longitude, accuracy: typeof loc!.accuracy === "number" ? loc!.accuracy : null,
+  }).then(() => {}, () => {}); // before RUN-ME-76 the table doesn't exist: clocking in still works
+}
 
 export async function GET() {
   const ctx = await getAuthContext();
@@ -62,8 +83,11 @@ export async function POST(request: NextRequest) {
     // From a phone, clocking in needs the live location.
     const loc = body.location as PunchCoordinates | undefined;
     const fromPhone = body.source === "mobile" || /Android|iPhone|iPad|iPod|Mobile/i.test(request.headers.get("user-agent") ?? "");
-    if (fromPhone && (!loc || typeof loc.latitude !== "number" || typeof loc.longitude !== "number")) {
+    if (fromPhone && !hasCoords(loc)) {
       return NextResponse.json({ error: "Turn on location to clock in from your phone." }, { status: 400 });
+    }
+    if (!hasCoords(loc) && (await locationNeeded(admin, ctx.workspaceId, ctx.employeeId))) {
+      return NextResponse.json({ error: "Turn on location to clock in. Your location is checked during working hours." }, { status: 400 });
     }
 
     const shift = await resolveShiftForCheckIn(admin, ctx.workspaceId, ctx.employeeId, today, nowMinutes);
@@ -94,6 +118,7 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    await logPunchLocation(admin, ctx.workspaceId, ctx.employeeId, data.id, "clock_in", nowISO, loc);
     return NextResponse.json({ attendance: data });
   }
 
@@ -145,6 +170,10 @@ export async function POST(request: NextRequest) {
 
   // action === "check_out"
   if (attendance.check_out) return NextResponse.json({ error: "Already checked out today" }, { status: 400 });
+  const outLoc = body.location as PunchCoordinates | undefined;
+  if (!hasCoords(outLoc) && ["mobile", "web"].includes(attendance.source ?? "") && (await locationNeeded(admin, ctx.workspaceId, ctx.employeeId))) {
+    return NextResponse.json({ error: "Turn on location to clock out. Your location is checked during working hours." }, { status: 400 });
+  }
 
   // Use the same shift that applied at check-in (avoids inconsistent thresholds if assignments changed mid-day).
   const shift = (attendance.shift_id && (await getShiftById(admin, attendance.shift_id)))
@@ -204,5 +233,6 @@ export async function POST(request: NextRequest) {
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  await logPunchLocation(admin, ctx.workspaceId, ctx.employeeId, attendance.id, "clock_out", nowISO, outLoc);
   return NextResponse.json({ attendance: data });
 }

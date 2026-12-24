@@ -35,6 +35,7 @@ const SETTING_FIELDS: { key: string; label: string; type: "number" | "boolean" }
   { key: "pt_amount", label: "PT amount (₹/month)", type: "number" },
   { key: "pt_threshold", label: "PT applies above gross (₹)", type: "number" },
   { key: "tds_enabled", label: "Income tax TDS (new regime)", type: "boolean" },
+  { key: "wfh_cut_percent", label: "Work from home pay cut (% of a day's pay)", type: "number" },
 ];
 
 function HrPayroll() {

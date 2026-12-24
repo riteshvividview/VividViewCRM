@@ -13,13 +13,14 @@ const REQUESTS: Record<string, { title: string; text: (r: Row) => string }> = {
   tickets: { title: "New helpdesk ticket", text: (r) => `raised: ${r.subject}` },
   exits: { title: "Resignation submitted", text: (r) => `submitted a ${say(r.exit_type) || "resignation"}${r.last_working_day ? `, last day ${dayRange(String(r.last_working_day))}` : ""}` },
   "comp-offs": { title: "New comp-off request", text: (r) => `asked for a comp-off for working on ${dayRange(String(r.worked_date))}` },
+  "wfh-requests": { title: "New work from home request", text: (r) => `asked to work from home, ${dayRange(String(r.from_date), String(r.to_date))}` },
   "tax-declarations": { title: "Tax declaration submitted", text: (r) => `submitted a tax declaration for ${r.financial_year}` },
 };
 
 /** What the employee is told when one of their requests moves on. */
 const OWNER_LABEL: Record<string, string> = {
   expenses: "expense claim", loans: "loan request", tickets: "helpdesk ticket", exits: "resignation",
-  "comp-offs": "comp-off request", "tax-declarations": "tax declaration",
+  "comp-offs": "comp-off request", "wfh-requests": "work from home request", "tax-declarations": "tax declaration",
 };
 
 const userOf = async (admin: SupabaseClient, employeeId: unknown) =>

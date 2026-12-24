@@ -10,6 +10,7 @@ import { OfflineScreen } from "@/components/shared/offline-screen";
 import { AccountSync } from "./account-sync";
 import { ReportProblem } from "./report-problem";
 import { GameAnnouncer } from "@/components/game/game-announcer";
+import { LocationChecksProvider, LocationBanner } from "@/components/hrms/location-checks";
 import { Suspense } from "react";
 import { cn } from "@/lib/utils";
 import type { Profile } from "@/types";
@@ -68,11 +69,14 @@ export function Shell({ children, profile, allowedModuleIds }: ShellProps) {
         {/* Main */}
         <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
           <Topbar profile={profile} onMenuOpen={() => setMobileOpen(true)} />
+          <LocationChecksProvider>
+          <LocationBanner />
           <main className="flex-1 overflow-y-auto scrollbar-thin">
             <div className={cn("animate-fade-in p-3 sm:p-6 max-w-screen-2xl mx-auto")}>
               {children}
             </div>
           </main>
+          </LocationChecksProvider>
         </div>
       </div>
     </ProfileProvider>

@@ -11,6 +11,7 @@ import { useShellProfile } from "@/lib/supabase/profile-context";
 import { toast } from "sonner";
 import { CycleSettings } from "@/components/hrms/cycle-settings";
 import { KekaImport } from "@/components/hrms/keka-import";
+import { LocationSettings } from "@/components/hrms/location-settings";
 
 const SETUP = [
   { href: "/dashboard/hrms/leaves/types", icon: CalendarOff, label: "Leave types", desc: "Days per year and the rules for each kind of leave" },
@@ -56,6 +57,8 @@ export default function HrmsSettingsPage() {
       <PageHeader title="HRMS settings" subtitle="Switch parts of HRMS on or off, and set up how it works" />
 
       <CycleSettings />
+
+      <LocationSettings />
 
       <section>
         <h2 className="text-sm font-semibold">Optional features</h2>

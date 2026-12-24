@@ -33,6 +33,7 @@ const SECTIONS: { title: string; fields: Field[] }[] = [
       { name: "time_type", label: "Timings", type: "select", options: [...opt("full_time", "part_time"), { value: NO_TIMINGS, label: "No timings: full salary without clocking in" }] },
       { name: "status", label: "Status", type: "select", options: opt("active", "on_notice", "inactive", "terminated") },
       { name: "work_location", label: "Work location", type: "select", options: opt("office", "remote", "hybrid") },
+      { name: "location_exempt", label: "Location checks", type: "select", options: [{ value: "false", label: "Checked during working hours (when switched on)" }, { value: "true", label: "Never checked" }] },
       { name: "date_of_joining", label: "Date of joining", type: "date" },
       { name: "probation_end_date", label: "Probation ends", type: "date" },
       { name: "notice_period_days", label: "Notice period (days)", type: "number" },
@@ -57,6 +58,7 @@ const SECTIONS: { title: string; fields: Field[] }[] = [
     fields: [
       { name: "salary_ctc", label: "CTC (annual ₹)", type: "number" },
       { name: "salary_basic", label: "Basic (annual ₹)", type: "number" },
+      { name: "wfh_cut_percent", label: "Work from home pay cut % (empty = company setting, 0 = no cut)", type: "number" },
     ],
   },
   {
@@ -99,7 +101,7 @@ export function EmployeeEditDialog({ employee, open, onOpenChange, onSaved }: Pr
   useEffect(() => {
     if (!open || !employee) return;
     const initial: Employee = {};
-    for (const f of ALL_FIELDS) initial[f.name] = employee[f.name] ?? "";
+    for (const f of ALL_FIELDS) { const v = employee[f.name]; initial[f.name] = typeof v === "boolean" ? String(v) : v ?? ""; }
     setForm(initial);
     setSection(SECTIONS[0].title);
   }, [open, employee]);

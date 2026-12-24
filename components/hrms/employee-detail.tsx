@@ -45,6 +45,7 @@ interface EmployeeDetail {
   work_location: string;
   salary_ctc: number;
   salary_basic: number;
+  wfh_cut_percent?: number | null;
   bank_name: string | null;
   bank_ifsc: string | null;
   bank_account_number: string | null;
@@ -458,6 +459,7 @@ export function EmployeeDetail({ id }: { id: string }) {
                 {[
                   ["CTC (Annual)", employee.salary_ctc ? fmtINR(Number(employee.salary_ctc)) : "—"],
                   ["Basic (Annual)", employee.salary_basic ? fmtINR(Number(employee.salary_basic)) : "—"],
+                  ["Work from home pay cut", employee.wfh_cut_percent == null ? "Company setting" : Number(employee.wfh_cut_percent) === 0 ? "No cut" : `${Number(employee.wfh_cut_percent)}%`],
                   ["Monthly Gross", employee.salary_ctc ? fmtINR(Number(employee.salary_ctc) / 12) : "—"],
                   ["UAN Number", employee.uan_number ?? "—"],
                   ["PAN Number", employee.pan_number ?? "—"],

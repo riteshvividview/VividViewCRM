@@ -152,6 +152,7 @@ function ClockCard() {
     setBusy(false);
     if (!res.ok) { toast.error(json.error ?? "Failed"); return; }
     toast.success(action === "check_in" ? "Clocked in" : "Clocked out");
+    window.dispatchEvent(new Event("hrms:punch"));
     setConfirmEarly(false);
     load();
   }

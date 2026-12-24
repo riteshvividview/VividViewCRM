@@ -37,6 +37,12 @@ export function PayslipView({ slip }: { slip: Record<string, any> }) {
         <div><p className="text-slate-500">Bank</p><p className="font-medium">{emp.bank_name ?? "—"} {emp.bank_account_number ? `••${String(emp.bank_account_number).slice(-4)}` : ""}</p></div>
         <div><p className="text-slate-500">Paid days</p><p className="font-medium">{slip.days_worked} / {slip.days_in_month} {Number(slip.days_lop) > 0 && <span className="text-red-600">(LOP {slip.days_lop})</span>}</p></div>
       </div>
+      {Number(slip.wfh_days) > 0 && (
+        <p className="pt-3 text-xs text-slate-600">
+          Worked from home: {Number(slip.wfh_days)} {Number(slip.wfh_days) === 1 ? "day" : "days"}
+          {Number(slip.wfh_cut) > 0 ? `, earnings are ${fmtINR(slip.wfh_cut)} less` : ", no pay cut"}
+        </p>
+      )}
       <div className="grid sm:grid-cols-2 gap-6 py-4">
         {[["Earnings", earnings, slip.gross_salary, "Gross earnings"], ["Deductions", deductions, slip.total_deductions, "Total deductions"]].map(([title, rows, total, totalLabel]) => (
           <div key={title as string}>

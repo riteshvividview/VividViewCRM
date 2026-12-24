@@ -77,6 +77,9 @@ export async function POST(request: NextRequest, { params }: Params) {
     }
   }
 
+  if (resource === "wfh-requests" && String(row.to_date) < String(row.from_date)) {
+    return NextResponse.json({ error: "The last day is before the first day" }, { status: 400 });
+  }
   if (resource === "loans" && row.outstanding === undefined) row.outstanding = row.amount;
   if (cfg.stampCreatedBy) row.created_by = ctx.userId;
 

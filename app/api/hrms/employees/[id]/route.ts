@@ -95,11 +95,11 @@ const EMPLOYEE_SELECT =
   "*, hr_departments!department_id(id, name), manager:hr_employees!reporting_manager_id(id, employee_code, full_name, profiles(full_name)), full_name, profiles(full_name, avatar_url, role)";
 
 const EDITABLE_FIELDS = [
-  "employee_code", "attendance_number", "designation", "department_id", "reporting_manager_id", "employment_type", "time_type", "status",
+  "employee_code", "attendance_number", "designation", "department_id", "reporting_manager_id", "employment_type", "time_type", "location_exempt", "status",
   "date_of_joining", "probation_end_date", "date_of_exit", "work_location", "notice_period_days",
   "date_of_birth", "gender", "phone", "personal_email", "blood_group", "marital_status",
   "current_address", "permanent_address",
-  "salary_ctc", "salary_basic", "pan_number", "aadhaar_number", "uan_number",
+  "salary_ctc", "salary_basic", "wfh_cut_percent", "pan_number", "aadhaar_number", "uan_number",
   "bank_name", "bank_ifsc", "bank_account_number",
   "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relation",
 ];
@@ -172,6 +172,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   }
   if (Object.keys(update).length === 0) return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
 
+  if ("location_exempt" in update) update.location_exempt = update.location_exempt === true || update.location_exempt === "true";
+  if (update.wfh_cut_percent != null && !(Number(update.wfh_cut_percent) >= 0 && Number(update.wfh_cut_percent) <= 100)) {
+    return NextResponse.json({ error: "The work from home pay cut must be between 0 and 100%, or empty for the company setting" }, { status: 400 });
+  }
   if (update.reporting_manager_id === id) {
     return NextResponse.json({ error: "An employee cannot report to themselves" }, { status: 400 });
   }

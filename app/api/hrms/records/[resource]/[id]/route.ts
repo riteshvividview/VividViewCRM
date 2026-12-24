@@ -59,6 +59,14 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 
   if (Object.keys(update).length === 0) return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
 
+  if (resource === "wfh-requests") {
+    if (update.cut_percent != null && (!(Number(update.cut_percent) >= 0) || Number(update.cut_percent) > 100)) {
+      return NextResponse.json({ error: "The pay cut must be between 0 and 100%" }, { status: 400 });
+    }
+    const from = String(update.from_date ?? existing.from_date), to = String(update.to_date ?? existing.to_date);
+    if (to < from) return NextResponse.json({ error: "The last day is before the first day" }, { status: 400 });
+  }
+
   // A decided comp-off is final (its days are already credited to the leave balance).
   if (resource === "comp-offs" && existing.status !== "pending" && "status" in update && update.status !== existing.status) {
     return NextResponse.json({ error: "This comp-off has already been decided" }, { status: 409 });

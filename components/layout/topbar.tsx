@@ -57,7 +57,7 @@ function useBreadcrumb(role: UserRole, allowedModuleIds: ModuleId[]) {
     path += "/" + seg;
     if (path === "/dashboard" || path === appHome) continue;
     if (path !== pathname && appHome?.startsWith(path + "/")) continue; // parent of the app home
-    const navItem = navItems.find((i) => i.href === path);
+    const navItem = navItems.find((i) => i.href === path) ?? (seg === "wfh" ? { label: "Work from home" } : undefined);
     crumbs.push({
       label: navItem?.label ?? (UUID_RE.test(seg) ? "Details" : seg.charAt(0).toUpperCase() + seg.slice(1).replace(/-/g, " ")),
       href: path,

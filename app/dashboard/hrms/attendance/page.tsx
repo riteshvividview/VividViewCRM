@@ -501,6 +501,7 @@ function MyAttendanceTab({ employeeId }: { employeeId: string | null }) {
       const json = await res.json();
       if (!res.ok) { toast.error(json.error ?? "Action failed"); return; }
       toast.success(ACTION_LABEL[action] ?? "Done");
+      window.dispatchEvent(new Event("hrms:punch"));
 
       const locationField = action === "check_in" ? "check_in_location" : action === "check_out" ? "check_out_location" : null;
       if (locationField && json.attendance?.[locationField]?.zone === "remote") {

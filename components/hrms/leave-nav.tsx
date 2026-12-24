@@ -10,6 +10,7 @@ const TABS = [
   { href: "/dashboard/hrms/leaves", label: "Requests" },
   { href: "/dashboard/hrms/leaves/balances", label: "Balances", hr: true },
   { href: "/dashboard/hrms/comp-off", label: "Comp-off" },
+  { href: "/dashboard/hrms/wfh", label: "Work from home" },
   { href: "/dashboard/hrms/leaves/holidays", label: "Holidays", hr: true },
   { href: "/dashboard/hrms/leaves/types", label: "Leave types", hr: true },
   { href: "/dashboard/hrms/leaves/policies", label: "Policies", hr: true },
