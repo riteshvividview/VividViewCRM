@@ -42,7 +42,7 @@ function arrangeHrms(groups: Map<string, NavGroup>, features: string[]) {
 // Role-specific labels (e.g. "My Attendance" for employee) are applied here.
 // Pass `app` to restrict the nav to a single app (the sidebar does this); omit it for all apps.
 // When `app` is null (launcher, profile) the nav lists the apps themselves.
-export function getNavGroups(allowedModules: Set<ModuleId>, role: UserRole, app?: AppId | null, features: string[] = []): NavGroup[] {
+export function getNavGroups(allowedModules: Set<ModuleId>, role: UserRole, app?: AppId | null, features: string[] = [], userId?: string | null): NavGroup[] {
   const groupMap = new Map<string, NavGroup>();
 
   if (app === null) {
@@ -51,7 +51,7 @@ export function getNavGroups(allowedModules: Set<ModuleId>, role: UserRole, app?
       label: "Apps",
       items: [
         { id: "launcher", href: "/dashboard", icon: "LayoutGrid", label: "All Apps" },
-        ...getAllowedApps(allowedModules, role).map((a) => ({
+        ...getAllowedApps(allowedModules, role, userId).map((a) => ({
           id: "app-" + a.id, href: getAppHome(a.id, allowedModules, role) ?? "/dashboard", icon: a.icon, label: a.label,
         })),
       ],
@@ -61,7 +61,7 @@ export function getNavGroups(allowedModules: Set<ModuleId>, role: UserRole, app?
   for (const mod of MODULES) {
     if (app !== undefined && mod.app !== app) continue;
     if (!allowedModules.has(mod.id)) continue;
-    if (isComingSoonApp(mod.app, role) || isModuleOff(mod)) continue; // unreleased / switched-off apps have no menu
+    if (isComingSoonApp(mod.app, role, userId) || isModuleOff(mod)) continue; // unreleased / switched-off apps have no menu
 
     let group = groupMap.get(mod.nav.groupId);
     if (!group) {

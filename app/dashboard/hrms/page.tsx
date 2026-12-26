@@ -28,6 +28,7 @@ interface HomeData {
   new_joiners: (Person & { joined: string })[];
   holidays: { name: string; date: string; holiday_type: string }[];
   announcements: { id: string; title: string; body: string; category: string; pinned: boolean; created_at: string }[];
+  head?: boolean;
   leave_balances: { leave_type_id: string; name: string; code: string; total: number; used: number; pending: number; available: number }[];
   my_leaves: { id: string; from_date: string; to_date: string; days_count: number; status: string; hr_leave_types: { name: string } | null }[];
   pending_approvals: number;
@@ -296,7 +297,7 @@ export default function HrmsHomePage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
-      {data.me && <ClockCard />}
+      {data.me && !data.head && <ClockCard />}
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
@@ -389,7 +390,7 @@ export default function HrmsHomePage() {
       <div className="grid gap-4 lg:grid-cols-3">
         {/* Left column */}
         <div className="space-y-4 lg:col-span-2">
-          {data.me && (
+          {data.me && !data.head && (
             <div>
               <section className="rounded-xl border bg-card shadow-sm">
                 <header className="flex items-center justify-between px-4 h-12 border-b">

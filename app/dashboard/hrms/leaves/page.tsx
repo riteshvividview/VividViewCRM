@@ -86,7 +86,7 @@ const STATUS_STYLE: Record<string, string> = {
 const STATUS_LABEL: Record<string, string> = {
   pending:    "Pending",
   pending_l1: "Waiting for manager",
-  pending_l2: "Waiting for HR",
+  pending_l2: "Waiting for approval",
   approved:   "Approved",
   rejected:   "Rejected",
   cancelled:  "Cancelled",
@@ -166,7 +166,7 @@ function BalanceCard({ balance }: { balance: LeaveBalance }) {
 
 // ── Leave Card ────────────────────────────────────────────────────────────────
 function LeaveCard({
-  leave, showActions, onDecide, currentRole, mine, highlight,
+  leave, showActions, onDecide, currentRole, mine, highlight, canDecide,
 }: {
   /** The signed-in person's own request: they can cancel it, never decide it. */
   mine?: boolean;
@@ -176,13 +176,15 @@ function LeaveCard({
   showActions?: boolean;
   onDecide?: (id: string, action: "approve" | "reject" | "cancel") => void;
   currentRole?: UserRole;
+  /** A backup approver the CEO chose for this person's department. */
+  canDecide?: boolean;
 }) {
   const isPending = ["pending", "pending_l1", "pending_l2"].includes(leave.status);
   const applicantRole = leave.hr_employees?.profiles?.role;
   const isApplicantHRLevel = applicantRole === "hr" || applicantRole === "super_admin";
   const canApprove =
     showActions && !mine && isPending && (
-      currentRole === "super_admin"
+      currentRole === "super_admin" || canDecide
     );
 
   return (
@@ -337,6 +339,8 @@ export default function LeavesPage() {
   const [workspaceMissing, setWorkspaceMissing] = useState(false);
   const [rejectTarget, setRejectTarget] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
+  // Requests this person can decide as a backup approver (empty for everyone else).
+  const [delegated, setDelegated] = useState<LeaveApplication[] | null>(null);
 
   const isHRLevel = role === "super_admin" || role === "hr";
   const isTeamLead = role === "team_lead";
@@ -415,6 +419,9 @@ export default function LeavesPage() {
         setMyLeaves((myRes.data ?? []) as unknown as LeaveApplication[]);
         setTeamOnLeave((teamRes.data ?? []) as unknown as TeamLeave[]);
       }
+
+      if (!hrLevel) fetch("/api/hrms/leaves/approvals").then((r) => (r.ok ? r.json() : null))
+        .then((d) => setDelegated(d?.approver ? (d.leaves as LeaveApplication[]) : null)).catch(() => {});
 
       supabase.from("hr_holidays").select("name, date").eq("workspace_id", wid).gte("date", new Date().toLocaleDateString("en-CA")).order("date").limit(5)
         .then(({ data }) => setHolidays(data ?? []));
@@ -558,6 +565,21 @@ WHERE workspace_id IS NULL;`}
         }
       />
 
+      {/* Backup approver: the CEO chose them to decide leave for their department */}
+      {!isHRLevel && delegated && (
+        <section className="space-y-3 rounded-xl border bg-card p-4 shadow-sm">
+          <div>
+            <h2 className="text-sm font-semibold">Leave requests to approve</h2>
+            <p className="text-xs text-muted-foreground">The CEO asked you to decide these when they are away. Whoever acts first decides.</p>
+          </div>
+          {delegated.length === 0
+            ? <EmptyState label="Nothing is waiting for you" />
+            : delegated.map((l) => (
+                <LeaveCard key={l.id} leave={l} showActions canDecide highlight={l.id === opened} onDecide={decide} currentRole={role} />
+              ))}
+        </section>
+      )}
+
       {/* HR / Team Lead view */}
       {(isHRLevel || isTeamLead) && (
         <>
@@ -590,7 +612,7 @@ WHERE workspace_id IS NULL;`}
               <TabsTrigger value="all">All requests</TabsTrigger>
               {isHRLevel && <TabsTrigger value="today">Off today ({offToday.length})</TabsTrigger>}
               {isHRLevel && <TabsTrigger value="keka">Keka deductions</TabsTrigger>}
-              {employeeId && <TabsTrigger value="mine">My leaves</TabsTrigger>}
+              {employeeId && role !== "super_admin" && <TabsTrigger value="mine">My leaves</TabsTrigger>}
             </TabsList>
 
             <TabsContent value="pending" className="mt-4 space-y-3">

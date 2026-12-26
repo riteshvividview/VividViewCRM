@@ -1,3 +1,4 @@
+import { approversFor, readApprovers, scopeOf } from "@/lib/hrms/approvers";
 import {payrollLock} from "../attendance/_lib/payroll-lock";
 import { isFreelancer } from "@/lib/hrms/people";
 import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
@@ -15,7 +16,17 @@ export async function GET() {
   const admin = adminClient();
   let q = admin.from("hr_leave_applications").select("id, hr_employees!employee_id!inner(reporting_manager_id)", { count: "exact", head: true }).eq("workspace_id", ctx.workspaceId);
   if (isHR(ctx.role)) q = q.in("status", PENDING_STATUSES);
-  else return NextResponse.json({ pending: 0 }); // managers see requests but don't decide them
+  else {
+    // Backup approvers the CEO chose count their departments' requests (never a super admin's).
+    const scope = scopeOf(await readApprovers(admin, ctx.workspaceId), ctx.employeeId);
+    if (!scope.all && !scope.departments.length) return NextResponse.json({ pending: 0 });
+    let d = admin.from("hr_leave_applications").select("id, hr_employees!employee_id!inner(department_id, profiles(role))")
+      .eq("workspace_id", ctx.workspaceId).in("status", PENDING_STATUSES).or(REAL_LEAVE).neq("employee_id", ctx.employeeId!).limit(500);
+    if (!scope.all) d = d.in("hr_employees.department_id", scope.departments);
+    const { data } = await d;
+    const role = (e: unknown) => { const x = Array.isArray(e) ? e[0] : e; const p = x?.profiles; return (Array.isArray(p) ? p[0] : p)?.role; };
+    return NextResponse.json({ pending: (data ?? []).filter((l) => role(l.hr_employees) !== "super_admin").length });
+  }
   // Nobody decides their own leave.
   if (ctx.employeeId) q = q.neq("employee_id", ctx.employeeId);
   return NextResponse.json({ pending: (await q).count ?? 0 });
@@ -148,8 +159,24 @@ export async function POST(request: NextRequest) {
     const { data: mgr } = employee.reporting_manager_id
       ? await admin.from("hr_employees").select("user_id").eq("id", employee.reporting_manager_id).maybeSingle()
       : { data: null };
+    // The backup approvers the CEO chose for this department hear about it too; whoever acts first decides.
+    const { data: dep } = await admin.from("hr_employees").select("department_id").eq("id", employeeId).maybeSingle();
+    const backupIds = approversFor(await readApprovers(admin, ctx.workspaceId), dep?.department_id).filter((id) => id !== employeeId);
+    const { data: backups } = backupIds.length
+      ? await admin.from("hr_employees").select("user_id").eq("workspace_id", ctx.workspaceId).in("id", backupIds)
+      : { data: [] as { user_id: string | null }[] };
     await notifyHR(admin, ctx.workspaceId, notice, [ctx.userId, mgr?.user_id]).catch(() => {});
-    await notifyUsers(admin, ctx.workspaceId, [mgr?.user_id], notice, [ctx.userId]).catch(() => {});
+    await notifyUsers(admin, ctx.workspaceId, [mgr?.user_id, ...(backups ?? []).map((b) => b.user_id)], notice, [ctx.userId]).catch(() => {});
+  }
+
+  // People the applicant chose to tell (teammates, a client lead...). They only get a heads-up.
+  const tellIds = Array.isArray(body.notify_ids) ? [...new Set((body.notify_ids as unknown[]).map(String))].slice(0, 15) : [];
+  if (tellIds.length) {
+    const { data: tell } = await admin.from("hr_employees").select("user_id").eq("workspace_id", ctx.workspaceId)
+      .in("status", ["active", "on_notice"]).in("id", tellIds).neq("id", employeeId);
+    await notifyUsers(admin, ctx.workspaceId, (tell ?? []).map((t) => t.user_id), {
+      type: "leave_decision", title: autoApprove ? `${name} will be on leave` : `${name} applied for leave`, body: dayRange(from, to), ...link,
+    }, [ctx.userId, employee.user_id]).catch(() => {});
   }
 
   return NextResponse.json({ application: app, days, unpaid_days: unpaidDays });

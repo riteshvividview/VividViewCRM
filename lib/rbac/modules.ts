@@ -20,6 +20,9 @@ export interface ModuleNavItem {
   roles?: UserRole[];
 }
 
+/** HRMS is open to these accounts before release, so the developer can see the staff view. Remove when HRMS opens to everyone. */
+export const HRMS_PREVIEW_USERS = ["28933a85-eb55-422b-80d8-305a058a8c1e"];
+
 export type AppId = "hrms" | "tasks" | "crm" | "finance" | "admin";
 
 export interface AppDef {
@@ -32,6 +35,8 @@ export interface AppDef {
   comingSoon?: boolean;
   /** While comingSoon is set: the roles that can already open it. Everyone else still sees "Coming soon". */
   openTo?: UserRole[];
+  /** Single people who may open the app before it is released (for testing). */
+  openToUsers?: string[];
   /** Switched off for everyone: not listed anywhere and its pages cannot be opened. Remove the flag to bring the app back. */
   hidden?: boolean;
 }
@@ -39,7 +44,7 @@ export interface AppDef {
 // Top-level apps shown on the launcher. Each module belongs to exactly one app,
 // and the sidebar only shows the modules of the app the user is currently in.
 export const APPS: AppDef[] = [
-  { id: "hrms",    label: "HRMS",            description: "Employees, attendance, leave, payroll, performance & hiring", icon: "Users",       accent: "from-purple-600 to-violet-700", comingSoon: true, openTo: ["super_admin"] },
+  { id: "hrms",    label: "HRMS",            description: "Employees, attendance, leave, payroll, performance & hiring", icon: "Users",       accent: "from-purple-600 to-violet-700", comingSoon: true, openTo: ["super_admin"], openToUsers: HRMS_PREVIEW_USERS },
   { id: "tasks",   label: "Task Management", description: "Brands, boards, files, chat and team planning",               icon: "CircleCheck", accent: "from-blue-600 to-indigo-700" },
   { id: "crm",     label: "CRM",             description: "Leads, deals, contacts, campaigns and sales teams",            icon: "Handshake",   accent: "from-emerald-600 to-teal-700", hidden: true },
   { id: "finance", label: "Invoices",        description: "Invoices, payments and billing settings",                      icon: "Receipt",     accent: "from-amber-500 to-orange-600", hidden: true },
@@ -172,7 +177,7 @@ export const MODULES: Module[] = [
     defaultRoles: ["super_admin", "hr", "team_lead", "employee"],
     nav: { groupId: "hrms_engage", groupLabel: "Me & Requests", items: [
       { id: "hrms-home",     href: "/dashboard/hrms",               icon: "Home",       label: "Home" },
-      { id: "hrms-me",       href: "/dashboard/hrms/me",            icon: "UserRound",  label: "My HR Profile" },
+      { id: "hrms-me",       href: "/dashboard/hrms/me",            icon: "UserRound",  label: "My HR Profile", roles: ["hr", "team_lead", "employee"] },
       { id: "announcements", href: "/dashboard/hrms/announcements", icon: "Megaphone",  label: "Announcements" },
       { id: "org-chart",     href: "/dashboard/hrms/org-chart",     icon: "Network",    label: "Org Chart" },
       { id: "expenses",      href: "/dashboard/hrms/expenses",      icon: "Receipt",    label: "Expenses",
@@ -369,13 +374,13 @@ export function getAppForPath(pathname: string): AppId | null {
 }
 
 /** Apps the user can open (released apps, and unreleased ones already open to their role). */
-export function getAllowedApps(allowedModules: Set<ModuleId>, role: UserRole): AppDef[] {
-  return APPS.filter((a) => !isComingSoonApp(a.id, role) && MODULES.some((m) => m.app === a.id && allowedModules.has(m.id) && !isModuleOff(m)));
+export function getAllowedApps(allowedModules: Set<ModuleId>, role: UserRole, userId?: string | null): AppDef[] {
+  return APPS.filter((a) => !isComingSoonApp(a.id, role, userId) && MODULES.some((m) => m.app === a.id && allowedModules.has(m.id) && !isModuleOff(m)));
 }
 
 /** Apps the user will get, but that are not released yet. */
-export function getComingSoonApps(allowedModules: Set<ModuleId>, role: UserRole): AppDef[] {
-  return APPS.filter((a) => isComingSoonApp(a.id, role) && MODULES.some((m) => m.app === a.id && allowedModules.has(m.id) && !isModuleOff(m)));
+export function getComingSoonApps(allowedModules: Set<ModuleId>, role: UserRole, userId?: string | null): AppDef[] {
+  return APPS.filter((a) => isComingSoonApp(a.id, role, userId) && MODULES.some((m) => m.app === a.id && allowedModules.has(m.id) && !isModuleOff(m)));
 }
 
 export function isHiddenApp(appId: AppId | null): boolean {
@@ -383,9 +388,9 @@ export function isHiddenApp(appId: AppId | null): boolean {
 }
 
 /** Not released for this role yet. */
-export function isComingSoonApp(appId: AppId | null, role: UserRole): boolean {
+export function isComingSoonApp(appId: AppId | null, role: UserRole, userId?: string | null): boolean {
   const app = APPS.find((a) => a.id === appId);
-  return !!app?.comingSoon && !app.openTo?.includes(role);
+  return !!app?.comingSoon && !app.openTo?.includes(role) && !(userId && app.openToUsers?.includes(userId));
 }
 
 // First menu item of an app that this role sees — the app's entry point.

@@ -14,7 +14,7 @@ export default function HrmsLayout({ children }: { children: React.ReactNode }) 
   const profile = useShellProfile();
   const role = (profile?.role ?? "employee") as UserRole;
   const off = hrmsFeatureForPath(usePathname());
-  if (!isComingSoonApp("hrms", role)) {
+  if (!isComingSoonApp("hrms", role, profile?.user_id)) {
     if (!off || profile?.features?.includes(hrmsFeatureKey(off.key))) return <LocationGate>{children}</LocationGate>;
     return (
       <div className="flex min-h-[60vh] items-center justify-center px-4 text-center">

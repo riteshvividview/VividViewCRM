@@ -21,6 +21,8 @@ export interface AuthContext {
   role: string;
   employeeId: string | null;
   departmentId: string | null;
+  /** A CEO: super admin or no set timings. No attendance, leave balance or approver above them. */
+  isHead: boolean;
 }
 
 /** Resolves the calling user's workspace, role, and linked hr_employees record. */
@@ -49,11 +51,11 @@ export async function getAuthContext(): Promise<AuthContext | null> {
   const profile = await profileOf(admin, user.id);
   if (!profile?.workspace_id || profile.disabled) return null;
   // HRMS isn't open to this role yet: its APIs stay shut too.
-  if (isComingSoonApp("hrms", (profile.role ?? "employee") as UserRole)) return null;
+  if (isComingSoonApp("hrms", (profile.role ?? "employee") as UserRole, user.id)) return null;
 
   const { data: employee } = await admin
     .from("hr_employees")
-    .select("id, department_id")
+    .select("id, department_id, time_type")
     .eq("user_id", user.id)
     .eq("workspace_id", profile.workspace_id)
     .maybeSingle();
@@ -64,6 +66,7 @@ export async function getAuthContext(): Promise<AuthContext | null> {
     role: profile.role ?? "employee",
     employeeId: employee?.id ?? null,
     departmentId: employee?.department_id ?? null,
+    isHead: profile.role === "super_admin" || employee?.time_type === "no_timings",
   };
 }
 

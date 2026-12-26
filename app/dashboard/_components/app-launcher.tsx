@@ -34,8 +34,8 @@ export function AppLauncher() {
   const allowedModuleIds = useAllowedModuleIds();
   const allowed = useMemo(() => new Set<ModuleId>(allowedModuleIds), [allowedModuleIds]);
   const role = (profile?.role ?? "employee") as UserRole;
-  const apps = useMemo(() => getAllowedApps(allowed, role), [allowed, role]);
-  const soon = useMemo(() => getComingSoonApps(allowed, role), [allowed, role]);
+  const apps = useMemo(() => getAllowedApps(allowed, role, profile?.user_id), [allowed, role, profile?.user_id]);
+  const soon = useMemo(() => getComingSoonApps(allowed, role, profile?.user_id), [allowed, role, profile?.user_id]);
   const firstName = profile?.full_name?.split(" ")[0] ?? "there";
   const game = useGameOn();
 

@@ -158,6 +158,7 @@ export async function GET() {
   }
 
   return NextResponse.json({
+    head: ctx.isHead,
     today,
     is_hr: hr,
     me: me ? {

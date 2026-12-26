@@ -40,11 +40,12 @@ export function AppSwitcher({ currentApp, allowedModuleIds, collapsed }: {
   const alt = useAltLabel();
   // The game shows here only for people it is switched on for, and disappears the moment it is switched off.
   const gameOn = useGameOn();
-  const role = (useShellProfile()?.role ?? "employee") as UserRole;
+  const shell = useShellProfile();
+  const role = (shell?.role ?? "employee") as UserRole;
   const allowed = useMemo(() => new Set<ModuleId>(allowedModuleIds), [allowedModuleIds]);
   const apps = useMemo(
-    () => getAllowedApps(allowed, role).map((a) => ({ ...a, href: getAppHome(a.id, allowed, role) ?? "/dashboard" })),
-    [allowed, role],
+    () => getAllowedApps(allowed, role, shell?.user_id).map((a) => ({ ...a, href: getAppHome(a.id, allowed, role) ?? "/dashboard" })),
+    [allowed, role, shell?.user_id],
   );
 
   useEffect(() => {

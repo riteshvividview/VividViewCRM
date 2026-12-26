@@ -92,7 +92,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // Game settings only reach people the game is on for (nobody else even sees their names).
   const features = allowed.filter((k) => !k.startsWith("game_") || allowed.includes("draw_guess"));
   // Optional HRMS parts a super admin switched on (only looked up for people who can open HRMS).
-  if (!isComingSoonApp("hrms", role)) {
+  if (!isComingSoonApp("hrms", role, user.id)) {
     const { getHrmsFeatures } = await import("@/lib/hrms/settings");
     const on = await getHrmsFeatures(supabaseAdmin, profile.workspace_id);
     features.push(...Object.keys(on).filter((k) => on[k]).map(hrmsFeatureKey));

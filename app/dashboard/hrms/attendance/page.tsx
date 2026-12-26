@@ -332,6 +332,8 @@ export default function AttendancePage() {
 
   const isHRLevel = role === "super_admin" || role === "hr";
   const isTeamLead = role === "team_lead";
+  // The CEOs (super admins) are the bosses: no attendance of their own to look at.
+  const isBoss = role === "super_admin";
 
   useEffect(() => {
     (async () => {
@@ -359,7 +361,7 @@ export default function AttendancePage() {
   }
 
   // ?tab= opens one tab directly (links from notifications and the home page).
-  const tabs = ["my", "calendar", ...(isHRLevel ? ["dashboard", "reports"] : []), ...(isHRLevel || isTeamLead ? ["team", "corrections"] : [])];
+  const tabs = [...(isBoss ? [] : ["my"]), ...(isBoss && !requested ? [] : ["calendar"]), ...(isHRLevel ? ["dashboard", "reports"] : []), ...(isHRLevel || isTeamLead ? ["team", "corrections"] : [])];
   const tab = asked && tabs.includes(asked) ? asked : isHRLevel ? "dashboard" : "my";
 
   return (
@@ -387,8 +389,8 @@ export default function AttendancePage() {
 
       <Tabs key={tab} defaultValue={tab} className="w-full">
         <TabsList className="flex-wrap h-auto gap-1">
-          <TabsTrigger value="my">My Attendance</TabsTrigger>
-          <TabsTrigger value="calendar">Calendar</TabsTrigger>
+          {!isBoss && <TabsTrigger value="my">My Attendance</TabsTrigger>}
+          {(!isBoss || requested) && <TabsTrigger value="calendar">Calendar</TabsTrigger>}
           {isHRLevel && <TabsTrigger value="dashboard">Dashboard</TabsTrigger>}
           {(isHRLevel || isTeamLead) && <TabsTrigger value="team">{isTeamLead ? "Team Attendance" : "Team"}</TabsTrigger>}
           {(isHRLevel || isTeamLead) && <TabsTrigger value="corrections">Corrections</TabsTrigger>}

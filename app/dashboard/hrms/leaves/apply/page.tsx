@@ -21,6 +21,7 @@ import { createClient } from "@/lib/supabase/client";
 import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { TellPeople } from "@/components/hrms/tell-people";
 
 interface LeaveType {
   id: string;
@@ -85,6 +86,7 @@ export default function ApplyLeavePage() {
   const [duration, setDuration]     = useState<DurationType>("full_day");
   const [reason, setReason]         = useState("");
   const [notifyTeam, setNotifyTeam] = useState(false);
+  const [tellIds, setTellIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   // Data
@@ -366,6 +368,7 @@ export default function ApplyLeavePage() {
         half_day_session: isHalfDay ? duration : null,
         reason: reason.trim(),
         notify_team_members: notifyTeam,
+        notify_ids: tellIds,
       }),
     });
     const result = await res.json().catch(() => ({}));
@@ -662,12 +665,14 @@ export default function ApplyLeavePage() {
             <Switch checked={notifyTeam} onCheckedChange={setNotifyTeam} />
           </div>
 
+          <TellPeople value={tellIds} onChange={setTellIds} />
+
           {selectedType && (
             <div className="flex items-start gap-2 p-3 bg-muted/40 rounded-lg text-xs text-muted-foreground">
               <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" />
               <span>
                 {selectedType.requires_approval
-                  ? "HR or the CEO has to approve it."
+                  ? "Your request goes for approval. You will be notified of the decision."
                   : "This leave type is auto-approved upon submission."}
                 {selectedType.is_paid ? " It is a paid leave." : " It is unpaid."}
               </span>

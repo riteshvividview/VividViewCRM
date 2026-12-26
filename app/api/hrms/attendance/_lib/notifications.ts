@@ -27,7 +27,7 @@ export async function notifyUsers(
   const ids = [...new Set(userIds.filter((id): id is string => !!id && !except.includes(id)))];
   if (!ids.length) return;
   const { data } = await admin.from("profiles").select("user_id, role, disabled").eq("workspace_id", workspaceId).in("user_id", ids);
-  const reachable = (data ?? []).filter((p) => !p.disabled && !isComingSoonApp("hrms", (p.role ?? "employee") as UserRole));
+  const reachable = (data ?? []).filter((p) => !p.disabled && !isComingSoonApp("hrms", (p.role ?? "employee") as UserRole, p.user_id as string));
   await send(admin, workspaceId, reachable.map((p) => p.user_id as string), params);
 }
 

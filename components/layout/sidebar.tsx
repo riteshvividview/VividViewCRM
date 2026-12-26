@@ -105,7 +105,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const hasTasks = allowedModuleIds.includes("tasks" as ModuleId);
   const pendingTaskCount = usePendingTaskCount(hasTasks);
   const holdCount = useHoldCount(hasTasks && getAppForPath(pathname) === "tasks");
-  const pendingLeaves = usePendingLeaves(getAppForPath(pathname) === "hrms" && !isComingSoonApp("hrms", role));
+  const pendingLeaves = usePendingLeaves(getAppForPath(pathname) === "hrms" && !isComingSoonApp("hrms", role, profile?.user_id));
 
   const allowedSet = useMemo(
     () => new Set<ModuleId>(allowedModuleIds),
@@ -114,7 +114,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const currentApp = getAppForPath(pathname);
   const appDef = APPS.find((a) => a.id === currentApp);
   const navGroupsMemo = useMemo(
-    () => getNavGroups(allowedSet, role, currentApp, profile?.features),
+    () => getNavGroups(allowedSet, role, currentApp, profile?.features, profile?.user_id),
     [allowedSet, role, currentApp, profile?.features]
   );
   const navGroups = navGroupsMemo;

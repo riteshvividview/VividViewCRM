@@ -1,4 +1,5 @@
 "use client";
+import { LeaveApprovers } from "@/components/hrms/leave-approvers";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -59,6 +60,8 @@ export default function HrmsSettingsPage() {
       <CycleSettings />
 
       <LocationSettings />
+
+      <LeaveApprovers />
 
       <section>
         <h2 className="text-sm font-semibold">Optional features</h2>

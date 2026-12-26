@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, isHR, writeAuditLog } from "../../attendance/_lib/helpers";
+import { notifyUsers } from "../../attendance/_lib/notifications";
 
 type Params = { params: Promise<{ id: string }> };
 async function lifecycle(request:NextRequest, {params}:Params, left:boolean) {
@@ -176,6 +177,15 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     description: Object.keys(changes).length ? "Salary revised" : `Updated ${Object.keys(update).filter(k=>k!=="updated_at").join(", ")}`,
     performed_by: ctx.userId,
   }).catch(() => {});
+  // Staff hear when their pay changes; the new figure is on their HR profile.
+  if (changes.salary_ctc || changes.salary_basic) {
+    const { data: who } = await admin.from("hr_employees").select("user_id").eq("id", id).maybeSingle();
+    if (who?.user_id && who.user_id !== ctx.userId) {
+      await notifyUsers(admin, ctx.workspaceId, [who.user_id], {
+        type: "hr_request", title: "Your salary was updated", body: "See the new figure on your HR profile.", entity_type: "my_hr_profile", entity_id: id,
+      }).catch(() => {});
+    }
+  }
 
   return NextResponse.json({ employee: data });
 }

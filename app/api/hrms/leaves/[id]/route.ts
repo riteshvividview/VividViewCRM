@@ -1,3 +1,4 @@
+import { approversFor, readApprovers } from "@/lib/hrms/approvers";
 import {payrollLock} from "../../attendance/_lib/payroll-lock";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
@@ -23,11 +24,11 @@ export async function POST(request: NextRequest, { params }: Params) {
   const reason = typeof body.reason === "string" ? body.reason.trim() : "";
 
   const { data: leave } = await admin.from("hr_leave_applications")
-    .select("*, hr_leave_types(name, accrual_type, weekends_counted, holidays_counted, sandwich_rule, approval_levels), employee:hr_employees!employee_id(id, user_id, reporting_manager_id, profiles(role))")
+    .select("*, hr_leave_types(name, accrual_type, weekends_counted, holidays_counted, sandwich_rule, approval_levels), employee:hr_employees!employee_id(id, user_id, reporting_manager_id, department_id, profiles(role))")
     .eq("id", id).eq("workspace_id", ctx.workspaceId).maybeSingle();
   if (!leave) return NextResponse.json({ error: "Leave application not found" }, { status: 404 });
 
-  const emp = leave.employee as { id: string; user_id: string | null; reporting_manager_id: string | null; profiles: { role?: string } | { role?: string }[] | null };
+  const emp = leave.employee as { id: string; user_id: string | null; reporting_manager_id: string | null; department_id: string | null; profiles: { role?: string } | { role?: string }[] | null };
   const isOwn = !!ctx.employeeId && emp.id === ctx.employeeId;
   const hr = isHR(ctx.role);
   const year = leaveYear(leave.hr_leave_types?.accrual_type, leave.from_date, await getCycleRules(admin, ctx.workspaceId));
@@ -40,10 +41,13 @@ export async function POST(request: NextRequest, { params }: Params) {
 
   if (action === "approve" || action === "reject") {
     if (!PENDING_STATUSES.includes(leave.status)) return NextResponse.json({ error: "This request has already been decided" }, { status: 409 });
-    const hrCanDecide = ctx.role === "super_admin";
     const atL2 = leave.status === "pending_l2";
-    const allowed = !isOwn && hrCanDecide;
-    if (!allowed) return NextResponse.json({ error: "Only another super admin can decide leave requests" }, { status: 403 });
+    // The CEOs decide every request; the backup approvers they chose decide their departments' staff (never a super admin's).
+    const applicantRole = (Array.isArray(emp.profiles) ? emp.profiles[0] : emp.profiles)?.role;
+    const delegate = !!ctx.employeeId && applicantRole !== "super_admin"
+      && approversFor(await readApprovers(admin, ctx.workspaceId), emp.department_id).includes(ctx.employeeId);
+    const allowed = !isOwn && (ctx.role === "super_admin" || delegate);
+    if (!allowed) return NextResponse.json({ error: "You can't decide this leave request" }, { status: 403 });
     if (action === "reject" && !reason) return NextResponse.json({ error: "A reason is required to reject" }, { status: 400 });
 
   if(action==="approve"){ const blocked=await payrollLock(admin,ctx.workspaceId,emp.id,leave.from_date,leave.to_date); if(blocked)return blocked; }

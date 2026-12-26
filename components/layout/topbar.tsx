@@ -37,12 +37,12 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * Breadcrumb trail: App → page → sub-page. Labels come from the nav registry;
  * the app's home page isn't repeated and record IDs read as "Details".
  */
-function useBreadcrumb(role: UserRole, allowedModuleIds: ModuleId[]) {
+function useBreadcrumb(role: UserRole, allowedModuleIds: ModuleId[], userId?: string | null) {
   const pathname = usePathname();
   const allowedSet = useMemo(() => new Set<ModuleId>(allowedModuleIds), [allowedModuleIds]);
   const navItems = useMemo(
-    () => getNavGroups(allowedSet, role).flatMap((g) => g.items),
-    [allowedSet, role]
+    () => getNavGroups(allowedSet, role, undefined, [], userId).flatMap((g) => g.items),
+    [allowedSet, role, userId]
   );
   const appId = getAppForPath(pathname);
   const app = APPS.find((a) => a.id === appId);
@@ -72,7 +72,7 @@ export function Topbar({ profile, onMenuOpen }: TopbarProps) {
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   const allowedModuleIds = useAllowedModuleIds();
-  const crumbs = useBreadcrumb((profile?.role ?? "employee") as UserRole, allowedModuleIds);
+  const crumbs = useBreadcrumb((profile?.role ?? "employee") as UserRole, allowedModuleIds, profile?.user_id);
 
   useEffect(() => setMounted(true), []);
 
