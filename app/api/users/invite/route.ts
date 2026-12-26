@@ -4,17 +4,13 @@ import type { UserRole } from "@/types";
 import { adminClient, forbidden, getCeo, setAccountActive } from "../_lib/access";
 import { findRemoved } from "../_lib/remove";
 import { isEmail, normEmail, passwordProblem } from "@/lib/auth/server";
+import { nextEmployeeCode as nextVvCode } from "@/lib/hrms/employee-code";
 
 const VALID_ROLES: UserRole[] = ["super_admin", "hr", "team_lead", "employee"];
 
 async function nextEmployeeCode(db: ReturnType<typeof adminClient>, workspaceId: string): Promise<string> {
   const { data } = await db.from("hr_employees").select("employee_code").eq("workspace_id", workspaceId);
-  let max = 0;
-  for (const row of data ?? []) {
-    const m = row.employee_code?.match(/^EMP-(\d+)$/);
-    if (m) max = Math.max(max, parseInt(m[1], 10));
-  }
-  return `EMP-${String(max + 1).padStart(3, "0")}`;
+  return nextVvCode((data ?? []).map((r) => r.employee_code));
 }
 
 /**

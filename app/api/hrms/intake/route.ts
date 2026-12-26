@@ -1,3 +1,4 @@
+import { nextEmployeeCode } from "@/lib/hrms/employee-code";
 import { createHash, randomBytes } from "node:crypto";
 import { adminClient, getAuthContext } from "../attendance/_lib/helpers";
 import { TEMPLATES } from "@/lib/hrms/checklist-templates";
@@ -14,12 +15,7 @@ async function matches(db: ReturnType<typeof adminClient>, ws: string, email: st
 // Next number after the highest code that ends in digits, keeping its prefix and width (VV-096 -> VV-097).
 async function nextCode(db: ReturnType<typeof adminClient>, ws: string) {
   const { data } = await db.from("hr_employees").select("employee_code").eq("workspace_id", ws).limit(2000);
-  let best: [string, number, number] | null = null;
-  for (const { employee_code: c } of data ?? []) {
-    const m = /^(.*?)(\d+)$/.exec((c || "").trim());
-    if (m && (!best || Number(m[2]) > best[1])) best = [m[1], Number(m[2]), m[2].length];
-  }
-  return best ? best[0] + String(best[1] + 1).padStart(best[2], "0") : "";
+  return nextEmployeeCode((data ?? []).map((r) => r.employee_code));
 }
 
 function result(body: unknown, status = 200) {

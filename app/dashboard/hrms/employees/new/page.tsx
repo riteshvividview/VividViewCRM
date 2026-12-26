@@ -171,7 +171,7 @@ export default function NewEmployeePage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <Label>Employee Code *</Label>
-              <Input placeholder="EMP-001" value={form.employee_code} onChange={(e) => set("employee_code", e.target.value)} />
+              <Input placeholder="VV-098" value={form.employee_code} onChange={(e) => set("employee_code", e.target.value)} />
             </div>
             <div>
               <Label>Designation *</Label>

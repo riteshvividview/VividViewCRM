@@ -480,7 +480,7 @@ export default function ApplyLeavePage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <Label>Employee Code *</Label>
-                    <Input placeholder="EMP-010" value={myEmpCode} onChange={(e) => setMyEmpCode(e.target.value)} />
+                    <Input placeholder="VV-098" value={myEmpCode} onChange={(e) => setMyEmpCode(e.target.value)} />
                   </div>
                   <div className="space-y-1.5">
                     <Label>Designation *</Label>
