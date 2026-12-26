@@ -45,6 +45,8 @@ export async function POST(request: NextRequest) {
 
   const body = await request.json().catch(() => ({}));
   const employeeId: string | null = hr && body.employee_id ? body.employee_id : ctx.employeeId;
+  // The CEOs have no leave of their own to apply for.
+  if (ctx.isHead && employeeId && employeeId === ctx.employeeId) return NextResponse.json({ error: "CEOs don't apply for leave" }, { status: 400 });
   if (!employeeId) return NextResponse.json({ error: "Your account is not linked to an employee record. Ask HR to add you." }, { status: 400 });
 
   const from: string = body.from_date ?? "";

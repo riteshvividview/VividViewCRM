@@ -174,7 +174,8 @@ export default function ApplyLeavePage() {
 
         if (emp) {
           setOwnEmployeeId(emp.id);
-          if(!requested || !isHR) setSelectedEmployeeId(emp.id);
+          // A CEO only adds leave for others, never for himself.
+          if((!requested || !isHR) && role !== "super_admin") setSelectedEmployeeId(emp.id);
           setDepartmentId(emp.department_id ?? null);
         } else if (!isHR) {
           setPageError("no_employee");
@@ -214,7 +215,7 @@ export default function ApplyLeavePage() {
             setDepartmentId(target?.department_id??null);
             if(!target) toast.error("Employee unavailable. Choose an eligible employee.");
           }
-          setAllEmployees(empsData.map((e) => ({
+          setAllEmployees(empsData.filter((e) => role !== "super_admin" || e.id !== emp?.id).map((e) => ({
             id: e.id,
             employee_code: e.employee_code,
             department_id: e.department_id ?? null,

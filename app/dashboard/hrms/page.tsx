@@ -311,11 +311,12 @@ export default function HrmsHomePage() {
             </p>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
+        {/* The CEOs don't apply or claim: they decide other people's requests. */}
+        {!data.head && <div className="flex flex-wrap gap-2">
           <Button size="sm" asChild><Link href="/dashboard/hrms/leaves/apply"><CalendarPlus className="h-4 w-4 mr-1.5" />Apply leave</Link></Button>
           <Button size="sm" variant="outline" asChild><Link href="/dashboard/hrms/expenses"><Receipt className="h-4 w-4 mr-1.5" />Claim expense</Link></Button>
           {helpdesk && <Button size="sm" variant="outline" asChild><Link href="/dashboard/hrms/helpdesk"><LifeBuoy className="h-4 w-4 mr-1.5" />Raise ticket</Link></Button>}
-        </div>
+        </div>}
       </div>
 
       {!data.me && (
