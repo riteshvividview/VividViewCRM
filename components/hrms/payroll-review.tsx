@@ -1,4 +1,6 @@
 "use client";
+import { SortSelect } from "@/components/shared/sort-select";
+import { sortPeople, type SortKey } from "@/lib/sort-people";
 import { AttendanceFix } from "@/components/hrms/attendance-fix";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -21,6 +23,7 @@ type Run = {
 export function PayrollReview({ run, close, saved }: { run: Run; close: () => void; saved: () => Promise<void> }) {
   const [options, setOptions] = useState(run.review_plan?.options ?? defaultPayOptions);
   const [review, setReview] = useState<Review>();
+  const [sort, setSort] = useState<SortKey>("id_asc");
   const [bulk, setBulk] = useState({ from: "", to: "", reason: "", ids: [] as string[] });
   const affected = (review?.rows ?? [])
     .filter((r) => bulk.ids.includes(r.id) && !r.excluded)
@@ -214,8 +217,11 @@ export function PayrollReview({ run, close, saved }: { run: Run; close: () => vo
               <p>
                 Use adjustments only for documented after-tax corrections. Negative amounts reduce take-home pay.
               </p>
+              <div className="flex justify-end">
+                <SortSelect value={sort} onChange={setSort} keys={["id_asc", "id_desc", "name_asc", "name_desc"]} className="w-[170px] h-9" />
+              </div>
               <div className="max-h-[43vh] overflow-auto divide-y">
-                {review.rows.map((r) => {
+                {sortPeople(review.rows, sort, { code: (r) => r.code, name: (r) => r.name }).map((r) => {
                   const item = options.adjustments[r.id];
                   const excluded = Object.hasOwn(options.exclusions ?? {}, r.id);
                   const coverage = r.attendance;
