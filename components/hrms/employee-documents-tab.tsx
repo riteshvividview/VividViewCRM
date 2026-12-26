@@ -1,5 +1,6 @@
 "use client";
 
+import { IntakeDocuments } from "./intake";
 import { useEffect, useState, useCallback, useRef } from "react";
 import {
   FileText, Image as ImageIcon, File, Upload, Download, Trash2,
@@ -158,6 +159,7 @@ export function EmployeeDocumentsTab({
 
   return (
     <div className="space-y-5">
+      {viewerRole === "super_admin" && <IntakeDocuments employee={employeeId} />}
 
       {/* ── Upload ─────────────────────────────────────────────────────── */}
       {isHR && (

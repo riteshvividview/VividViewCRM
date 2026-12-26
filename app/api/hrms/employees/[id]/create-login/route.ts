@@ -41,11 +41,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const { data: callerProfile } = await supabaseAdmin
       .from("profiles")
-      .select("role, workspace_id")
+      .select("role, workspace_id, disabled")
       .eq("user_id", user.id)
       .single();
 
-    if (!callerProfile?.workspace_id || !["super_admin", "hr"].includes(callerProfile.role ?? "") || isComingSoonApp("hrms", callerProfile.role)) {
+    if (!callerProfile?.workspace_id || callerProfile.disabled || !["super_admin", "hr"].includes(callerProfile.role ?? "") || isComingSoonApp("hrms", callerProfile.role)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

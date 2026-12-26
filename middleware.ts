@@ -19,6 +19,7 @@ const STAY_WHEN_SIGNED_IN = ["/auth/mfa", "/auth/callback", "/privacy", "/iclock
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  if (pathname === "/join") return NextResponse.next();
   const isPublicRoute = PUBLIC_ROUTES.some((r) => pathname.startsWith(r));
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;

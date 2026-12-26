@@ -1,4 +1,5 @@
 "use client";
+import { IntakeNotice } from "@/components/hrms/intake";
 import { DepartureDialog } from "@/components/hrms/departure-dialog";
 
 import { useEffect, useState } from "react";
@@ -122,6 +123,7 @@ export default function EmployeesPage() {
         }
       />
 
+      <IntakeNotice />
       {/* Filters */}
       <div className="flex flex-wrap gap-2">
         <div className="relative flex-1 min-w-[180px]">

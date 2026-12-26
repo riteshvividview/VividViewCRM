@@ -40,3 +40,15 @@ Keep this branch local until the SQL and workflow are reviewed. The new writes d
 After authorization, test the integrated routes with a disposable Zz workspace. Check the employee profile and Exits in both directions, review assets and outstanding balances, verify completed exits preserve login access, and reconcile a draft with the attendance report. Recheck two concurrent approvals and changes between draft and approval. Confirm the final payslip is visible only to the intended employee. Remove the test workspace.
 
 An adjustment is a signed after-tax amount. Settlement records a payment confirmed by an administrator. It does not transfer funds, recover assets or automatically clear loan balances. A rehire starts a new joining date and records the previous dates on the completed exit and in the employee audit history. Review any outstanding prior-period payroll before rehiring.
+
+## Employee invitations
+
+Use the same offline tools above. The SQL test requires the local-only RUN-ME-79-self-onboarding.sql in the project root. All three checks use fictional data.
+
+```powershell
+node tests/hrms/intake.cjs
+node tests/hrms/intake-api.cjs
+node tests/hrms/intake-screens.cjs
+```
+
+Before releasing, verify the migration in an isolated Supabase project with matching HR tables and test email delivery, login activation, document visibility, cross-workspace denial and approval cleanup. Keep staff dashboard access closed.
