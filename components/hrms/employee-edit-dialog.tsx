@@ -31,13 +31,11 @@ const SECTIONS: { title: string; fields: Field[] }[] = [
       { name: "reporting_manager_id", label: "Reporting manager", type: "employee" },
       { name: "employment_type", label: "Employment type", type: "select", options: opt("full_time", "part_time", "contract", "intern", "freelancer") },
       { name: "time_type", label: "Timings", type: "select", options: [...opt("full_time", "part_time"), { value: NO_TIMINGS, label: "No timings: full salary without clocking in" }] },
-      { name: "status", label: "Status", type: "select", options: opt("active", "on_notice", "inactive", "terminated") },
       { name: "work_location", label: "Work location", type: "select", options: opt("office", "remote", "hybrid") },
       { name: "location_exempt", label: "Location checks", type: "select", options: [{ value: "false", label: "Checked during working hours (when switched on)" }, { value: "true", label: "Never checked" }] },
       { name: "date_of_joining", label: "Date of joining", type: "date" },
       { name: "probation_end_date", label: "Probation ends", type: "date" },
       { name: "notice_period_days", label: "Notice period (days)", type: "number" },
-      { name: "date_of_exit", label: "Date of exit", type: "date" },
     ],
   },
   {

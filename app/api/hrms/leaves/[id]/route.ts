@@ -1,3 +1,4 @@
+import {payrollLock} from "../../attendance/_lib/payroll-lock";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, getCycleRules, isHR, istToday, writeAuditLog } from "../../attendance/_lib/helpers";
@@ -8,7 +9,7 @@ type Params = { params: Promise<{ id: string }> };
 
 /**
  * POST { action: "approve" | "reject" | "cancel", reason? }
- *  - approve/reject: HR (super_admin for HR-level applicants) or the applicant's reporting manager
+ *  - approve/reject: another super admin
  *  - cancel: the applicant (pending, or approved leave not yet started) or HR
  */
 export async function POST(request: NextRequest, { params }: Params) {
@@ -27,9 +28,7 @@ export async function POST(request: NextRequest, { params }: Params) {
   if (!leave) return NextResponse.json({ error: "Leave application not found" }, { status: 404 });
 
   const emp = leave.employee as { id: string; user_id: string | null; reporting_manager_id: string | null; profiles: { role?: string } | { role?: string }[] | null };
-  const applicantRole = (Array.isArray(emp.profiles) ? emp.profiles[0] : emp.profiles)?.role ?? "employee";
   const isOwn = !!ctx.employeeId && emp.id === ctx.employeeId;
-  const isManager = !!ctx.employeeId && emp.reporting_manager_id === ctx.employeeId;
   const hr = isHR(ctx.role);
   const year = leaveYear(leave.hr_leave_types?.accrual_type, leave.from_date, await getCycleRules(admin, ctx.workspaceId));
   const days = Number(leave.days_count);
@@ -41,32 +40,20 @@ export async function POST(request: NextRequest, { params }: Params) {
 
   if (action === "approve" || action === "reject") {
     if (!PENDING_STATUSES.includes(leave.status)) return NextResponse.json({ error: "This request has already been decided" }, { status: 409 });
-    const applicantIsHR = applicantRole === "hr" || applicantRole === "super_admin";
-    const hrCanDecide = ctx.role === "super_admin" || (hr && !applicantIsHR);
-    // L1 (pending / pending_l1): reporting manager or HR. L2 (pending_l2): HR only.
+    const hrCanDecide = ctx.role === "super_admin";
     const atL2 = leave.status === "pending_l2";
-    // Only HR and the CEO decide leave. Managers can see the request and reply, not decide.
     const allowed = !isOwn && hrCanDecide;
-    if (!allowed) return NextResponse.json({ error: "Only HR or the CEO can decide leave requests" }, { status: 403 });
+    if (!allowed) return NextResponse.json({ error: "Only another super admin can decide leave requests" }, { status: 403 });
     if (action === "reject" && !reason) return NextResponse.json({ error: "A reason is required to reject" }, { status: 400 });
 
-    // Manager approval on a two-level leave type forwards it to HR instead of finalising.
-    const twoLevel = leave.hr_leave_types?.approval_levels === "l1_and_l2";
-    if (action === "approve" && twoLevel && !atL2 && !hrCanDecide) {
-      await admin.from("hr_leave_applications").update({ status: "pending_l2", approver_l1_id: ctx.userId, approver_l1_at: now, updated_at: now }).eq("id", id);
-      await notifyHR(admin, ctx.workspaceId, {
-        type: "leave_request", title: `${who}'s leave needs your approval`,
-        body: `${what}. The manager has approved it`,
-        entity_type: "leave_application", entity_id: id,
-      }, [ctx.userId]).catch(() => {});
-      return NextResponse.json({ ok: true, status: "pending_l2" });
-    }
-
+  if(action==="approve"){ const blocked=await payrollLock(admin,ctx.workspaceId,emp.id,leave.from_date,leave.to_date); if(blocked)return blocked; }
     const level = atL2 ? { approver_l2_id: ctx.userId, approver_l2_at: now } : { approver_l1_id: ctx.userId, approver_l1_at: now };
     const update = action === "approve"
       ? { status: "approved", approved_by: ctx.userId, approved_at: now, ...level, updated_at: now }
       : { status: "rejected", rejection_reason: reason, ...(atL2 ? { l2_rejection_reason: reason } : { l1_rejection_reason: reason }), ...level, updated_at: now };
-    const { error } = await admin.from("hr_leave_applications").update(update).eq("id", id);
+    const { data: decision,error } = await admin.from("hr_leave_applications").update(update)
+      .eq("id", id).eq("workspace_id",ctx.workspaceId).eq("status",leave.status).select("id").maybeSingle();
+    if (!error && !decision) return NextResponse.json({error:"Leave changed. Reload first."},{status:409});
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
     if (action === "approve") {
@@ -92,9 +79,11 @@ export async function POST(request: NextRequest, { params }: Params) {
       return NextResponse.json({ error: "Only pending or approved leave can be cancelled" }, { status: 409 });
     }
 
-    const { error } = await admin.from("hr_leave_applications").update({
+    if(leave.status==="approved"){const blocked=await payrollLock(admin,ctx.workspaceId,emp.id,leave.from_date,leave.to_date); if(blocked)return blocked;}
+    const { data: cancelled,error } = await admin.from("hr_leave_applications").update({
       status: "cancelled", cancelled_by: ctx.userId, cancelled_at: now, cancel_reason: reason || null, updated_at: now,
-    }).eq("id", id);
+    }).eq("id", id).eq("workspace_id",ctx.workspaceId).eq("status",leave.status).select("id").maybeSingle();
+    if (!error && !cancelled) return NextResponse.json({error:"Leave changed. Reload first."},{status:409});
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
     if (leave.status === "approved") {

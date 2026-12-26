@@ -183,8 +183,6 @@ function LeaveCard({
   const canApprove =
     showActions && !mine && isPending && (
       currentRole === "super_admin"
-        ? true
-        : currentRole === "hr" && !isApplicantHRLevel
     );
 
   return (
@@ -199,7 +197,9 @@ function LeaveCard({
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <p className="font-medium text-sm text-foreground">
-            {(leave.hr_employees?.profiles?.full_name ?? leave.hr_employees?.full_name) ?? "—"}
+            {leave.hr_employees?.id && (currentRole==="super_admin" || currentRole==="hr")
+              ? <Link className="hover:underline" href={"/dashboard/hrms/employees/"+leave.hr_employees.id+"?tab=leaves"}>{leave.hr_employees.profiles?.full_name ?? leave.hr_employees.full_name ?? leave.hr_employees.employee_code}</Link>
+              : leave.hr_employees?.profiles?.full_name ?? leave.hr_employees?.full_name ?? "—"}
           </p>
           <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium shrink-0", STATUS_STYLE[leave.status] ?? "bg-muted text-muted-foreground")}>
             {STATUS_LABEL[leave.status] ?? leave.status}

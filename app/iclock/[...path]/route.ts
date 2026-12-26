@@ -68,11 +68,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const r = await ingestPunches(admin, device.workspace_id, device.id, punches, device.created_by);
       await admin.from("hr_biometric_sync_logs").insert({
         workspace_id: device.workspace_id, device_id: device.id, sync_type: "scheduled", started_at: startedAt, completed_at: new Date().toISOString(),
-        status: r.unknown.length ? "partial" : "success", records_fetched: r.scans, records_created: r.new_scans, records_updated: r.days,
+        status: r.unknown.length || r.skipped_approved_payroll ? "partial" : "success", records_fetched: r.scans, records_created: r.new_scans, records_updated: r.days,
         records_failed: r.unknown.reduce((s, u) => s + u.scans, 0),
-        error_message: r.unknown.length ? `No employee for scanner IDs ${r.unknown.map((u) => u.pin).join(", ")}` : null,
+        error_message: [r.unknown.length ? `No employee for scanner IDs ${r.unknown.map((u) => u.pin).join(", ")}` : null, r.skipped_approved_payroll ? r.skipped_approved_payroll+" employee days retained as raw scans only due to approved payroll · "+r.protected_dates.slice(0,12).join(", ")+(r.protected_dates.length>12?" …":"") : null].filter(Boolean).join(" · ") || null,
       });
-      await touch(device.id, r.unknown.length ? "partial" : "success");
+      await touch(device.id, r.unknown.length || r.skipped_approved_payroll ? "partial" : "success");
     } else await touch(device.id, "connected");
     // The scanner counts what was taken; old scans we skipped count as taken too, so they aren't sent again.
     return text(`OK: ${lines}`);

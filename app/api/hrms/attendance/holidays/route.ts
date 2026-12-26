@@ -1,3 +1,4 @@
+import {calendarLock} from "../_lib/payroll-lock";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, isHR, isValidDateString } from "../_lib/helpers";
@@ -40,6 +41,7 @@ export async function POST(request: NextRequest) {
     : "company";
 
   const admin = adminClient();
+  if(holidayType!=="optional"){const blocked=await calendarLock(admin,ctx.workspaceId,date);if(blocked)return blocked;}
   const { data, error } = await admin
     .from("hr_holidays")
     .insert({

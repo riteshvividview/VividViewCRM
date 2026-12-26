@@ -1,3 +1,4 @@
+import {payrollLock} from "../_lib/payroll-lock";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, isHR, isValidDateString, istToday } from "../_lib/helpers";
@@ -88,7 +89,7 @@ export async function POST(request: NextRequest) {
   if (!employee) return NextResponse.json({ error: "Employee not found" }, { status: 404 });
   if (!shift) return NextResponse.json({ error: "Shift not found" }, { status: 404 });
 
-  const { data: open } = await admin
+  const { data: open,error:lookupError } = await admin
     .from("hr_shift_assignments")
     .select("id, shift_id, effective_from")
     .eq("workspace_id", ctx.workspaceId)
@@ -96,10 +97,11 @@ export async function POST(request: NextRequest) {
     .is("effective_to", null)
     .maybeSingle();
 
+  if(lookupError)return NextResponse.json({error:"Unable to verify current shift"},{status:503});
+  if(open?.shift_id===shiftId)return NextResponse.json({success:true,unchanged:true});
+  const blocked=await payrollLock(admin,ctx.workspaceId,employeeId,effectiveFrom,null);
+  if(blocked)return blocked;
   if (open) {
-    if (open.shift_id === shiftId) {
-      return NextResponse.json({ success: true, unchanged: true });
-    }
     if (open.effective_from === effectiveFrom) {
       const { data, error } = await admin
         .from("hr_shift_assignments")

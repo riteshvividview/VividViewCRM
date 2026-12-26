@@ -1,3 +1,5 @@
+import {readPages} from "@/app/api/hrms/attendance/_lib/pages";
+import {approvedDates} from "./payroll-lock";
 import { NOT_FREELANCER, hasNoTimings } from "@/lib/hrms/people";
 import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { SupabaseClient } from "@supabase/supabase-js";
@@ -28,6 +30,7 @@ export interface ProcessingSummary {
   records_updated: number;
   exceptions_created: number;
   skipped_future_dates: number;
+  skipped_approved_payroll: number;
 }
 
 interface AttendanceRow {
@@ -85,6 +88,7 @@ export async function runAttendanceProcessing(
   const dates = allDates.filter((d) => d < today || (includeToday && d === today));
   const skippedFutureDates = allDates.length - dates.length;
 
+  let skippedPayroll = 0;
   const empty = (employeesProcessed: number): ProcessingSummary => ({
     from_date: fromDate,
     to_date: toDate,
@@ -93,6 +97,7 @@ export async function runAttendanceProcessing(
     records_created: 0,
     records_updated: 0,
     exceptions_created: 0,
+    skipped_approved_payroll: skippedPayroll,
     skipped_future_dates: skippedFutureDates,
   });
 
@@ -105,7 +110,8 @@ export async function runAttendanceProcessing(
     .or(NOT_FREELANCER)
     .in("status", ["active", "on_notice"]);
   if (employeeId) empQuery = empQuery.eq("id", employeeId);
-  const { data: employeesData } = await empQuery;
+  const { data: employeesData, error:rosterError } = await empQuery;
+  if(rosterError||employeesData?.length===1000)throw new Error("Cannot verify the full attendance roster");
   // People without timings are never marked absent or late.
   const employees = (employeesData ?? []).filter((e) => !hasNoTimings(e));
   if (employees.length === 0) return empty(0);
@@ -115,10 +121,10 @@ export async function runAttendanceProcessing(
   const rangeEnd = dates[dates.length - 1];
 
   const [holidaysRes, leavesRes, assignmentsRes, existingRes, defaultShift, allActiveShifts] = await Promise.all([
-    admin.from("hr_holidays").select("date, department_ids").neq("holiday_type", "optional").eq("workspace_id", workspaceId).gte("date", rangeStart).lte("date", rangeEnd),
-    admin.from("hr_leave_applications").select("employee_id, from_date, to_date").eq("workspace_id", workspaceId).eq("status", "approved").or(REAL_LEAVE).lte("from_date", rangeEnd).gte("to_date", rangeStart).in("employee_id", employeeIds),
-    admin.from("hr_shift_assignments").select("employee_id, effective_from, effective_to, hr_shifts(*)").eq("workspace_id", workspaceId).lte("effective_from", rangeEnd).or(`effective_to.is.null,effective_to.gte.${rangeStart}`).in("employee_id", employeeIds).order("effective_from", { ascending: true }),
-    admin.from("hr_attendance").select("*").eq("workspace_id", workspaceId).gte("date", rangeStart).lte("date", rangeEnd).in("employee_id", employeeIds),
+    readPages(()=>admin.from("hr_holidays").select("date, department_ids").neq("holiday_type", "optional").eq("workspace_id", workspaceId).gte("date", rangeStart).lte("date", rangeEnd)),
+    readPages(()=>admin.from("hr_leave_applications").select("employee_id, from_date, to_date").eq("workspace_id", workspaceId).eq("status", "approved").or(REAL_LEAVE).lte("from_date", rangeEnd).gte("to_date", rangeStart).in("employee_id", employeeIds)),
+    readPages(()=>admin.from("hr_shift_assignments").select("employee_id, effective_from, effective_to, hr_shifts(*)").eq("workspace_id", workspaceId).lte("effective_from", rangeEnd).or(`effective_to.is.null,effective_to.gte.${rangeStart}`).in("employee_id", employeeIds).order("effective_from", { ascending: true })),
+    readPages(()=>admin.from("hr_attendance").select("*").eq("workspace_id", workspaceId).gte("date", rangeStart).lte("date", rangeEnd).in("employee_id", employeeIds)),
     getDefaultShift(admin, workspaceId),
     getActiveShifts(admin, workspaceId),
   ]);
@@ -153,11 +159,10 @@ export async function runAttendanceProcessing(
 
   const breaksByAttendance = new Map<string, number>();
   const attendanceIdsWithBreaks = existingRows.filter((r) => r.check_in && r.check_out).map((r) => r.id);
-  if (attendanceIdsWithBreaks.length > 0) {
-    const { data: breaksData } = await admin
-      .from("hr_attendance_breaks")
-      .select("attendance_id, break_start, break_end")
-      .in("attendance_id", attendanceIdsWithBreaks);
+  for(let i=0;i<attendanceIdsWithBreaks.length;i+=100){
+    const {data:breaksData}=await readPages(()=>admin.from("hr_attendance_breaks")
+        .select("attendance_id, break_start, break_end").eq("workspace_id",workspaceId)
+        .in("attendance_id",attendanceIdsWithBreaks.slice(i,i+100)));
     for (const b of breaksData ?? []) {
       if (!b.break_end) continue;
       const mins = Math.max(0, (new Date(b.break_end).getTime() - new Date(b.break_start).getTime()) / 60000);
@@ -180,11 +185,14 @@ export async function runAttendanceProcessing(
   let recordsCreated = 0;
   let recordsUpdated = 0;
 
+  const locked = await approvedDates(admin,workspaceId,fromDate,toDate);
+
   for (const emp of employees) {
     const assignments = assignmentsByEmployee.get(emp.id) ?? [];
     const leaves = leavesByEmployee.get(emp.id) ?? [];
 
     for (const dateStr of dates) {
+      if(locked(emp.id,dateStr)){skippedPayroll++;continue;}
       const existing = existingByKey.get(`${emp.id}_${dateStr}`);
       const assignedShift = findAssignedShift(assignments, dateStr);
 
@@ -237,6 +245,8 @@ export async function runAttendanceProcessing(
         (h) => !h.department_ids?.length || (!!emp.department_id && h.department_ids.includes(emp.department_id))
       );
       const isOnLeaveDay = leaves.some((l) => l.from_date <= dateStr && l.to_date >= dateStr);
+      // Preserve an existing absence for leave reconciliation, including half-day leave.
+      if (existing?.status === "absent" && isOnLeaveDay) continue;
       const computedStatus = noPunchStatus({ isHoliday: isHolidayDay, isWeekend: isWeekendDay, isOnLeave: isOnLeaveDay });
 
       if (existing) {
@@ -267,21 +277,23 @@ export async function runAttendanceProcessing(
     }
   }
 
-  if (updates.length > 0) {
-    await Promise.all(updates.map((u) => admin.from("hr_attendance").update(u.fields).eq("id", u.id)));
+  for(let i=0;i<updates.length;i+=20){
+    const results=await Promise.all(updates.slice(i,i+20).map((u) => admin.from("hr_attendance").update(u.fields).eq("id", u.id).or("is_regularized.is.null,is_regularized.eq.false")));
+    for(const result of results)if(result.error)throw new Error(result.error.message);
   }
 
-  let insertedRows: { id: string; employee_id: string; date: string }[] = [];
-  if (inserts.length > 0) {
-    const { data, error } = await admin.from("hr_attendance").insert(inserts).select("id, employee_id, date");
+  const insertedRows: { id: string; employee_id: string; date: string }[] = [];
+  for(let i=0;i<inserts.length;i+=500){
+    const { data, error } = await admin.from("hr_attendance").insert(inserts.slice(i,i+500)).select("id, employee_id, date");
     if (error) throw new Error(error.message);
-    insertedRows = data ?? [];
+    insertedRows.push(...(data??[]));
   }
 
   const exceptionsToWrite = [...exceptionsForExisting];
+  const byEmployeeDate=new Map(insertedRows.map(r=>[r.employee_id+"_"+r.date,r]));
   for (const idx of insertExceptionIdx) {
     const ins = inserts[idx];
-    const row = insertedRows.find((r) => r.employee_id === ins.employee_id && r.date === ins.date);
+    const row = byEmployeeDate.get(ins.employee_id+"_"+ins.date);
     if (row) {
       exceptionsToWrite.push({
         attendance_id: row.id, employee_id: ins.employee_id as string, date: ins.date as string,
@@ -294,11 +306,14 @@ export async function runAttendanceProcessing(
   let exceptionsCreated = 0;
   if (exceptionsToWrite.length > 0) {
     const rows = exceptionsToWrite.map((e) => ({ ...e, workspace_id: workspaceId, status: "open" }));
+    for(let i=0;i<rows.length;i+=500){
     const { data, error } = await admin
       .from("hr_attendance_exceptions")
-      .upsert(rows, { onConflict: "attendance_id,exception_type", ignoreDuplicates: true })
+      .upsert(rows.slice(i,i+500), { onConflict: "attendance_id,exception_type", ignoreDuplicates: true })
       .select("id");
-    if (!error) exceptionsCreated = data?.length ?? 0;
+    if(error)throw new Error(error.message);
+    exceptionsCreated += data?.length ?? 0;
+    }
   }
 
   const summary: ProcessingSummary = {
@@ -309,6 +324,7 @@ export async function runAttendanceProcessing(
     records_created: recordsCreated,
     records_updated: recordsUpdated,
     exceptions_created: exceptionsCreated,
+    skipped_approved_payroll: skippedPayroll,
     skipped_future_dates: skippedFutureDates,
   };
 

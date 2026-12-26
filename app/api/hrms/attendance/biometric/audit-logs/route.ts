@@ -21,6 +21,8 @@ export async function GET(request: NextRequest) {
   // Brand column changes (Tasks) share this table but are not HR records.
   query = entityType ? query.eq("entity_type", entityType) : query.neq("entity_type", "task_brand_column");
 
+  const entityId=request.nextUrl.searchParams.get("entity_id");
+  if(entityId) query=query.eq("entity_id",entityId);
   const { data, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 

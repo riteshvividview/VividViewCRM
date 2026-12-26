@@ -1,3 +1,4 @@
+import {payrollLock} from "../_lib/payroll-lock";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import {
@@ -69,6 +70,7 @@ export async function POST(request: NextRequest) {
   const today = istToday();
   const now = new Date();
   const nowISO = now.toISOString();
+  { const blocked=await payrollLock(admin,ctx.workspaceId,ctx.employeeId,today); if(blocked)return blocked; }
   const nowMinutes = istMinutesNow();
 
   const { data: attendance } = await admin
@@ -78,6 +80,7 @@ export async function POST(request: NextRequest) {
     .eq("date", today)
     .maybeSingle();
 
+  if(attendance?.is_regularized && !attendance.check_in)return NextResponse.json({error:"Attendance has been corrected. Contact your administrator."},{status:409});
   if (action === "check_in") {
     if (attendance?.check_in) return NextResponse.json({ error: "Already checked in today" }, { status: 400 });
     // From a phone, clocking in needs the live location.

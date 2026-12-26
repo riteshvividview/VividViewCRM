@@ -16,13 +16,14 @@ export default function ExitsPage() {
     <ResourceManager
       resource="exits"
       title="Exits & Full-and-Final"
-      subtitle="Resignations, notice period tracking and F&F settlement"
+      subtitle="Approve an exit to start notice. Open the employee name to revive, rehire or correct a completed exit."
       singular="Exit request"
       tabs={{ field: "status", options: STATUSES }}
+      canDelete={(r,me)=>me.isHR && r.status==="requested"}
       canEdit={(r, me) => me.isHR || (r.status === "requested" && r.employee_id === me.employeeId)}
       fields={[
         { name: "employee_id", label: "Employee", type: "employee", hrOnly: true },
-        { name: "exit_type", label: "Exit type", type: "select", options: TYPES, defaultValue: "resignation" },
+        { name: "exit_type", label: "Exit type", type: "select", options: TYPES, defaultValue: "resignation", hrOnly:true },
         { name: "resignation_date", label: "Resignation date", type: "date", hrOnly: true },
         { name: "last_working_day", label: "Last working day", type: "date" },
         { name: "reason", label: "Reason", type: "textarea" },
@@ -41,8 +42,8 @@ export default function ExitsPage() {
       ]}
       actions={[
         { label: "Approve", variant: "default", patch: { status: "approved" }, show: (r, me) => me.isHR && r.status === "requested" },
-        { label: "Withdraw", patch: { status: "withdrawn" }, show: (r, me) => r.status === "requested" && r.employee_id === me.employeeId, confirm: "Withdraw your resignation?" },
-        { label: "Complete", patch: { status: "completed" }, show: (r, me) => me.isHR && r.status === "approved" },
+        { label: "Withdraw", patch: { status: "withdrawn" }, show: (r, me) => (me.isHR && ["requested","approved"].includes(r.status)) || (r.status === "requested" && r.employee_id === me.employeeId), confirm: "Withdraw this resignation?" },
+        { label: "Complete", confirm:"Mark this employee as left on their last working day? Login access stays unchanged.", patch: { status: "completed" }, show: (r, me) => me.isHR && r.status === "approved" },
       ]}
     />
   );

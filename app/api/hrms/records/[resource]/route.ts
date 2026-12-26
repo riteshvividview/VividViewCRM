@@ -1,8 +1,10 @@
+import {previousEmployment,type ChecklistTask} from "../checklist-history";
+import {payrollLock} from "../../attendance/_lib/payroll-lock";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, isHR } from "../../attendance/_lib/helpers";
 import { RESOURCES } from "../_config";
-import { pickFields, resourceOff } from "../_lib";
+import { pickFields, resourceOff, validEmployeeLinks } from "../_lib";
 import { notifyCreated } from "../_notify";
 
 type Params = { params: Promise<{ resource: string }> };
@@ -41,7 +43,25 @@ export async function GET(request: NextRequest, { params }: Params) {
 
   const { data, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-  return NextResponse.json({ records: data ?? [], me: { employeeId: ctx.employeeId, isHR: hr } });
+  if (hr && resource === "checklists") {
+    const tasks = (data ?? []) as unknown as ChecklistTask[];
+    const scoped = tasks.filter(t => t.kind==="onboarding" || t.lifecycle_exit_id);
+    const ids = [...new Set(scoped.map(t=>t.employee_id))];
+    for(let i=0;i<ids.length;i+=100){
+      const group=ids.slice(i,i+100);
+      const { data: exits, error: failure } = await adminClient().from("hr_exits")
+        .select("id,employee_id,last_working_day,next_joined_on,employment_started_on")
+        .eq("workspace_id",ctx.workspaceId).eq("status","completed").not("next_joined_on","is",null)
+        .in("employee_id",group);
+      if (failure || !exits || exits.length===1000) return NextResponse.json({error:"Unable to verify employment periods"},{status:503});
+      for(const task of scoped.filter(t=>group.includes(t.employee_id))){
+        const prior=previousEmployment(task,exits);
+        if(prior)Object.assign(task,{prior_exit:prior});
+      }
+    }
+  }
+  if (!hr && resource === "exits") for (const row of data ?? []) Reflect.deleteProperty(row,"exit_interview_notes");
+  return NextResponse.json({ records: data ?? [], me: { employeeId: ctx.employeeId, isHR: hr, canDecide:ctx.role==="super_admin" } });
 }
 
 export async function POST(request: NextRequest, { params }: Params) {
@@ -77,19 +97,44 @@ export async function POST(request: NextRequest, { params }: Params) {
     }
   }
 
+  if(resource==="wfh-requests"){
+    row.status="pending";
+    if(ctx.role!=="super_admin" || ctx.employeeId===row.employee_id) delete row.cut_percent;
+    if(row.cut_percent!=null && !(Number(row.cut_percent)>=0 && Number(row.cut_percent)<=100))
+      return NextResponse.json({error:"Invalid WFH cut"},{status:400});
+  }
   if (resource === "wfh-requests" && String(row.to_date) < String(row.from_date)) {
     return NextResponse.json({ error: "The last day is before the first day" }, { status: 400 });
   }
   if (resource === "loans" && row.outstanding === undefined) row.outstanding = row.amount;
   if (cfg.stampCreatedBy) row.created_by = ctx.userId;
 
-  const { data, error } = await adminClient()
-    .from(cfg.table)
-    .insert({ ...row, workspace_id: ctx.workspaceId })
+  const db = adminClient();
+  if(!await validEmployeeLinks(db,ctx.workspaceId,row))
+    return NextResponse.json({error:"Employee not found in this workspace"},{status:400});
+  if(resource==="wfh-requests"){ const blocked=await payrollLock(db,ctx.workspaceId,row.employee_id,row.from_date,row.to_date); if(blocked)return blocked; }
+  if(resource==="checklists" && row.kind==="offboarding"){
+    const {data:exits,error}=await db.from("hr_exits").select("id,status").eq("workspace_id",ctx.workspaceId)
+      .eq("employee_id",row.employee_id).in("status",["requested","approved","completed"]).is("next_joined_on",null);
+    if(error)return NextResponse.json({error:"Unable to verify current exit"},{status:503});
+    const open=exits.filter(x=>x.status!=="completed");
+    const candidates=open.length?open:exits;
+    if(candidates.length>1)return NextResponse.json({error:"Resolve multiple exits before adding tasks"},{status:409});
+    if(candidates.length)row.lifecycle_exit_id=candidates[0].id;
+  }
+  if (resource === "exits") {
+    if(hr)row.payroll_ack=body.payroll_ack;
+    row.status ||= "requested";
+    if (!hr) row.exit_type = "resignation";
+  }
+  const { data, error } = await (resource === "exits"
+    ? db.rpc("hr_lifecycle",{ws:ctx.workspaceId,actor:ctx.userId,eid:row.employee_id,operation:"create",patch:row})
+    : db.from(cfg.table).insert({ ...row, workspace_id: ctx.workspaceId }))
     .select(cfg.select)
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  if (!hr && resource === "exits") Reflect.deleteProperty(data,"exit_interview_notes");
   await notifyCreated(adminClient(), ctx, resource, data as unknown as Record<string, unknown>).catch(() => {});
   return NextResponse.json({ record: data });
 }

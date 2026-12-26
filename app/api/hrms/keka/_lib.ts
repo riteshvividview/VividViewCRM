@@ -1,3 +1,4 @@
+import {approvedDates} from "../attendance/_lib/payroll-lock";
 import { hasNoTimings, isFreelancer } from "@/lib/hrms/people";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { AUTO_DEDUCTION, leaveKind, REAL_LEAVE } from "@/lib/hrms/leave-rules";
@@ -129,13 +130,20 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
   const want = (p: Part) => opts.parts.includes(p);
 
   /** Insert or update by (workspace_id, keka_id). */
-  async function put(table: string, key: string, rows: Row[], label: string) {
+  async function put(table: string, key: string, rows: Row[], label: string, locked?: (id:string,from:string,to:string)=>boolean) {
     if (!rows.length) return [] as Row[];
     const ids = rows.map((r) => r.keka_id);
     const had: Row[] = [];
     for (let i = 0; i < ids.length; i += 200) {
-      const { data } = await admin.from(table).select("id, keka_id").eq("workspace_id", workspaceId).in("keka_id", ids.slice(i, i + 200));
+      const { data, error } = await admin.from(table).select(locked?(table==="hr_holidays"?"id,keka_id,date,holiday_type":"id,keka_id,employee_id,from_date,to_date"):"id,keka_id").eq("workspace_id", workspaceId).in("keka_id", ids.slice(i, i + 200));
+      if(locked && error)throw new Error("Unable to check imported payroll history");
       had.push(...(data ?? []));
+    }
+    if(locked){
+      // A corrected import can move a leave to another date or employee. Check both sides.
+      const protectedIds=new Set(had.filter(r=>table==="hr_holidays"?r.holiday_type!=="optional" && locked("",String(r.date),String(r.date)):locked(String(r.employee_id),String(r.from_date),String(r.to_date))).map(r=>r.keka_id));
+      c(label).skipped+=rows.filter(r=>protectedIds.has(r.keka_id)).length;
+      rows=rows.filter(r=>!protectedIds.has(r.keka_id));
     }
     const idOf = new Map(had.map((r) => [r.keka_id, r.id]));
     const old = new Set(idOf.keys());
@@ -382,7 +390,10 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
       const list = await kekaAll<Row>(`time/holidayscalendar/${cal.id}/holidays?calendarYear=${y}`);
       for (const h of list) if (day(h.date)) rows.push({ workspace_id: workspaceId, keka_id: h.id, name: str(h.name) ?? "Holiday", date: day(h.date), holiday_type: h.isFloater ? "optional" : "company" });
     }
-    await put("hr_holidays", "", rows, "holidays");
+    const locked=await approvedDates(admin,workspaceId,"1900-01-01","9999-12-31");
+    const allowed=rows.filter(r=>r.holiday_type==="optional"||!locked(null,String(r.date)));
+    c("holidays").skipped+=rows.length-allowed.length;
+    await put("hr_holidays", "", allowed, "holidays",(_,date)=>locked(null,date));
   }
 
   // ── Leave history ──
@@ -412,7 +423,12 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
       }
     }
     const unique = [...new Map(rows.map((r) => [r.keka_id, r])).values()];
-    await put("hr_leave_applications", "", unique, "leaves");
+    if(unique.length){
+      const locked=await approvedDates(admin,workspaceId,"1900-01-01","9999-12-31");
+      const allowed=unique.filter(r=>!locked(String(r.employee_id),String(r.from_date),String(r.to_date)));
+      c("leaves").skipped+=unique.length-allowed.length;
+      await put("hr_leave_applications", "", allowed, "leaves",locked);
+    }
   }
 
   // ── Attendance ── never replaces a day already in the app.
@@ -445,8 +461,11 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
         });
       }
     }
-    for (let i = 0; i < rows.length; i += 300) {
-      const { data, error } = await admin.from("hr_attendance").upsert(rows.slice(i, i + 300), { onConflict: "employee_id,date", ignoreDuplicates: true }).select("id");
+    const locked=await approvedDates(admin,workspaceId,"1900-01-01","9999-12-31");
+    const allowed=rows.filter(r=>!locked(String(r.employee_id),String(r.date)));
+    c("attendance").skipped+=rows.length-allowed.length;
+    for (let i = 0; i < allowed.length; i += 300) {
+      const { data, error } = await admin.from("hr_attendance").upsert(allowed.slice(i, i + 300), { onConflict: "employee_id,date", ignoreDuplicates: true }).select("id");
       if (error) { problems.push(`attendance: ${error.message}`); continue; }
       c("attendance").added += data?.length ?? 0;
       c("attendance").skipped += rows.slice(i, i + 300).length - (data?.length ?? 0);

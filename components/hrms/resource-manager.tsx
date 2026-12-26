@@ -1,4 +1,5 @@
 "use client";
+import { saveWithPayrollWarning } from "./payroll-warning";
 
 /**
  * Generic list + create/edit UI for the HRMS records API (/api/hrms/records/[resource]).
@@ -15,11 +16,12 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { EmployeeName, useEmployeeScope } from "./employee-scope";
 import { useHrOptions, type Option } from "./use-hr-options";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Row = Record<string, any>;
-export interface Me { employeeId: string | null; isHR: boolean }
+export interface Me { employeeId: string | null; isHR: boolean; canDecide?:boolean }
 
 export interface FieldDef {
   name: string;
@@ -63,7 +65,7 @@ export interface ResourceManagerProps {
   scope?: Record<string, string>;
   headerExtra?: React.ReactNode;
   /** Render the rows yourself (cards, kanban…) instead of the default table. */
-  renderBody?: (rows: Row[], helpers: { me: Me; edit: (row: Row) => void; patch: (row: Row, data: Row) => Promise<void> }) => React.ReactNode;
+  renderBody?: (rows: Row[], helpers: { me: Me; edit: (row: Row) => void; patch: (row: Row, data: Row) => Promise<false | void> }) => React.ReactNode;
 }
 
 // ── Formatting helpers shared by feature pages ─────────────────────────────────
@@ -99,7 +101,11 @@ export function StatusPill({ value }: { value?: string | null }) {
 const selectClass = "flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring";
 
 export function ResourceManager(props: ResourceManagerProps) {
-  const { resource, title, subtitle, singular, fields, columns, tabs, actions = [], scope, headerExtra, renderBody } = props;
+  const { resource, title, subtitle, singular, fields, columns:allColumns, tabs, actions = [], scope, headerExtra, renderBody } = props;
+  const person = useEmployeeScope();
+  const scoped = person && fields.some(f=>f.name==="employee_id") ? person : null;
+  const columns=scoped?allColumns.filter(c=>c.key!=="employee"):allColumns;
+  const [failure,setFailure]=useState("");
   const [rows, setRows] = useState<Row[]>([]);
   const [me, setMe] = useState<Me>({ employeeId: null, isHR: false });
   const [loading, setLoading] = useState(true);
@@ -111,23 +117,38 @@ export function ResourceManager(props: ResourceManagerProps) {
 
   const needs = useMemo(() => new Set(fields.map((f) => f.type)), [fields]);
   const opts = useHrOptions({
-    employees: needs.has("employee"), jobs: needs.has("job"), cycles: needs.has("cycle"), departments: needs.has("department"),
+    employees: fields.some(f=>f.type==="employee" && (!scoped || f.name!=="employee_id")), jobs: needs.has("job"), cycles: needs.has("cycle"), departments: needs.has("department"),
   });
 
-  const scopeKey = JSON.stringify(scope ?? {});
+  const scopeKey = JSON.stringify(scoped ? {...scope,employee_id:scoped.id} : scope ?? {});
   const load = useCallback(async () => {
     const qs = new URLSearchParams(JSON.parse(scopeKey)).toString();
-    const res = await fetch(`/api/hrms/records/${resource}${qs ? `?${qs}` : ""}`);
-    const json = await res.json();
-    if (!res.ok) toast.error(json.error ?? "Failed to load");
-    setRows(json.records ?? []);
-    if (json.me) setMe(json.me);
-    setLoading(false);
+    setFailure("");
+    try {
+      const res = await fetch(`/api/hrms/records/${resource}${qs ? `?${qs}` : ""}`);
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Failed to load");
+      const target = JSON.parse(scopeKey).employee_id;
+      if (target && (!json.me?.isHR || json.records.some((row:Row)=>row.employee_id!==target)))
+        throw new Error("Unable to verify employee records.");
+      setRows(json.records ?? []);
+      if (json.me) setMe(json.me);
+    } catch (e) {
+      setFailure((e as Error).message);
+    } finally {setLoading(false);}
   }, [resource, scopeKey]);
 
   useEffect(() => { load(); }, [load]);
 
-  const visibleFields = fields.filter((f) => !f.hrOnly || me.isHR);
+  const targetEmployee = scoped?.id || form.employee_id || me.employeeId;
+  const visibleFields = fields.filter((f) => {
+    if (resource==="wfh-requests" && f.name==="cut_percent") return !!me.canDecide && targetEmployee!==me.employeeId;
+    if(resource==="exits" && (f.name==="fnf_amount" || f.name==="fnf_status") && targetEmployee===me.employeeId && me.employeeId)return false;
+    if (resource==="exits" && editing?.status==="completed" &&
+        (["exit_type","resignation_date","last_working_day","status","employee_id"].includes(f.name) ||
+        (editing.fnf_status==="settled" && ["fnf_status","fnf_amount"].includes(f.name)))) return false;
+    return (!f.hrOnly || me.isHR) && (!scoped || f.name!=="employee_id");
+  });
   const canCreate = props.canCreate ? props.canCreate(me) : true;
 
   function openForm(row: Row | null) {
@@ -136,6 +157,7 @@ export function ResourceManager(props: ResourceManagerProps) {
       initial[f.name] = row ? row[f.name] ?? "" : f.defaultValue ?? (f.type === "checkbox" ? false : "");
     }
     if (!row && scope) Object.assign(initial, scope);
+    if (!row && scoped && resource==="assets") initial.status="assigned";
     setForm(initial);
     setEditing(row ?? {});
   }
@@ -145,16 +167,32 @@ export function ResourceManager(props: ResourceManagerProps) {
     try {
       const isNew = !editing?.id;
       const payload: Row = {};
-      for (const f of visibleFields) payload[f.name] = form[f.name];
-      if (isNew && scope) Object.assign(payload, scope);
-      const res = await fetch(`/api/hrms/records/${resource}${isNew ? "" : `/${editing!.id}`}`, {
+      for (const f of visibleFields) {
+        if (resource==="exits" && editing?.status==="completed" && editing.fnf_status==="settled" &&
+            form[f.name] === (editing[f.name] ?? "")) continue;
+        payload[f.name] = form[f.name];
+      }
+      if (!isNew && !Object.keys(payload).length) {
+        toast.info("No changes made");
+        setEditing(null);
+        return;
+      }
+      if (isNew) Object.assign(payload, JSON.parse(scopeKey));
+      if (scoped && resource==="assets" && payload.status==="available") {
+        if(isNew) throw new Error("Choose Assigned to issue an asset to this employee.");
+        if(!window.confirm("Return this asset to inventory and clear its assignment?")) return;
+        payload.employee_id=null;
+        payload.assigned_on=null;
+      }
+      const res = await saveWithPayrollWarning(`/api/hrms/records/${resource}${isNew ? "" : `/${editing!.id}`}`, {
         method: isNew ? "POST" : "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Save failed");
-      toast.success(`${singular} ${isNew ? "created" : "updated"}`);
+      if (json.unchanged) toast.info("No changes made");
+      else toast.success(`${singular} ${isNew ? "created" : "updated"}`);
       setEditing(null);
       load();
     } catch (e) {
@@ -165,19 +203,20 @@ export function ResourceManager(props: ResourceManagerProps) {
   }
 
   const patch = useCallback(async (row: Row, data: Row) => {
-    const res = await fetch(`/api/hrms/records/${resource}/${row.id}`, {
+    const res = await saveWithPayrollWarning(`/api/hrms/records/${resource}/${row.id}`, {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data),
     });
     const json = await res.json();
-    if (!res.ok) { toast.error(json.error ?? "Update failed"); return; }
-    setRows((rs) => rs.map((r) => (r.id === row.id ? json.record : r)));
+    if (!res.ok) { toast.error(json.error ?? "Update failed"); return false; }
+    setRows((rs) => rs.map((r) => (r.id === row.id ? (r.prior_exit ? {...json.record, prior_exit:r.prior_exit} : json.record) : r)));
   }, [resource]);
 
   async function runAction(a: ActionDef, row: Row) {
     if (a.confirm && !window.confirm(a.confirm)) return;
     const data = typeof a.patch === "function" ? a.patch(row) : a.patch;
     if (!data) return;
-    await patch(row, data);
+    if (await patch(row, data) === false) return;
+    if (resource==="comp-offs") scoped?.refreshBalances();
     toast.success(`${singular} updated`);
   }
 
@@ -208,11 +247,13 @@ export function ResourceManager(props: ResourceManagerProps) {
     }
   }
 
+  if (failure) return <div role="alert">{failure} <Button variant="outline" onClick={load}>Retry</Button></div>;
+  if (scoped && loading) return <p role="status">Loading records…</p>;
   return (
     <div className="space-y-4">
       <PageHeader
         title={title}
-        subtitle={subtitle}
+        subtitle={scoped ? "Records for "+scoped.name : subtitle}
         actions={canCreate && (
           <Button size="sm" onClick={() => openForm(null)}>
             <Plus className="h-4 w-4 mr-1.5" />New {singular}
@@ -254,8 +295,8 @@ export function ResourceManager(props: ResourceManagerProps) {
       ) : (
         <div className="rounded-xl border bg-card overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
+            <table className={cn("w-full text-sm", scoped && "max-sm:block max-sm:[&_tbody]:block max-sm:[&_tr]:block max-sm:[&_td]:block")}>
+              <thead className={scoped?"max-sm:sr-only":undefined}>
                 <tr className="border-b bg-muted/40">
                   {columns.map((c) => (
                     <th key={c.key} className={cn("text-left px-4 py-2.5 text-xs font-medium text-muted-foreground uppercase tracking-wide", c.className)}>{c.label}</th>
@@ -270,11 +311,14 @@ export function ResourceManager(props: ResourceManagerProps) {
                   <tr key={row.id} className="border-b last:border-0 hover:bg-muted/30">
                     {columns.map((c) => (
                       <td key={c.key} className={cn("px-4 py-2.5", c.className)}>
-                        {c.render ? c.render(row) : (row[c.key] ?? "—")}
+                        {scoped && <span className="block sm:hidden text-xs text-muted-foreground mb-1">{c.label}</span>}
+                        {c.key==="employee" && row.employee_id && me.isHR && !scoped
+                          ? <EmployeeName id={row.employee_id} resource={resource}>{empName(row)}</EmployeeName>
+                          : c.render ? c.render(row) : (row[c.key] ?? "—")}
                       </td>
                     ))}
                     <td className="px-4 py-2.5">
-                      <div className="flex items-center justify-end gap-1.5">
+                      <div className="flex items-center justify-end gap-1.5 flex-wrap">
                         {actions.filter((a) => a.show(row, me)).map((a) => (
                           <Button key={a.label} size="sm" variant={a.variant ?? "outline"} className="h-7 text-xs" onClick={() => runAction(a, row)}>
                             {a.label}
@@ -303,7 +347,7 @@ export function ResourceManager(props: ResourceManagerProps) {
       <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{editing?.id ? `Edit ${singular}` : `New ${singular}`}</DialogTitle>
+            <DialogTitle>{editing?.id ? `Edit ${singular}` : `New ${singular}`}{scoped && " · "+scoped.name}</DialogTitle>
           </DialogHeader>
           <div className="grid gap-3 py-2">
             {visibleFields.map((f) => (

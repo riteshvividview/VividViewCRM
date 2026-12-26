@@ -1,5 +1,7 @@
 "use client";
 
+import { useEmployeeScope } from "@/components/hrms/employee-scope";
+
 import { useEffect, useState } from "react";
 import { Loader2, Printer } from "@/components/shared/fa-icons";
 import { ResourceManager, StatusPill, fmtINR, empName } from "@/components/hrms/resource-manager";
@@ -22,6 +24,7 @@ const FY_OPTIONS = [0, -1, -2].map((o) => {
 type Statement = Record<string, any>;
 
 function TaxStatement() {
+  const employeeId=useEmployeeScope()?.id;
   const [fy, setFy] = useState(currentFY());
   const [data, setData] = useState<Statement | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -29,12 +32,12 @@ function TaxStatement() {
   useEffect(() => {
     setData(null);
     setError(null);
-    fetch(`/api/hrms/payroll/tax-statement?fy=${fy}`).then(async (r) => {
+    fetch(`/api/hrms/payroll/tax-statement?fy=${fy}${employeeId?"&employee_id="+encodeURIComponent(employeeId):""}`).then(async (r) => {
       const json = await r.json();
       if (!r.ok) setError(json.error ?? "Failed to load");
       else setData(json);
     });
-  }, [fy]);
+  }, [fy,employeeId]);
 
   const t = data?.totals ?? {};
   return (

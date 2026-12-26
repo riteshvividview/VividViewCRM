@@ -1,102 +1,34 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { createServerClient } from "@supabase/ssr";
-import { createClient as createAdminClient } from "@supabase/supabase-js";
-import { cookies } from "next/headers";
-import { isComingSoonApp } from "@/lib/rbac/modules";
-import { getAuthContext, isHR, istToday, writeAuditLog } from "../../attendance/_lib/helpers";
+import { adminClient, getAuthContext, isHR, writeAuditLog } from "../../attendance/_lib/helpers";
 
-function adminClient() {
-  return createAdminClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { autoRefreshToken: false, persistSession: false } }
-  );
+type Params = { params: Promise<{ id: string }> };
+async function lifecycle(request:NextRequest, {params}:Params, left:boolean) {
+  const ctx = await getAuthContext();
+  if (!ctx || !isHR(ctx.role)) return NextResponse.json({error:"Forbidden"},{status:403});
+  const {id} = await params;
+  const body=await request.json().catch(()=>null);
+  const action=left?"left":body?.action;
+  if (!["revive","rehire","inactive","left","correct"].includes(action)||!body)
+    return NextResponse.json({error:"Enter the departure details or choose a valid action"},{status:400});
+  if(action==="correct" && ctx.role!=="super_admin")return NextResponse.json({error:"Forbidden"},{status:403});
+  const {reason,joined,last_working_day,resignation_date,exit_type,fnf_amount,expected}=body;
+  const extended=["left","rehire","correct"].includes(action);
+  const {error} = await adminClient().rpc(extended?"hr_employment_action":"hr_lifecycle",{
+    ws:ctx.workspaceId, actor:ctx.userId, eid:id, operation:action, patch:{payroll_ack:body.payroll_ack,reason,joined:joined||null,last_working_day,resignation_date,exit_type,fnf_amount,id:body.id,expected}
+  });
+  if (error) return NextResponse.json({error:error.code==="PGRST202"?"Check employee setup 77 and 78.":error.message},{status:409});
+  return NextResponse.json({success:true});
 }
-
-// Marks an employee as having left: status "terminated" with today as the exit date.
-// Their attendance, leave and payslips are kept, and their login is not touched
-// (logins are switched off in User Management only). Setting the status back to
-// Active in "Edit details" undoes it.
-export async function DELETE(
-  _request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const { id } = await params;
-    const cookieStore = await cookies();
-    const supabase = createServerClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      {
-        cookies: {
-          getAll() { return cookieStore.getAll(); },
-          setAll(cookiesToSet) {
-            try {
-              cookiesToSet.forEach(({ name, value, options }) =>
-                cookieStore.set(name, value, options)
-              );
-            } catch {}
-          },
-        },
-      }
-    );
-
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-    const supabaseAdmin = adminClient();
-
-    const { data: callerProfile } = await supabaseAdmin
-      .from("profiles")
-      .select("role, workspace_id")
-      .eq("user_id", user.id)
-      .single();
-
-    if (!callerProfile?.workspace_id || !["super_admin", "hr"].includes(callerProfile.role ?? "") || isComingSoonApp("hrms", callerProfile.role)) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    const { data: employee, error: empFetchError } = await supabaseAdmin
-      .from("hr_employees")
-      .select("id, user_id, workspace_id")
-      .eq("id", id)
-      .single();
-
-    if (empFetchError || !employee) {
-      return NextResponse.json({ error: "Employee not found" }, { status: 404 });
-    }
-    if (employee.workspace_id !== callerProfile.workspace_id) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-    if (employee.user_id === user.id) {
-      return NextResponse.json({ error: "You cannot remove your own employee record" }, { status: 400 });
-    }
-
-    const { error: leftError } = await supabaseAdmin.from("hr_employees")
-      .update({ status: "terminated", date_of_exit: istToday(), updated_at: new Date().toISOString() }).eq("id", id);
-    if (leftError) return NextResponse.json({ error: leftError.message }, { status: 400 });
-
-    await writeAuditLog(supabaseAdmin, callerProfile.workspace_id, {
-      entity_type: "employee", entity_id: id, action: "marked_left", performed_by: user.id,
-    }).catch(() => {});
-
-    return NextResponse.json({ success: true });
-  } catch (err) {
-    console.error("DELETE /api/hrms/employees/[id] error:", err);
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
-  }
-}
-
-// ── Full employee record (incl. salary, statutory & bank details) ─────────────
-// HR/super_admin can read and edit anyone; an employee can read only their own record.
+export function DELETE(request:NextRequest, params:Params) { return lifecycle(request,params,true); }
+export function POST(request:NextRequest, params:Params) { return lifecycle(request,params,false); }
 
 const EMPLOYEE_SELECT =
   "*, hr_departments!department_id(id, name), manager:hr_employees!reporting_manager_id(id, employee_code, full_name, profiles(full_name)), full_name, profiles(full_name, avatar_url, role)";
 
 const EDITABLE_FIELDS = [
-  "employee_code", "attendance_number", "designation", "department_id", "reporting_manager_id", "employment_type", "time_type", "location_exempt", "status",
-  "date_of_joining", "probation_end_date", "date_of_exit", "work_location", "notice_period_days",
+  "employee_code", "attendance_number", "designation", "department_id", "reporting_manager_id", "employment_type", "time_type", "location_exempt",
+  "date_of_joining", "probation_end_date", "work_location", "notice_period_days",
   "date_of_birth", "gender", "phone", "personal_email", "blood_group", "marital_status",
   "current_address", "permanent_address",
   "salary_ctc", "salary_basic", "wfh_cut_percent", "pan_number", "aadhaar_number", "uan_number",
@@ -127,6 +59,22 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     .maybeSingle();
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
   if (!data) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (_request.nextUrl.searchParams.has("settlement") && isHR(ctx.role)) {
+    const db = adminClient();
+    const source = (table:string, fields:string) => db.from(table).select(fields).eq("workspace_id",ctx.workspaceId).eq("employee_id",id);
+    const sources = await Promise.all([
+      source("hr_exits","*").order("created_at",{ascending:false}),
+      source("hr_assets","name").eq("status","assigned"),
+      source("hr_loans","outstanding").eq("status","active"),
+      source("hr_expense_claims","amount,status").in("status",["approved","pending"]).is("payroll_run_id",null),
+      source("hr_leave_payouts","amount").eq("status","pending").is("payroll_run_id",null),
+      source("hr_checklist_items","title,lifecycle_exit_id").eq("kind","offboarding").eq("done",false),
+      source("hr_payslips","net_salary,status,period_from,period_to").order("year",{ascending:false}).order("month",{ascending:false}).limit(1)
+    ]);
+    for (const result of sources) if (result.error) return NextResponse.json({error:result.error.message},{status:400});
+    const [exits,assets,loans,expenses,payouts,tasks,slips] = sources.map(r=>r.data);
+    return NextResponse.json({canSettle:ctx.employeeId!==id,canCorrect:ctx.role==="super_admin" && ctx.employeeId!==id,exits,assets,loans,expenses,payouts,tasks,slip:slips?.[0]});
+  }
   return NextResponse.json({ employee: data, canEdit: isHR(ctx.role), canFill: !isHR(ctx.role) });
 }
 
@@ -187,6 +135,17 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   if (update.employee_code === null) return NextResponse.json({ error: "Employee code is required" }, { status: 400 });
 
   const admin = adminClient();
+  const changes:Record<string,{before:number;after:number}>={};
+  const payFields=["salary_ctc","salary_basic"].filter(key=>key in update);
+  if(payFields.length){
+    const {data:prior,error:readError}=await admin.from("hr_employees").select("salary_ctc,salary_basic")
+      .eq("id",id).eq("workspace_id",ctx.workspaceId).maybeSingle();
+    if(readError || !prior) return NextResponse.json({error:"Could not verify previous salary"},{status:409});
+    for(const key of payFields){
+      const before=Number(prior[key as keyof typeof prior]??0), after=Number(update[key]);
+      if(before!==after) changes[key]={before,after};
+    }
+  }
   // Referenced department/manager must belong to the same workspace.
   if (update.department_id) {
     const { data } = await admin.from("hr_departments").select("id").eq("id", update.department_id).eq("workspace_id", ctx.workspaceId).maybeSingle();
@@ -213,7 +172,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
   await writeAuditLog(admin, ctx.workspaceId, {
     entity_type: "employee", entity_id: id, action: "update",
-    description: `Updated ${Object.keys(update).filter((k) => k !== "updated_at").join(", ")}`,
+    changes,
+    description: Object.keys(changes).length ? "Salary revised" : `Updated ${Object.keys(update).filter(k=>k!=="updated_at").join(", ")}`,
     performed_by: ctx.userId,
   }).catch(() => {});
 

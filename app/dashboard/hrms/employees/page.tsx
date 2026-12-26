@@ -1,4 +1,5 @@
 "use client";
+import { DepartureDialog } from "@/components/hrms/departure-dialog";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -13,7 +14,6 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -53,7 +53,6 @@ export default function EmployeesPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [deptFilter, setDeptFilter] = useState("all");
   const [removeTarget, setRemoveTarget] = useState<Employee | null>(null);
-  const [removing, setRemoving] = useState(false);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [editEmp, setEditEmp] = useState<Record<string, any> | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -94,23 +93,6 @@ export default function EmployeesPage() {
     }
     load();
   }, [reloadKey]);
-
-  async function confirmRemove() {
-    if (!removeTarget) return;
-    setRemoving(true);
-    try {
-      const res = await fetch(`/api/hrms/employees/${removeTarget.id}`, { method: "DELETE" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Could not update the employee");
-      toast.success(`${(removeTarget?.profiles?.full_name ?? removeTarget?.full_name) ?? "Employee"} marked as left`);
-      setEmployees((prev) => prev.map((e) => (e.id === removeTarget.id ? { ...e, status: "terminated" } : e)));
-      setRemoveTarget(null);
-    } catch (e: unknown) {
-      toast.error((e as Error).message ?? "Could not update the employee");
-    } finally {
-      setRemoving(false);
-    }
-  }
 
   const filtered = employees.filter((e) => {
     const name = (e?.profiles?.full_name ?? e?.full_name)?.toLowerCase() ?? "";
@@ -258,12 +240,18 @@ export default function EmployeesPage() {
                             <DropdownMenuItem onClick={() => openEdit(emp.id)}>
                               <Pencil className="h-3.5 w-3.5 mr-2" />Edit details
                             </DropdownMenuItem>
+                            <DropdownMenuItem asChild><Link href={`/dashboard/hrms/employees/${emp.id}?tab=records`}>Employee records</Link></DropdownMenuItem>
+                            <DropdownMenuItem asChild><Link href={`/dashboard/hrms/employees/${emp.id}?tab=exit`}>
+                              {emp.status==="terminated" ? "Revive or rehire" : emp.status==="inactive" ? "Reactivate" : "Employment and exit"}
+                            </Link></DropdownMenuItem>
+                            {emp.status!=="terminated" && emp.status!=="on_notice" && (
                             <DropdownMenuItem
                               className="text-red-600 focus:text-red-600"
                               onClick={() => setRemoveTarget(emp)}
                             >
                               <Trash2 className="h-3.5 w-3.5 mr-2" />Mark as left
                             </DropdownMenuItem>
+                            )}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </td>
@@ -333,36 +321,26 @@ export default function EmployeesPage() {
                     <DropdownMenuItem onClick={() => openEdit(emp.id)}>
                       <Pencil className="h-3.5 w-3.5 mr-2" />Edit details
                     </DropdownMenuItem>
+                    <DropdownMenuItem asChild><Link href={`/dashboard/hrms/employees/${emp.id}?tab=records`}>Employee records</Link></DropdownMenuItem>
+                    <DropdownMenuItem asChild><Link href={`/dashboard/hrms/employees/${emp.id}?tab=exit`}>
+                      {emp.status==="terminated" ? "Revive or rehire" : emp.status==="inactive" ? "Reactivate" : "Employment and exit"}
+                    </Link></DropdownMenuItem>
+                    {emp.status!=="terminated" && emp.status!=="on_notice" && (
                     <DropdownMenuItem
                       className="text-red-600 focus:text-red-600"
                       onClick={() => setRemoveTarget(emp)}
                     >
                       <Trash2 className="h-3.5 w-3.5 mr-2" />Mark as left
                     </DropdownMenuItem>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
             ))}
       </div>
 
-      {/* Remove confirm dialog */}
-      <Dialog open={!!removeTarget} onOpenChange={(o) => { if (!o && !removing) setRemoveTarget(null); }}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Mark as left?</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">{(removeTarget?.profiles?.full_name ?? removeTarget?.full_name) ?? "this employee"}</span> will no longer be counted in HRMS from today. Their attendance, leave and payslips are kept, and their login still works. To switch off the login, use User Management.
-          </p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRemoveTarget(null)} disabled={removing}>Cancel</Button>
-            <Button variant="destructive" onClick={confirmRemove} disabled={removing}>
-              {removing ? "Saving…" : "Mark as left"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
+      {removeTarget && <DepartureDialog id={removeTarget.id} name={removeTarget.profiles?.full_name??removeTarget.full_name??"Employee"}
+        close={()=>setRemoveTarget(null)} onSaved={()=>{setRemoveTarget(null);setReloadKey(k=>k+1)}} />}
       <EmployeeEditDialog
         employee={editEmp}
         open={!!editEmp}

@@ -1,8 +1,10 @@
+import {payrollLock} from "../../../attendance/_lib/payroll-lock";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, isHR } from "../../../attendance/_lib/helpers";
 import { RESOURCES } from "../../_config";
-import { pickFields, resourceOff } from "../../_lib";
+import { pickFields, resourceOff, validEmployeeLinks } from "../../_lib";
+import { settledExitNotes } from "../../settled-exit";
 import { notifyUpdated } from "../../_notify";
 
 type Params = { params: Promise<{ resource: string; id: string }> };
@@ -40,7 +42,9 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   if ("error" in r) return r.error;
   const { cfg, ctx, admin, existing, isOwner, hr } = r;
 
-  const body = await request.json().catch(() => ({}));
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    return NextResponse.json({error:"Expected a record update"},{status:400});
   let update: Record<string, unknown>;
 
   if (hr) {
@@ -57,9 +61,17 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     }
   }
 
-  if (Object.keys(update).length === 0) return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
+  const settledExit = resource === "exits" && existing.status === "completed" && existing.fnf_status === "settled";
+  const unchangedExit = settledExit && hr && Object.keys(body).length === 0;
+  if (!unchangedExit && Object.keys(update).length === 0) return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
+
+  if(!await validEmployeeLinks(admin,ctx.workspaceId,update))
+    return NextResponse.json({error:"Employee not found in this workspace"},{status:400});
 
   if (resource === "wfh-requests") {
+    if(("status" in update || "cut_percent" in update || existing.status!=="pending") &&
+       (ctx.role!=="super_admin" || (ctx.employeeId && [existing.employee_id,update.employee_id].includes(ctx.employeeId))))
+      return NextResponse.json({error:"Another super admin must decide this request."},{status:403});
     if (update.cut_percent != null && (!(Number(update.cut_percent) >= 0) || Number(update.cut_percent) > 100)) {
       return NextResponse.json({ error: "The pay cut must be between 0 and 100%" }, { status: 400 });
     }
@@ -68,6 +80,13 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   }
 
   // A decided comp-off is final (its days are already credited to the leave balance).
+  if(resource==="wfh-requests"){ const blocked=await payrollLock(admin,ctx.workspaceId,existing.employee_id,existing.from_date,existing.to_date); if(blocked)return blocked; }
+  if(resource==="wfh-requests" && (update.from_date||update.to_date||update.employee_id)){
+    const blocked=await payrollLock(admin,ctx.workspaceId,update.employee_id??existing.employee_id,update.from_date??existing.from_date,update.to_date??existing.to_date);
+    if(blocked)return blocked;
+  }
+  if(resource==="checklists" && existing.lifecycle_exit_id && ((update.employee_id && update.employee_id!==existing.employee_id)||(update.kind && update.kind!==existing.kind)))
+    return NextResponse.json({error:"Linked tasks must stay with their exit"},{status:409});
   if (resource === "comp-offs" && existing.status !== "pending" && "status" in update && update.status !== existing.status) {
     return NextResponse.json({ error: "This comp-off has already been decided" }, { status: 409 });
   }
@@ -79,11 +98,25 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   if ("done" in update) update.done_at = update.done ? new Date().toISOString() : null;
   update.updated_at = new Date().toISOString();
 
-  const { data, error } = await admin
-    .from(cfg.table)
-    .update(update)
-    .eq("id", id)
-    .eq("workspace_id", ctx.workspaceId)
+  if (["expenses","loans"].includes(resource) && existing.payroll_run_id)
+    return NextResponse.json({error:"This item has already been included in payroll"},{status:409});
+  if(resource==="exits" && existing.status==="completed" &&
+    ["exit_type","last_working_day","resignation_date"].some(key=>key in update && (update[key]||null)!==(existing[key]||null)))
+    return NextResponse.json({error:"Use Correct completed exit in the employee profile."},{status:409});
+  if (resource === "exits" && update.employee_id && update.employee_id !== existing.employee_id)
+    return NextResponse.json({error:"An exit cannot be transferred to another employee"},{status:400});
+  if (settledExit) {
+    const notes = settledExitNotes(existing, update);
+    if (!notes) return NextResponse.json({error:"Settlement already recorded. Use Correct completed exit for changes."},{status:409});
+    if (!Object.keys(notes).length)
+      return NextResponse.json({record:existing, unchanged:true, message:"No changes made"});
+    update = notes;
+  }
+  const { data, error } = await (resource === "exits"
+    ? admin.rpc("hr_lifecycle",{ws:ctx.workspaceId,actor:ctx.userId,eid:existing.employee_id,operation:"edit",xid:id,patch:{...update,payroll_ack:hr?body.payroll_ack:undefined,expected:existing.status}})
+    : resource==="wfh-requests" ? admin.from(cfg.table).update(update).eq("id",id).eq("workspace_id",ctx.workspaceId).eq("status",existing.status)
+    : resource==="expenses" ? admin.from(cfg.table).update(update).eq("id",id).eq("workspace_id",ctx.workspaceId).is("payroll_run_id",null)
+    : admin.from(cfg.table).update(update).eq("id",id).eq("workspace_id",ctx.workspaceId))
     .select(cfg.select)
     .single();
 
@@ -97,6 +130,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     // A corrected declaration goes back to HR for verification.
     await admin.from(cfg.table).update({ status: "submitted" }).eq("id", id);
   }
+  if (!hr && resource === "exits") Reflect.deleteProperty(data,"exit_interview_notes");
   await notifyUpdated(admin, ctx, resource, existing, data as unknown as Record<string, unknown>).catch(() => {});
   return NextResponse.json({ record: data });
 }
@@ -132,10 +166,21 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
   const { cfg, ctx, admin, existing, isOwner, hr } = r;
 
   const gate = cfg.ownerEditableWhen;
+  if (resource === "exits" && existing.status !== "requested") return NextResponse.json({error:"Decided exits are retained for employment history"},{status:409});
+  if(resource==="wfh-requests" && existing.status==="approved")
+    return NextResponse.json({error:"Approved WFH requests are retained for payroll."},{status:409});
+  if (resource === "expenses" && existing.payroll_run_id)
+    return NextResponse.json({error:"This claim is already included in payroll"},{status:409});
   const ownerMayDelete = isOwner && cfg.create === "any" && (!gate || gate.values.includes(existing[gate.field]));
   if (!hr && !ownerMayDelete) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  const { error } = await admin.from(cfg.table).delete().eq("id", id).eq("workspace_id", ctx.workspaceId);
+  let removal = admin.from(cfg.table).delete().eq("id", id).eq("workspace_id", ctx.workspaceId);
+  if(resource==="wfh-requests"){ const blocked=await payrollLock(admin,ctx.workspaceId,existing.employee_id,existing.from_date,existing.to_date); if(blocked)return blocked; }
+  if(resource==="wfh-requests") removal=removal.eq("status",existing.status);
+  if(resource==="expenses") removal=removal.is("payroll_run_id",null);
+  if (resource === "exits") removal = removal.eq("status","requested");
+  const { error } = await removal.select("id").single();
+  if(resource==="exits" && error?.code==="23503")return NextResponse.json({error:"This exit has linked records. Review its offboarding tasks before removing it."},{status:409});
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
   return NextResponse.json({ ok: true });
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { useEmployeeScope } from "@/components/hrms/employee-scope";
+
 import { Star } from "@/components/shared/fa-icons";
 import { ResourceManager, StatusPill, fmtDate, empName, type Row, type Me } from "@/components/hrms/resource-manager";
 
@@ -12,6 +14,7 @@ const isWriter = (r: Row, me: Me) =>
   r.status === "pending" && (r.reviewer_employee_id === me.employeeId || (r.review_type === "self" && r.employee_id === me.employeeId));
 
 export default function ReviewsPage() {
+  const person=useEmployeeScope();
   return (
     <div className="space-y-10">
       <ResourceManager
@@ -47,7 +50,7 @@ export default function ReviewsPage() {
         ]}
       />
 
-      <ResourceManager
+      {!person && <ResourceManager
         resource="review-cycles"
         title="Review Cycles"
         subtitle="Quarterly, half-yearly or annual appraisal windows"
@@ -65,7 +68,7 @@ export default function ReviewsPage() {
           { key: "end_date", label: "End", render: (r) => fmtDate(r.end_date) },
           { key: "status", label: "Status", render: (r) => <StatusPill value={r.status} /> },
         ]}
-      />
+      />}
     </div>
   );
 }

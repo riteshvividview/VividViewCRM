@@ -25,13 +25,14 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => ({}));
   const month = Number(body.month);
   const year = Number(body.year);
-  if (!(month >= 1 && month <= 12) || !(year >= 2000 && year <= 2100)) {
+  if (!Number.isInteger(month) || !Number.isInteger(year) || !(month >= 1 && month <= 12) || !(year >= 2000 && year <= 2100)) {
     return NextResponse.json({ error: "Invalid month/year" }, { status: 400 });
   }
 
   const admin = adminClient();
-  const { data: existing } = await admin.from("hr_payroll_runs").select("id")
+  const { data: existing, error: lookupError } = await admin.from("hr_payroll_runs").select("id")
     .eq("workspace_id", ctx.workspaceId).eq("month", month).eq("year", year).maybeSingle();
+  if (lookupError) return NextResponse.json({error:lookupError.message},{status:400});
   if (existing) return NextResponse.json({ error: "A payroll run for this month already exists" }, { status: 409 });
 
   const { data, error } = await admin.from("hr_payroll_runs")

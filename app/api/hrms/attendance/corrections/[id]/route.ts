@@ -1,3 +1,4 @@
+import {payrollLock} from "../../_lib/payroll-lock";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { NO_SHIFT, adminClient, getActiveShifts, getAuthContext, isHR, isMonthClosed, istDateTimeToISO, writeAuditLog } from "../../_lib/helpers";
@@ -87,6 +88,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     return NextResponse.json({ correction: data });
   }
 
+  { const blocked=await payrollLock(admin,ctx.workspaceId,correction.employee_id,correction.date); if(blocked)return blocked; }
   // action === "approve"
   if (await isMonthClosed(admin, ctx.workspaceId, correction.date)) {
     return NextResponse.json({ error: "This month has been closed for payroll processing. Reopen it before approving corrections." }, { status: 409 });

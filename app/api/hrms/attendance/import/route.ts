@@ -1,3 +1,4 @@
+import {approvedDates} from "../_lib/payroll-lock";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import * as XLSX from "xlsx";
@@ -166,19 +167,28 @@ export async function POST(request: NextRequest) {
     const minDate = dates.reduce((a, b) => (a < b ? a : b));
     const maxDate = dates.reduce((a, b) => (a > b ? a : b));
 
-    const { data: existingRows } = await admin
-      .from("hr_attendance")
-      .select("employee_id, date, is_regularized")
-      .eq("workspace_id", ctx.workspaceId)
-      .in("employee_id", employeeIds)
-      .gte("date", minDate)
-      .lte("date", maxDate);
-    const existingByKey = new Map((existingRows ?? []).map((r) => [`${r.employee_id}_${r.date}`, r]));
+    const locked=await approvedDates(admin,ctx.workspaceId,minDate,maxDate);
+    const existingByKey = new Map<string,{is_regularized:boolean|null}>();
+    for(let i=0;i<employeeIds.length;i+=100){
+      for(let offset=0;;offset+=500){
+        const { data, error } = await admin.from("hr_attendance")
+          .select("employee_id,date,is_regularized").eq("workspace_id",ctx.workspaceId)
+          .in("employee_id",employeeIds.slice(i,i+100)).gte("date",minDate).lte("date",maxDate)
+          .order("id").range(offset,offset+499);
+        if(error||!data)return NextResponse.json({error:"Could not verify attendance locks. No attendance imported."},{status:503});
+        for(const r of data)existingByKey.set(r.employee_id+"_"+r.date,r);
+        if(data.length<500)break;
+      }
+    }
 
     const nowISO = new Date().toISOString();
     for (const p of parsed) {
       const key = `${p.employeeId}_${p.date}`;
       const existing = existingByKey.get(key);
+      if(locked(p.employeeId,p.date)){
+        results.push({row:p.rowNum,employee_code:p.employeeCode,date:p.date,status:"skipped",message:"Approved payroll covers this day"});
+        continue;
+      }
       if (existing?.is_regularized) {
         results.push({ row: p.rowNum, employee_code: p.employeeCode, date: p.date, status: "skipped", message: "Record is locked by an HR-approved correction" });
         continue;

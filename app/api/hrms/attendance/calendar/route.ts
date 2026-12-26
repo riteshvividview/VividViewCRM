@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
   const [attendanceRes, holidaysRes, leavesRes, assignmentsRes, defaultShift, { data: person }] = await Promise.all([
     admin.from("hr_attendance").select("*").eq("workspace_id", ctx.workspaceId).eq("employee_id", employeeId).gte("date", monthStart).lte("date", monthEnd),
     admin.from("hr_holidays").select("date, name, department_ids").neq("holiday_type", "optional").eq("workspace_id", ctx.workspaceId).gte("date", monthStart).lte("date", monthEnd),
-    admin.from("hr_leave_applications").select("from_date, to_date").eq("workspace_id", ctx.workspaceId).eq("employee_id", employeeId).eq("status", "approved").or(REAL_LEAVE).lte("from_date", monthEnd).gte("to_date", monthStart),
+    admin.from("hr_leave_applications").select("from_date, to_date, is_half_day").eq("workspace_id", ctx.workspaceId).eq("employee_id", employeeId).eq("status", "approved").or(REAL_LEAVE).lte("from_date", monthEnd).gte("to_date", monthStart),
     admin.from("hr_shift_assignments").select("effective_from, effective_to, hr_shifts(*)").eq("workspace_id", ctx.workspaceId).eq("employee_id", employeeId).lte("effective_from", monthEnd).or(`effective_to.is.null,effective_to.gte.${monthStart}`).order("effective_from", { ascending: true }),
     getDefaultShift(admin, ctx.workspaceId),
     admin.from("hr_employees").select("time_type, employment_type").eq("id", employeeId).maybeSingle(),
@@ -84,11 +84,14 @@ export async function GET(request: NextRequest) {
     );
     const onLeave = leaves.some((l) => l.from_date <= dateStr && l.to_date >= dateStr);
 
-    const found = attendance?.status ?? noPunchStatus({ isHoliday: isHolidayDay, isWeekend: isWeekendDay, isOnLeave: onLeave });
+    const coveredAbsence = attendance?.status === "absent" && !isHolidayDay && !isWeekendDay &&
+      leaves.some(l => !l.is_half_day && l.from_date <= dateStr && l.to_date >= dateStr);
+    const found = coveredAbsence ? "on_leave" : attendance?.status ?? noPunchStatus({ isHoliday: isHolidayDay, isWeekend: isWeekendDay, isOnLeave: onLeave });
     const status = noTimings && ["absent", "half_day", "late"].includes(found) ? NO_TIMINGS : found;
 
     days.push({
       date: dateStr,
+      recorded: !!attendance,
       status,
       check_in: attendance?.check_in ?? null,
       check_out: attendance?.check_out ?? null,

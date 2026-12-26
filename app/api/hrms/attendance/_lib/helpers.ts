@@ -73,7 +73,8 @@ export function isHR(role: string): boolean {
 
 /** The workspace's monthly cycle and new-joiner rule. Calendar months until a super admin sets one. */
 export async function getCycleRules(admin: SupabaseClient, workspaceId: string): Promise<CycleRules> {
-  const { data } = await admin.from("hr_payroll_settings").select("*").eq("workspace_id", workspaceId).maybeSingle();
+  const { data, error } = await admin.from("hr_payroll_settings").select("*").eq("workspace_id", workspaceId).maybeSingle();
+  if (error) throw new Error(error.message);
   return {
     startDay: Number(data?.cycle_start_day ?? DEFAULT_CYCLE.startDay),
     joinerDays: Number(data?.joiner_cutoff_days ?? DEFAULT_CYCLE.joinerDays),
@@ -184,13 +185,14 @@ export interface Shift {
 }
 
 export async function getDefaultShift(admin: SupabaseClient, workspaceId: string): Promise<Shift | null> {
-  const { data } = await admin
+  const { data, error } = await admin
     .from("hr_shifts")
     .select("*")
     .eq("workspace_id", workspaceId)
     .eq("is_default", true)
     .eq("status", "active")
     .maybeSingle();
+  if (error) throw new Error(error.message);
   return (data as Shift) ?? null;
 }
 
@@ -205,7 +207,8 @@ export async function getActiveShifts(admin: SupabaseClient, workspaceId: string
 }
 
 export async function getShiftById(admin: SupabaseClient, shiftId: string): Promise<Shift | null> {
-  const { data } = await admin.from("hr_shifts").select("*").eq("id", shiftId).maybeSingle();
+  const { data, error } = await admin.from("hr_shifts").select("*").eq("id", shiftId).maybeSingle();
+  if (error) throw new Error(error.message);
   return (data as Shift) ?? null;
 }
 
@@ -311,13 +314,14 @@ export async function isMonthClosed(
   dateStr: string
 ): Promise<boolean> {
   const { year, month } = cycleOf(dateStr, (await getCycleRules(admin, workspaceId)).startDay);
-  const { data } = await admin
+  const { data, error } = await admin
     .from("hr_attendance_monthly_closures")
     .select("status")
     .eq("workspace_id", workspaceId)
     .eq("year", year)
     .eq("month", month)
     .maybeSingle();
+  if(error)throw new Error("Cannot verify attendance closure");
   return data?.status === "closed";
 }
 

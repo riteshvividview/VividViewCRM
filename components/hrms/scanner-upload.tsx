@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { nextDay } from "@/lib/hrms/cycle";
 import { toast } from "sonner";
 
-interface Result { scans: number; new_scans: number; days: number; skipped_days: number; unreadable: number; unknown: { pin: string; scans: number }[] }
+interface Result { scans: number; new_scans: number; days: number; skipped_days: number; protected_dates?:string[]; unreadable: number; unknown: { pin: string; scans: number }[] }
 
 /** Adds attendance from the log saved on a USB stick at the scanner. */
 export function ScannerUpload({ device, onClose }: { device: { id: string; device_name: string }; onClose: (changed: boolean) => void }) {
@@ -42,7 +42,8 @@ export function ScannerUpload({ device, onClose }: { device: { id: string; devic
         {result ? (
           <div className="space-y-3 text-sm">
             <p><strong>{result.scans}</strong> scans read, <strong>{result.new_scans}</strong> of them new. <strong>{result.days}</strong> attendance days saved.</p>
-            {result.skipped_days > 0 && <p className="text-muted-foreground">{result.skipped_days} days were left as they are, because HR corrected them or the month is closed.</p>}
+            {result.skipped_days > 0 && <p className="text-muted-foreground">{result.skipped_days} days were left as they are, because of corrections, attendance closure or approved payroll.</p>}
+            {!!result.protected_dates?.length&&<p className="text-amber-700">Approved payroll · raw scans retained for {result.protected_dates.join(", ")}</p>}
             {result.unreadable > 0 && <p className="text-muted-foreground">{result.unreadable} lines could not be read.</p>}
             {result.unknown.length > 0 && (
               <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">

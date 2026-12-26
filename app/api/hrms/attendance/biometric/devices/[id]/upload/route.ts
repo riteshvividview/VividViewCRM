@@ -39,12 +39,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   };
   try {
     const result = await ingestPunches(admin, ctx.workspaceId, id, punches, ctx.userId);
-    const status = result.unknown.length ? "partial" : "success";
+    const status = result.unknown.length || result.skipped_approved_payroll ? "partial" : "success";
     await Promise.all([
       log({
         status, records_fetched: result.scans, records_created: result.new_scans, records_updated: result.days,
         records_failed: unreadable + result.unknown.reduce((s, u) => s + u.scans, 0),
-        error_message: result.unknown.length ? `No employee for scanner IDs ${result.unknown.map((u) => u.pin).join(", ")}` : null,
+        error_message: [result.unknown.length ? `No employee for scanner IDs ${result.unknown.map((u) => u.pin).join(", ")}` : null, result.skipped_approved_payroll ? result.skipped_approved_payroll+" employee days retained as raw scans only due to approved payroll · "+result.protected_dates.slice(0,12).join(", ")+(result.protected_dates.length>12?" …":"") : null].filter(Boolean).join(" · ") || null,
       }),
       stamp(status),
       writeAuditLog(admin, ctx.workspaceId, {

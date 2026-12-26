@@ -1,3 +1,4 @@
+import {readPages} from "@/app/api/hrms/attendance/_lib/pages";
 import { NOT_FREELANCER, hasNoTimings } from "@/lib/hrms/people";
 import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -5,6 +6,7 @@ import { getCycleRules, getDefaultShift, isDayOff, noPunchStatus, istToday, type
 import { cycleRange, nextDay } from "@/lib/hrms/cycle";
 
 export interface MonthlyReportFilter {
+  periods?: Record<string,{from:string;to:string}[]>;
   departmentId?: string | null;
   employeeIds?: string[] | null;
   /** Also list people who don't have to clock in. Naming someone in employeeIds always includes them. */
@@ -16,6 +18,9 @@ export interface DayRecord {
   late_minutes: number;
   is_regularized: boolean;
   is_unpaid_leave: boolean;
+  scheduled: boolean; missing: boolean;
+  leaveDays: number; wfhDays: number;
+  absenceDays: number; unpaidDays: number;
 }
 
 export interface EmployeeMonthlyReport {
@@ -29,6 +34,8 @@ export interface EmployeeMonthlyReport {
   counts: Record<string, number>;
   /** dateStr -> day status/late info, only for days up to today (future days are omitted). */
   daily: Record<string, DayRecord>;
+  leaveConflicts: string[];
+  unresolvedLeave: string[];
   working_days: number;
   present_days: number;
   attendance_percentage: number;
@@ -70,24 +77,26 @@ export async function computeMonthlyReports(
   if (filter.departmentId) employeeQuery = employeeQuery.eq("department_id", filter.departmentId);
   if (filter.employeeIds) employeeQuery = employeeQuery.in("id", filter.employeeIds);
 
-  const { data: found } = await employeeQuery;
+  const { data: found, error } = await employeeQuery;
+  if (error) throw new Error(error.message);
   const employees = (found ?? []).filter((e) => filter.includeNoTimings || filter.employeeIds || !hasNoTimings(e));
   if ( employees.length === 0) return [];
 
   const employeeIds = employees.map((e) => e.id);
 
   const [attendanceRes, holidaysRes, leavesRes, assignmentsRes, defaultShift] = await Promise.all([
-    admin.from("hr_attendance").select("employee_id, date, status, work_minutes, overtime_minutes, late_minutes, is_regularized").eq("workspace_id", workspaceId).gte("date", monthStart).lte("date", monthEnd).in("employee_id", employeeIds),
-    admin.from("hr_holidays").select("date, department_ids").neq("holiday_type", "optional").eq("workspace_id", workspaceId).gte("date", monthStart).lte("date", monthEnd),
-    admin.from("hr_leave_applications").select("*, hr_leave_types(is_paid)").eq("workspace_id", workspaceId).eq("status", "approved").or(REAL_LEAVE).lte("from_date", monthEnd).gte("to_date", monthStart).in("employee_id", employeeIds),
-    admin.from("hr_shift_assignments").select("employee_id, effective_from, effective_to, hr_shifts(*)").eq("workspace_id", workspaceId).lte("effective_from", monthEnd).or(`effective_to.is.null,effective_to.gte.${monthStart}`).in("employee_id", employeeIds).order("effective_from", { ascending: true }),
+    readPages(()=>admin.from("hr_attendance").select("employee_id, date, status, work_mode, check_in, check_out, work_minutes, overtime_minutes, late_minutes, is_regularized").eq("workspace_id", workspaceId).gte("date", monthStart).lte("date", monthEnd).in("employee_id", employeeIds)),
+    readPages(()=>admin.from("hr_holidays").select("date, department_ids").neq("holiday_type", "optional").eq("workspace_id", workspaceId).gte("date", monthStart).lte("date", monthEnd)),
+    readPages(()=>admin.from("hr_leave_applications").select("*, hr_leave_types(is_paid)").eq("workspace_id", workspaceId).eq("status", "approved").or(REAL_LEAVE).lte("from_date", monthEnd).gte("to_date", monthStart).in("employee_id", employeeIds)),
+    readPages(()=>admin.from("hr_shift_assignments").select("employee_id, effective_from, effective_to, hr_shifts(*)").eq("workspace_id", workspaceId).lte("effective_from", monthEnd).or(`effective_to.is.null,effective_to.gte.${monthStart}`).in("employee_id", employeeIds).order("effective_from", { ascending: true })),
     getDefaultShift(admin, workspaceId),
   ]);
 
-  const attendanceByEmployee = new Map<string, Map<string, { status: string; work_minutes: number; overtime_minutes: number; late_minutes: number; is_regularized: boolean }>>();
+
+  const attendanceByEmployee = new Map<string, Map<string, { status: string; work_mode:string|null; check_in:string|null; check_out:string|null; work_minutes: number; overtime_minutes: number; late_minutes: number; is_regularized: boolean }>>();
   for (const a of attendanceRes.data ?? []) {
     const map = attendanceByEmployee.get(a.employee_id) ?? new Map();
-    map.set(a.date, { status: a.status, work_minutes: a.work_minutes ?? 0, overtime_minutes: a.overtime_minutes ?? 0, late_minutes: a.late_minutes ?? 0, is_regularized: !!a.is_regularized });
+    map.set(a.date, { status: a.status, work_mode:a.work_mode, check_in:a.check_in, check_out:a.check_out, work_minutes: a.work_minutes ?? 0, overtime_minutes: a.overtime_minutes ?? 0, late_minutes: a.late_minutes ?? 0, is_regularized: !!a.is_regularized });
     attendanceByEmployee.set(a.employee_id, map);
   }
 
@@ -136,13 +145,17 @@ export async function computeMonthlyReports(
     let totalOvertimeMinutes = 0;
     let totalLateMinutes = 0;
     let workingDays = 0;
+    const leaveConflicts: string[] = [];
+    const unresolvedLeave: string[] = [];
     let unpaidLeaveDays = 0;
     let lopDays = 0;
     // Days before joining or after leaving are not absences.
     const start = emp.date_of_joining && emp.date_of_joining > monthStart ? emp.date_of_joining : monthStart;
     const end = emp.date_of_exit && emp.date_of_exit < lastDate ? emp.date_of_exit : lastDate;
 
-    for (let dateStr = start; dateStr <= end; dateStr = nextDay(dateStr)) {
+    const periods=filter.periods?.[emp.id];
+    for (let dateStr = periods ? monthStart : start; dateStr <= (periods ? lastDate : end); dateStr = nextDay(dateStr)) {
+      if(periods && !periods.some(p=>dateStr>=p.from && dateStr<=p.to))continue;
       const attendance = attendanceByDate.get(dateStr);
       const shift = resolveShift(dateStr);
       const isWeekendDay = isDayOff(shift, dateStr);
@@ -150,13 +163,26 @@ export async function computeMonthlyReports(
       const isHolidayDay = holidaysToday.some(
         (h) => !h.department_ids?.length || (!!emp.department_id && h.department_ids.includes(emp.department_id))
       );
-      const leaveMatch = leaves.find((l) => l.from_date <= dateStr && l.to_date >= dateStr);
-      const onLeave = !!leaveMatch;
-
-      const status = attendance?.status ?? noPunchStatus({ isHoliday: isHolidayDay, isWeekend: isWeekendDay, isOnLeave: onLeave });
-
-      if (!isWeekendDay && !isHolidayDay) workingDays++;
-      if (noTimings && ["absent", "half_day", "late"].includes(status)) continue;
+      const matches = leaves.filter(l => l.from_date <= dateStr && l.to_date >= dateStr);
+      const scheduled = !isWeekendDay && !isHolidayDay;
+      const raw = attendance?.status;
+      // Preserve the existing holiday/weekend rules. An explicit on_leave row can cover a counted day off.
+      const leave = scheduled || raw === "on_leave" ? matches[0] : undefined;
+      const leaveDays = !leave ? 0 : leave.half ? 0.5 : 1;
+      const unpaidDays = leave && (!leave.is_paid || leave.unpaid.includes(dateStr)) ? leaveDays : 0;
+      const worked = !!raw && ["present","late","half_day","work_from_home"].includes(raw);
+      const punched = !!attendance?.check_in || !!attendance?.check_out || (attendance?.work_minutes ?? 0) > 0;
+      const hasWork = worked || punched;
+      const conflict = (leaveDays === 1 && hasWork) || (leaveDays > 0 && matches.length > 1)
+        || (leaveDays === 0.5 && punched && raw === "absent");
+      if (conflict) unresolvedLeave.push(dateStr);
+      if (leave && (conflict || raw === "absent")) {
+        leaveConflicts.push(dateStr+" ("+(matches.length>1 ? "overlapping approvals" : raw?.replaceAll("_"," ") ?? "work recorded")+")");
+      }
+      const status = leaveDays === 1 ? "on_leave" :
+        raw ?? noPunchStatus({isHoliday:isHolidayDay,isWeekend:isWeekendDay,isOnLeave:!!leave});
+      if (scheduled) workingDays++;
+      if (noTimings && !leave && ["absent", "half_day", "late"].includes(status)) continue;
       if (status in counts) counts[status]++;
 
       if (attendance) {
@@ -165,14 +191,21 @@ export async function computeMonthlyReports(
         totalLateMinutes += attendance.late_minutes;
       }
 
-      const leaveUnpaid = !!leaveMatch && (!leaveMatch.is_paid || leaveMatch.unpaid.includes(dateStr));
-      const isUnpaidLeave = status === "on_leave" && leaveUnpaid;
-      if (isUnpaidLeave) unpaidLeaveDays += leaveMatch.half ? 0.5 : 1;
-      const short = status === "absent" ? 1 : status === "half_day" ? 0.5 : 0;
-      const covered = short && leaveMatch?.half && !leaveUnpaid ? 0.5 : 0;
-      lopDays += short - covered + (isUnpaidLeave ? (leaveMatch.half ? 0.5 : 1) : 0);
-
-      daily[dateStr] = { status, late_minutes: attendance?.late_minutes ?? 0, is_regularized: attendance?.is_regularized ?? false, is_unpaid_leave: isUnpaidLeave };
+      // A half-day marker describes the time already covered by a half-day leave.
+      // A confirmed absence can only consume the remaining portion of the day.
+      const available = 1 - leaveDays;
+      const missing = !noTimings && scheduled && ((!attendance && !leave) ||
+        (leaveDays===0.5 && !hasWork && (!raw || raw==="on_leave")));
+      const absenceDays = noTimings ? 0 : missing || status==="absent" ? available :
+        status==="half_day" && !leave ? 0.5 : 0;
+      const remote = raw==="work_from_home" || attendance?.work_mode==="work_from_home";
+      const wfhDays = remote && !noTimings && (worked || (raw==="on_leave" && punched && leaveDays===0.5))
+        ? Math.min(available,raw==="half_day"?0.5:1) : 0;
+      unpaidLeaveDays += unpaidDays;
+      lopDays += absenceDays + unpaidDays;
+      daily[dateStr] = {scheduled, missing, status, leaveDays, wfhDays,
+        late_minutes:attendance?.late_minutes??0, is_regularized:attendance?.is_regularized??false,
+        is_unpaid_leave:unpaidDays>0, absenceDays, unpaidDays};
     }
 
 
@@ -189,6 +222,8 @@ export async function computeMonthlyReports(
       },
       counts,
       daily,
+      leaveConflicts,
+      unresolvedLeave,
       working_days: workingDays,
       present_days: presentDays,
       attendance_percentage: attendancePercentage,

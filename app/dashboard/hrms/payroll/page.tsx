@@ -12,11 +12,19 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { StatusPill, fmtINR } from "@/components/hrms/resource-manager";
 import { PayslipView, MONTHS } from "@/components/hrms/payslip-view";
 import { useShellProfile } from "@/lib/supabase/profile-context";
+import { PayrollPayments, type PaymentMap } from "@/components/hrms/payroll-payments";
+import { PayrollReview } from "@/components/hrms/payroll-review";
+import type { PayOptions } from "@/lib/hrms/pay-review";
 import MyPayslipsPage from "../payslips/page";
 
 interface PayrollRun {
   id: string; month: number; year: number; status: string;
   total_gross: number; total_deductions: number; total_net: number; employee_count: number; processed_at: string | null;
+  review_plan?: { version?:number; slips?:{employee_id:string;net_salary:number}[]; options: PayOptions; excluded?:{id:string;reason:string}[]; evidence?:{people:{id:string;name:string}[]} };
+  employee_payments?:PaymentMap;
+  payment_revision?:number;
+  payment_confirmed_at?:string|null;
+  exclusion_resolutions?:Record<string,{reference:string}>;
   period_from?: string | null; period_to?: string | null;
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -39,12 +47,13 @@ const SETTING_FIELDS: { key: string; label: string; type: "number" | "boolean" }
 ];
 
 function HrPayroll() {
+  const canApprove=useShellProfile()?.role==="super_admin";
   const [runs, setRuns] = useState<PayrollRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const now = new Date();
   const [period, setPeriod] = useState(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`);
-  const [useAttendance, setUseAttendance] = useState(true);
+  const [review, setReview] = useState<PayrollRun | null>(null);
   const [viewRun, setViewRun] = useState<PayrollRun | null>(null);
   const [slips, setSlips] = useState<Slip[]>([]);
   const [openSlip, setOpenSlip] = useState<Slip | null>(null);
@@ -67,7 +76,10 @@ function HrPayroll() {
     try {
       const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...init });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed");
+      if (!res.ok) {
+        if(/payment (records|status) changed|refresh payments/i.test(json.error??""))await load();
+        throw new Error(json.error ?? "Failed");
+      }
       toast.success(ok);
       await load();
       return json;
@@ -100,19 +112,45 @@ function HrPayroll() {
     setSettings(null);
   }
 
+  async function resolveExclusion(run:PayrollRun, employeeId:string){
+    const reference=window.prompt("How was this exclusion resolved? Enter a note or payment reference. This will not issue a payment.");
+    if(!reference?.trim())return;
+    await call("/api/hrms/payroll/runs/"+run.id,{method:"POST",body:JSON.stringify({
+      action:"resolve_exclusion",employee_id:employeeId,reference,revision:run.processed_at
+    })},run.id,"Exclusion resolved");
+  }
+  const paymentParam=useSearchParams().get("payments");
+  const [paymentId,setPaymentId]=useState(paymentParam??"");
+  const payment=canApprove?runs.find(r=>r.id===paymentId && r.status==="approved" && r.review_plan?.version===2):undefined;
   const latest = runs[0];
-  const paidThisYear = runs.filter((r) => r.status === "approved" && r.year === now.getFullYear()).reduce((s, r) => s + Number(r.total_net), 0);
+  const paidThisYear = runs.filter(r=>r.status==="approved" && r.year===now.getFullYear())
+    .reduce((sum,r)=>sum+(r.review_plan?.version===2
+      ? Object.values(r.employee_payments??{}).reduce((n,p)=>n+Number(p.amount),0)
+      : Number(r.total_net)),0);
+  const outstanding=runs.filter(r=>r.status==="approved").reduce((n,r)=>n+
+    (r.review_plan?.excluded??[]).filter(x=>!r.exclusion_resolutions?.[x.id]).length,0);
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Payroll"
-        subtitle="Create the month, process it, check the payslips, then approve"
+        subtitle="Review the month, save draft payslips and approve. Confirm payment after the transfer clears."
         actions={<>
           <Button size="sm" variant="outline" onClick={openSettings}><Settings2 className="h-4 w-4 mr-1.5" />Statutory settings</Button>
         </>}
       />
 
+      {!loading && paymentId && !payment && <p className="text-sm">Payment controls are available to super admins for reviewed, approved runs only.</p>}
+      {outstanding>0 && <p role="status" className="text-amber-700">{outstanding} unresolved exclusions from approved payroll. Review these before starting another run.</p>}
+      {runs.map(run=>run.review_plan?.excluded?.length ? <details key={run.id} className="rounded-xl border p-4 text-sm">
+        <summary className="cursor-pointer font-medium">{MONTHS[run.month-1]} {run.year} · {run.review_plan.excluded.filter(x=>!run.exclusion_resolutions?.[x.id]).length} outstanding exclusions</summary>
+        {run.review_plan.excluded.map(x=><div key={x.id} className="flex flex-wrap items-center gap-3 pt-3">
+          <a className="underline" href={"/dashboard/hrms/employees/"+x.id+"?tab=payroll"}>{run.review_plan?.evidence?.people.find(person=>person.id===x.id)?.name||"Employee"}</a>
+          <span>{x.reason}</span>
+          {run.exclusion_resolutions?.[x.id]?<span>Resolved · {run.exclusion_resolutions[x.id].reference}</span>:
+            run.status==="approved" && canApprove && <Button size="sm" variant="outline" disabled={!!busy} onClick={()=>resolveExclusion(run,x.id)}>Record resolution</Button>}
+        </div>)}
+      </details>:null)}
       {latest && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           {[
@@ -136,10 +174,7 @@ function HrPayroll() {
           <Input type="month" value={period} onChange={(e) => setPeriod(e.target.value)} className="h-9 w-44" />
         </div>
         <Button size="sm" onClick={createRun} disabled={busy === "create"}>New payroll run</Button>
-        <label className="flex items-center gap-2 text-sm ml-auto">
-          <input type="checkbox" checked={useAttendance} onChange={(e) => setUseAttendance(e.target.checked)} />
-          Deduct unpaid and absent days (only once people check in)
-        </label>
+        {review && <PayrollReview run={review} close={() => setReview(null)} saved={load} />}
       </div>
 
       <div className="rounded-xl border bg-card overflow-hidden">
@@ -167,19 +202,21 @@ function HrPayroll() {
                   <td className="px-5 py-2.5 text-right hidden md:table-cell">{fmtINR(run.total_gross)}</td>
                   <td className="px-5 py-2.5 text-right hidden md:table-cell text-red-600">{fmtINR(run.total_deductions)}</td>
                   <td className="px-5 py-2.5 text-right font-semibold">{fmtINR(run.total_net)}</td>
-                  <td className="px-5 py-2.5"><StatusPill value={run.status} /></td>
+                  <td className="px-5 py-2.5"><StatusPill value={run.payment_confirmed_at?"paid":Object.keys(run.employee_payments??{}).length?"partially_paid":run.status} /></td>
                   <td className="px-5 py-2.5">
                     <div className="flex justify-end gap-1.5">
                       {run.status !== "approved" && (
                         <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy === run.id}
-                          onClick={() => call(`/api/hrms/payroll/runs/${run.id}`, { method: "POST", body: JSON.stringify({ action: "process", use_attendance: useAttendance }) }, run.id, "Payroll processed")}>
-                          <PlayCircle className="h-3.5 w-3.5 mr-1" />{run.status === "completed" ? "Re-process" : "Process"}
+                          onClick={() => setReview(run)}>
+                          <PlayCircle className="h-3.5 w-3.5 mr-1" />Review
                         </Button>
                       )}
-                      {run.status === "completed" && (
+                      {run.status==="approved" && run.review_plan?.version===2 && canApprove &&
+                        <Button size="sm" disabled={!!busy} onClick={()=>setPaymentId(run.id)}>Payments</Button>}
+                      {run.status === "completed" && canApprove && (
                         <Button size="sm" className="h-7 text-xs" disabled={busy === run.id}
-                          onClick={() => window.confirm("Approve and lock this run? Payslips become visible to employees, and approved expenses are marked paid.") &&
-                            call(`/api/hrms/payroll/runs/${run.id}`, { method: "POST", body: JSON.stringify({ action: "approve" }) }, run.id, "Payroll approved")}>
+                          onClick={() => window.confirm("Approve and lock this run? Payslips become visible and loan EMIs are recorded. Confirm payment separately after transfer. Excluded employees: "+(run.review_plan?.excluded?.length??0)) &&
+                            call(`/api/hrms/payroll/runs/${run.id}`, { method: "POST", body: JSON.stringify({ action: "approve", revision:run.processed_at }) }, run.id, "Payroll approved")}>
                           Approve
                         </Button>
                       )}
@@ -188,7 +225,7 @@ function HrPayroll() {
                       )}
                       {run.status !== "approved" && (
                         <Button size="icon" variant="ghost" className="h-7 w-7 text-red-600" title="Delete"
-                          onClick={() => window.confirm("Delete this run and its payslips?") && call(`/api/hrms/payroll/runs/${run.id}`, { method: "DELETE" }, run.id, "Run deleted")}>
+                          onClick={() => window.confirm("Delete this run and its payslips?") && call(`/api/hrms/payroll/runs/${run.id}${run.processed_at ? "?revision="+encodeURIComponent(run.processed_at) : ""}`, { method: "DELETE" }, run.id, "Run deleted")}>
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       )}
@@ -201,22 +238,33 @@ function HrPayroll() {
         </div>
       </div>
 
+      {payment && <Dialog open onOpenChange={open=>{if(!open&&!busy)setPaymentId("")}}>
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-auto">
+          <DialogHeader><DialogTitle>Payments · {MONTHS[payment.month-1]} {payment.year}</DialogTitle></DialogHeader>
+          <PayrollPayments key={payment.id} revision={payment.payment_revision} items={payment.review_plan?.slips??[]}
+            people={payment.review_plan?.evidence?.people??[]} paid={payment.employee_payments??{}} busy={!!busy}
+            submit={async(ids,reference,undo)=>!!(await call("/api/hrms/payroll/runs/"+payment.id,{
+              method:"POST",body:JSON.stringify({action:undo?"undo_payment":"pay",employee_ids:ids,reference,
+              revision:payment.processed_at,payment_revision:payment.payment_revision})
+            },payment.id,undo?"Payment reopened":"Payments confirmed"))}/>
+        </DialogContent>
+      </Dialog>}
       {/* Run payslips */}
       <Dialog open={!!viewRun} onOpenChange={(o) => !o && setViewRun(null)}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Payslips — {viewRun && `${MONTHS[viewRun.month - 1]} ${viewRun.year}`}</DialogTitle></DialogHeader>
           <table className="w-full text-sm">
             <thead><tr className="border-b text-xs uppercase text-muted-foreground">
-              <th className="text-left py-2">Employee</th><th className="text-right">Paid days</th><th className="text-right">Gross</th><th className="text-right">Deductions</th><th className="text-right">Net</th><th />
+              <th className="text-left py-2">Employee</th><th className="text-right">Paid days</th><th className="text-right">Gross</th><th className="text-right">Deductions</th><th className="text-right">Net</th><th>Status</th><th />
             </tr></thead>
             <tbody>
               {slips.map((s) => (
                 <tr key={s.id} className="border-b last:border-0">
-                  <td className="py-2">{s.employee?.profiles?.full_name ?? s.employee?.full_name ?? s.employee?.employee_code}</td>
+                  <td className="py-2"><a className="underline" href={"/dashboard/hrms/employees/"+s.employee_id+"?tab=payroll"}>{s.employee?.profiles?.full_name ?? s.employee?.full_name ?? s.employee?.employee_code}</a></td>
                   <td className="text-right">{s.days_worked}/{s.days_in_month}</td>
                   <td className="text-right">{fmtINR(s.gross_salary)}</td>
                   <td className="text-right text-red-600">{fmtINR(s.total_deductions)}</td>
-                  <td className="text-right font-semibold">{fmtINR(s.net_salary)}</td>
+                  <td className="text-right font-semibold">{fmtINR(s.net_salary)}</td><td><StatusPill value={s.status}/></td>
                   <td className="text-right"><Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setOpenSlip(s)}>View</Button></td>
                 </tr>
               ))}

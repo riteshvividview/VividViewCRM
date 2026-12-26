@@ -18,6 +18,8 @@ export function PayslipView({ slip }: { slip: Record<string, any> }) {
     ["Income Tax (TDS)", slip.income_tax_tds], ...(Number(slip.other_deductions) > 0 ? [["Loan / advance EMI", slip.other_deductions]] as [string, unknown][] : []),
   ];
 
+  const adjustment = Number(slip.manual_adjustment ?? 0);
+  if (adjustment) (adjustment > 0 ? earnings : deductions).push(["Adjustment", Math.abs(adjustment)]);
   return (
     <div className="payslip rounded-xl border bg-white text-slate-900 p-6 text-sm">
       <div className="flex items-start justify-between border-b pb-4">

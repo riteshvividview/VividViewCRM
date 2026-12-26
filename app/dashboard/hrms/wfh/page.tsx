@@ -1,5 +1,7 @@
 "use client";
 
+import { useEmployeeScope } from "@/components/hrms/employee-scope";
+
 import { ResourceManager, StatusPill, fmtDate, empName, type Row, type Me } from "@/components/hrms/resource-manager";
 import { LeaveNav } from "@/components/hrms/leave-nav";
 
@@ -9,14 +11,15 @@ const cutText = (r: Row) => (r.cut_percent == null ? "Usual cut" : Number(r.cut_
 const days = (r: Row) => Math.round((Date.parse(String(r.to_date)) - Date.parse(String(r.from_date))) / 86400000) + 1;
 
 export default function WfhPage() {
+  const person=useEmployeeScope();
   return (
-    <><LeaveNav /><ResourceManager
+    <>{!person && <LeaveNav />}<ResourceManager
       resource="wfh-requests"
       title="Work from home"
       subtitle="Ask before working from home. A day worked from home is paid with a cut set by the CEO, unless the request is approved with no cut. Clock in from the app on those days."
       singular="Work from home request"
       tabs={{ field: "status", options: STATUSES }}
-      canEdit={(r, me) => me.isHR || ownPending(r, me)}
+      canEdit={(r, me) => (!!me.canDecide && r.employee_id!==me.employeeId) || ownPending(r, me)}
       canDelete={(r, me) => (me.isHR && r.status !== "approved") || ownPending(r, me)}
       fields={[
         { name: "employee_id", label: "Employee", type: "employee", hrOnly: true },
@@ -34,9 +37,9 @@ export default function WfhPage() {
         { key: "status", label: "Status", render: (r) => <StatusPill value={r.status} /> },
       ]}
       actions={[
-        { label: "Approve", variant: "default", patch: { status: "approved" }, show: (r, me) => me.isHR && r.status === "pending" && r.employee_id !== me.employeeId },
-        { label: "Approve, no cut", patch: { status: "approved", cut_percent: 0 }, show: (r, me) => me.isHR && r.status === "pending" && r.employee_id !== me.employeeId },
-        { label: "Reject", patch: { status: "rejected" }, show: (r, me) => me.isHR && r.status === "pending" && r.employee_id !== me.employeeId },
+        { label: "Approve", variant: "default", patch: { status: "approved" }, show: (r, me) => !!me.canDecide && r.status === "pending" && r.employee_id !== me.employeeId },
+        { label: "Approve, no cut", patch: { status: "approved", cut_percent: 0 }, show: (r, me) => !!me.canDecide && r.status === "pending" && r.employee_id !== me.employeeId },
+        { label: "Reject", patch: { status: "rejected" }, show: (r, me) => !!me.canDecide && r.status === "pending" && r.employee_id !== me.employeeId },
       ]}
     /></>
   );

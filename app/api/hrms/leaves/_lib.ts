@@ -339,18 +339,18 @@ export async function adjustBalance(
   }).eq("id", bal.id);
 }
 
-/** Marks approved leave days in attendance so dashboards and payroll LOP see them. */
+/** Fill empty dates only. Keep actual attendance for payroll reconciliation and leave cancellation. */
 export async function markAttendanceOnLeave(admin: SupabaseClient, workspaceId: string, employeeId: string, dates: string[]) {
   if (!dates.length) return;
   await admin.from("hr_attendance").upsert(
     dates.map((date) => ({ workspace_id: workspaceId, employee_id: employeeId, date, status: "on_leave" })),
-    { onConflict: "employee_id,date", ignoreDuplicates: false },
+    { onConflict: "employee_id,date", ignoreDuplicates: true },
   );
 }
 
 export async function clearAttendanceOnLeave(admin: SupabaseClient, employeeId: string, from: string, to: string) {
   await admin.from("hr_attendance").delete()
-    .eq("employee_id", employeeId).eq("status", "on_leave").gte("date", from).lte("date", to);
+    .eq("employee_id", employeeId).eq("status", "on_leave").is("check_in",null).is("check_out",null).or("work_minutes.is.null,work_minutes.eq.0").gte("date", from).lte("date", to);
 }
 
 /** "Notify team members": tells the person's department (or the people under the same manager) that they will be away. */

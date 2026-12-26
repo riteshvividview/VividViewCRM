@@ -15,12 +15,15 @@ export async function GET(request: NextRequest) {
     .order("year", { ascending: false })
     .order("month", { ascending: false });
 
-  if (runId) {
+  const employeeId = request.nextUrl.searchParams.get("employee_id");
+  if (employeeId && isHR(ctx.role)) {
+    query = query.eq("employee_id",employeeId).limit(12);
+  } else if (runId) {
     if (!isHR(ctx.role)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     query = query.eq("payroll_run_id", runId);
   } else {
     if (!ctx.employeeId) return NextResponse.json({ payslips: [] });
-    // Employees only see payslips once the run is approved ("paid" ones came from Keka).
+    // Employees only see payslips once the run is approved (paid includes imports and confirmed transfers).
     query = query.eq("employee_id", ctx.employeeId).in("status", ["final", "paid"]);
   }
 

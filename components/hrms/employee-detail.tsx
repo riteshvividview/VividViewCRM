@@ -1,7 +1,15 @@
 "use client";
+import { AttendanceFix } from "@/components/hrms/attendance-fix";
+import { DepartureDialog } from "@/components/hrms/departure-dialog";
 
 import { hasNoTimings } from "@/lib/hrms/people";
 import { useEffect, useState } from "react";
+import { EmployeeActivity } from "./employee-activity";
+import { EmployeeRecords } from "./employee-records";
+import { profileLink } from "./employee-scope";
+import { LeavePayouts } from "./leave-payouts";
+import { PayslipView } from "./payslip-view";
+import { EmploymentActions } from "./employment-actions";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -95,6 +103,7 @@ interface LeaveApplication {
 }
 
 interface Payslip {
+  payroll_run_id?:string;
   id: string;
   month: number;
   year: number;
@@ -169,6 +178,7 @@ export function EmployeeDetail({ id }: { id: string }) {
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [leaveBalances, setLeaveBalances] = useState<LeaveBalance[]>([]);
   const [leaveApplications, setLeaveApplications] = useState<LeaveApplication[]>([]);
+  const [selectedSlip,setSelectedSlip]=useState<Payslip|null>(null);
   const [payslips, setPayslips] = useState<Payslip[]>([]);
   const [loading, setLoading] = useState(true);
   const [viewerRole, setViewerRole] = useState<UserRole>("employee");
@@ -178,7 +188,7 @@ export function EmployeeDetail({ id }: { id: string }) {
     return { month: now.getMonth() + 1, year: now.getFullYear() };
   });
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+
   const [loginOpen, setLoginOpen] = useState(false);
   const [creatingLogin, setCreatingLogin] = useState(false);
   const [loginForm, setLoginForm] = useState({ full_name: "", email: "" });
@@ -212,12 +222,10 @@ export function EmployeeDetail({ id }: { id: string }) {
         .or(REAL_LEAVE)
         .order("created_at", { ascending: false })
         .limit(10),
-      supabase.from("hr_payslips")
-        .select("id, month, year, gross_salary, net_salary, total_deductions, status")
-        .eq("employee_id", id)
-        .order("year", { ascending: false })
-        .order("month", { ascending: false })
-        .limit(12),
+      fetch(`/api/hrms/payroll/payslips?employee_id=${id}`).then(async r=>{
+        if (!r.ok) {toast.error("Could not load payslips");return {data:[]};}
+        return {data:(await r.json()).payslips};
+      }).catch(()=>({data:[]})),
     ]);
 
     setEmployee((empRes.employee ?? null) as EmployeeDetail | null);
@@ -227,6 +235,14 @@ export function EmployeeDetail({ id }: { id: string }) {
     setLeaveApplications((leaveAppRes.data ?? []) as unknown as LeaveApplication[]);
     setPayslips((payslipRes.data ?? []) as Payslip[]);
     setLoading(false);
+  }
+
+  async function refreshBalances() {
+    try {
+      const response=await fetch("/api/hrms/leaves/balances?employee_id="+encodeURIComponent(id));
+      if(!response.ok) throw new Error();
+      setLeaveBalances((await response.json()).balances ?? []);
+    } catch { toast.error("Could not refresh leave balances"); }
   }
 
   // Load employee profile
@@ -255,20 +271,6 @@ export function EmployeeDetail({ id }: { id: string }) {
     }
     if (id) loadAttendance();
   }, [id, attMonth]);
-
-  async function handleDelete() {
-    setDeleting(true);
-    try {
-      const res = await fetch(`/api/hrms/employees/${id}`, { method: "DELETE" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Could not update the employee");
-      toast.success(`${fullName} marked as left`);
-      router.push("/dashboard/hrms/employees");
-    } catch (e: unknown) {
-      toast.error((e as Error).message ?? "Could not update the employee");
-      setDeleting(false);
-    }
-  }
 
   async function handleCreateLogin() {
     if (!loginForm.full_name.trim()) { toast.error("Full name is required"); return; }
@@ -313,6 +315,8 @@ export function EmployeeDetail({ id }: { id: string }) {
     );
   }
 
+  const validTabs=["attendance","leaves","payroll","policy","background","documents",...(canEdit?["records","exit","history"]:[])];
+  const currentTab=openTab && validTabs.includes(openTab) ? openTab : "overview";
   const fullName = employee.profiles?.full_name ?? employee.full_name ?? "Unknown";
   const attByDate = Object.fromEntries(attendance.map((a) => [a.date.split("T")[0], a]));
   const presentCount = attendance.filter((a) => a.status === "present").length;
@@ -331,8 +335,8 @@ export function EmployeeDetail({ id }: { id: string }) {
 
       {/* Profile card */}
       <div className="bg-white rounded-xl border border-gray-100 p-6">
-        <div className="flex flex-col sm:flex-row gap-5 items-start">
-          <Avatar className="h-20 w-20 text-lg shrink-0">
+        <div className="flex flex-col sm:flex-row gap-3 sm:gap-5 items-start">
+          <Avatar className="h-12 w-12 sm:h-20 sm:w-20 text-lg shrink-0">
             <AvatarImage src={employee.profiles?.avatar_url ?? undefined} />
             <AvatarFallback className="bg-indigo-100 text-indigo-700 text-xl font-bold">
               {initials(fullName)}
@@ -354,7 +358,7 @@ export function EmployeeDetail({ id }: { id: string }) {
                   <span className="text-xs text-gray-400 font-mono">{employee.employee_code}</span>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {canEdit && !employee.profiles && (
                   <Button size="sm" className="bg-purple-700 hover:bg-purple-800 text-white" onClick={() => setLoginOpen(true)}>
                     <KeyRound className="h-3.5 w-3.5 mr-1.5" />Create Login
@@ -364,9 +368,11 @@ export function EmployeeDetail({ id }: { id: string }) {
                 <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
                   <Edit2 className="h-3.5 w-3.5 mr-1.5" />Edit
                 </Button>
-                <Button variant="outline" size="sm" className="text-red-600 hover:text-red-600 border-red-200 hover:bg-red-50" onClick={() => setDeleteOpen(true)}>
+                {["terminated","inactive","on_notice"].includes(employee.status) ?
+                  <Button variant="outline" size="sm" asChild><Link href={profileLink(id,"exit")}>{employee.status==="terminated"?"Revive or rehire":employee.status==="inactive"?"Reactivate":"Manage exit"}</Link></Button>
+                  : <Button variant="outline" size="sm" className="text-red-600 hover:text-red-600 border-red-200 hover:bg-red-50" onClick={() => setDeleteOpen(true)}>
                   <Trash2 className="h-3.5 w-3.5 mr-1.5" />Mark as left
-                </Button>
+                </Button>}
                 </>}
               </div>
             </div>
@@ -408,8 +414,14 @@ export function EmployeeDetail({ id }: { id: string }) {
       {canFill && <FillMyDetails id={id} employee={employee as unknown as Record<string, unknown>} onSaved={load} />}
 
       {/* Tabs */}
-      <Tabs defaultValue={["attendance", "leaves", "payroll", "policy", "background", "documents"].includes(openTab ?? "") ? openTab! : "overview"}>
-        <TabsList className="bg-white border border-gray-100 flex-wrap h-auto gap-1">
+      <Tabs value={currentTab} onValueChange={tab=>{
+        const url=new URL(window.location.href);
+        url.searchParams.set("tab",tab);
+        url.searchParams.delete("section");
+        window.history.pushState(null,"",url);
+        if(tab==="leaves") void refreshBalances();
+      }}>
+        <TabsList className="bg-white border border-gray-100 flex-wrap h-auto gap-1 max-w-full">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="attendance">Attendance</TabsTrigger>
           <TabsTrigger value="leaves">Leaves</TabsTrigger>
@@ -417,7 +429,13 @@ export function EmployeeDetail({ id }: { id: string }) {
           <TabsTrigger value="policy">Leave Policy</TabsTrigger>
           <TabsTrigger value="background">Background</TabsTrigger>
           <TabsTrigger value="documents">Documents</TabsTrigger>
+          {canEdit && <TabsTrigger value="records">Records</TabsTrigger>}
+          {canEdit && <TabsTrigger value="history">Activity</TabsTrigger>}
+          {canEdit && <TabsTrigger value="exit">Employment &amp; exit</TabsTrigger>}
         </TabsList>
+        {canEdit && <TabsContent value="records" className="mt-4"><EmployeeRecords id={id} name={fullName} refreshBalances={refreshBalances}/></TabsContent>}
+        {canEdit && <TabsContent value="history" className="mt-4"><EmployeeActivity id={id}/></TabsContent>}
+        {canEdit && <TabsContent value="exit"><EmploymentActions employee={employee} reload={load} /></TabsContent>}
 
         {/* ── OVERVIEW ──────────────────────────────────────────────────────── */}
         <TabsContent value="overview" className="mt-4 space-y-5">
@@ -444,7 +462,11 @@ export function EmployeeDetail({ id }: { id: string }) {
                 ].map(([label, value]) => (
                   <div key={label} className="flex justify-between text-sm">
                     <dt className="text-gray-500">{label}</dt>
-                    <dd className="font-medium text-gray-900 capitalize">{value ?? "—"}</dd>
+                    <dd className="font-medium text-gray-900 capitalize">{canEdit && label==="Reporting Manager" && employee.manager?.id
+                    ? <Link className="text-purple-700 hover:underline" href={"/dashboard/hrms/employees/"+employee.manager.id}>{value}</Link>
+                    : canEdit && label==="Department" && employee.hr_departments?.id
+                    ? <Link className="text-purple-700 hover:underline" href={"/dashboard/hrms/departments/"+employee.hr_departments.id}>{value}</Link>
+                    : value ?? "—"}</dd>
                   </div>
                 ))}
               </dl>
@@ -527,6 +549,11 @@ export function EmployeeDetail({ id }: { id: string }) {
 
         {/* ── ATTENDANCE ────────────────────────────────────────────────────── */}
         <TabsContent value="attendance" className="mt-4 space-y-4">
+          {canEdit && <div className="flex gap-2 flex-wrap">
+            <Button asChild variant="outline" size="sm"><Link href={`/dashboard/hrms/attendance?tab=calendar&employee_id=${id}&year=${attMonth.year}&month=${attMonth.month}`}>Open calendar</Link></Button>
+            <Button asChild variant="outline" size="sm"><Link href={"/dashboard/hrms/attendance?tab=corrections&employee_id="+id}>Review corrections</Link></Button>
+            <Button asChild variant="outline" size="sm"><Link href={profileLink(id,"wfh")}>Work from home</Link></Button>
+          </div>}
           {/* Month navigator */}
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div className="flex items-center gap-2">
@@ -592,6 +619,7 @@ export function EmployeeDetail({ id }: { id: string }) {
                             ) : (
                               <span className="text-xs text-gray-300">—</span>
                             )}
+                            {rec && canEdit && <div><AttendanceFix key={dateStr} employee={id} date={dateStr} refresh={()=>setAttMonth({...attMonth})}/></div>}
                           </td>
                         </tr>
                       );
@@ -606,6 +634,12 @@ export function EmployeeDetail({ id }: { id: string }) {
 
         {/* ── LEAVES ────────────────────────────────────────────────────────── */}
         <TabsContent value="leaves" className="mt-4 space-y-5">
+          {canEdit && <LeavePayouts employeeId={id} onChange={refreshBalances}/>}
+          {canEdit && <div className="flex gap-2 flex-wrap">
+            {["active","on_notice"].includes(employee.status) && <Button asChild size="sm"><Link href={"/dashboard/hrms/leaves/apply?employee_id="+id}>Apply for employee</Link></Button>}
+            <Button asChild variant="outline" size="sm"><Link href={profileLink(id,"policy")}>Leave policy</Link></Button>
+            <Button asChild variant="outline" size="sm"><Link href={profileLink(id,"wfh")}>Work from home</Link></Button>
+          </div>}
           {/* Balance cards */}
           {leaveBalances.length > 0 && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -650,7 +684,7 @@ export function EmployeeDetail({ id }: { id: string }) {
                 {leaveApplications.map((l) => (
                   <div key={l.id} className="flex items-center justify-between px-5 py-3 hover:bg-gray-50">
                     <div>
-                      <p className="text-sm font-medium text-gray-900">{l.hr_leave_types?.name ?? "Leave"}</p>
+                      <Link className="text-sm font-medium text-purple-700 hover:underline" href={"/dashboard/hrms/leaves?request="+l.id}>{l.hr_leave_types?.name ?? "Leave"}</Link>
                       <p className="text-xs text-gray-500 mt-0.5">
                         {fmtDate(l.from_date)} → {fmtDate(l.to_date)} · {Number(l.days_count)}d
                       </p>
@@ -675,7 +709,8 @@ export function EmployeeDetail({ id }: { id: string }) {
         <TabsContent value="payroll" className="mt-4">
           <div className="bg-white rounded-xl border border-gray-100 overflow-hidden">
             <div className="px-5 py-4 border-b border-gray-100">
-              <h3 className="font-semibold text-gray-900">Payslip History</h3>
+              <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-gray-900">Payslip History</h3>
+              {canEdit && <div className="flex gap-3 text-sm text-purple-700"><Link href={profileLink(id,"expenses")}>Expenses</Link><Link href={profileLink(id,"tax")}>Tax statement</Link><Link href={profileLink(id,"history")}>Salary changes</Link></div>}</div>
             </div>
             {payslips.length === 0 ? (
               <p className="text-center py-12 text-gray-400 text-sm">No payslips generated yet</p>
@@ -693,7 +728,7 @@ export function EmployeeDetail({ id }: { id: string }) {
                 <tbody>
                   {payslips.map((p) => (
                     <tr key={p.id} className="border-b border-gray-50 hover:bg-gray-50">
-                      <td className="px-5 py-3 font-medium text-gray-900">{MONTHS[p.month - 1]} {p.year}</td>
+                      <td className="px-5 py-3 font-medium"><button className="text-purple-700 hover:underline" onClick={()=>setSelectedSlip(p)}>{MONTHS[p.month - 1]} {p.year}</button></td>
                       <td className="px-5 py-3 text-right hidden sm:table-cell text-gray-600">{fmtINR(Number(p.gross_salary))}</td>
                       <td className="px-5 py-3 text-right hidden sm:table-cell text-red-500">{fmtINR(Number(p.total_deductions))}</td>
                       <td className="px-5 py-3 text-right font-semibold text-gray-900">{fmtINR(Number(p.net_salary))}</td>
@@ -705,6 +740,8 @@ export function EmployeeDetail({ id }: { id: string }) {
                         })}>
                           {p.status}
                         </span>
+                        {canEdit && p.payroll_run_id && ["paid","final"].includes(p.status) &&
+                          <Link className="block underline text-xs" href={"/dashboard/hrms/payroll?payments="+p.payroll_run_id}>Payroll run</Link>}
                       </td>
                     </tr>
                   ))}
@@ -754,6 +791,12 @@ export function EmployeeDetail({ id }: { id: string }) {
         </TabsContent>
       </Tabs>
 
+      <Dialog open={!!selectedSlip} onOpenChange={v=>{if(!v)setSelectedSlip(null);}}>
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-auto">
+          <DialogHeader><DialogTitle>Payslip details</DialogTitle></DialogHeader>
+          {selectedSlip && <PayslipView slip={selectedSlip}/>}
+        </DialogContent>
+      </Dialog>
       <EmployeeEditDialog
         employee={employee}
         open={editOpen}
@@ -799,23 +842,8 @@ export function EmployeeDetail({ id }: { id: string }) {
         </DialogContent>
       </Dialog>
 
-      {/* Delete confirm dialog */}
-      <Dialog open={deleteOpen} onOpenChange={(o) => { if (!deleting) setDeleteOpen(o); }}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Mark as left?</DialogTitle>
-          </DialogHeader>
-          <p className="text-sm text-muted-foreground">
-            <span className="font-medium text-foreground">{fullName}</span> will no longer be counted in HRMS from today. Their attendance, leave and payslips are kept, and their login still works. To switch off the login, use User Management.
-          </p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteOpen(false)} disabled={deleting}>Cancel</Button>
-            <Button variant="destructive" onClick={handleDelete} disabled={deleting}>
-              {deleting ? "Saving…" : "Mark as left"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {deleteOpen && <DepartureDialog id={id} name={fullName??"Employee"} close={()=>setDeleteOpen(false)}
+        onSaved={()=>{setDeleteOpen(false);void load()}} />}
     </div>
   );
 }

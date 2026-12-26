@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowLeft, CalendarDays, Users, AlertCircle,
@@ -76,6 +76,7 @@ function fmtDate(d: string) {
 
 export default function ApplyLeavePage() {
   const router = useRouter();
+  const requested=useSearchParams().get("employee_id");
 
   // Form state
   const [leaveTypeId, setLeaveTypeId] = useState("");
@@ -171,7 +172,7 @@ export default function ApplyLeavePage() {
 
         if (emp) {
           setOwnEmployeeId(emp.id);
-          setSelectedEmployeeId(emp.id);
+          if(!requested || !isHR) setSelectedEmployeeId(emp.id);
           setDepartmentId(emp.department_id ?? null);
         } else if (!isHR) {
           setPageError("no_employee");
@@ -205,11 +206,17 @@ export default function ApplyLeavePage() {
 
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const empsData = (empsRes.data ?? []) as any[];
+          if(requested){
+            const target=empsData.find(e=>e.id===requested);
+            setSelectedEmployeeId(target?.id??null);
+            setDepartmentId(target?.department_id??null);
+            if(!target) toast.error("Employee unavailable. Choose an eligible employee.");
+          }
           setAllEmployees(empsData.map((e) => ({
             id: e.id,
             employee_code: e.employee_code,
             department_id: e.department_id ?? null,
-            full_name: e.profiles?.full_name ?? e.employee_code,
+            full_name: e.profiles?.full_name ?? e.full_name ?? e.employee_code,
           })));
           setDepartments((deptsRes.data ?? []) as Department[]);
         } else {
@@ -224,7 +231,7 @@ export default function ApplyLeavePage() {
       }
     }
     load();
-  }, [router]);
+  }, [router,requested]);
 
   // Load balances for whichever employee is selected ("Applying For")
   useEffect(() => {
@@ -378,7 +385,7 @@ export default function ApplyLeavePage() {
         ? `Leave approved${suffix}`
         : `Leave request submitted for approval${suffix}`
     );
-    router.push("/dashboard/hrms/leaves");
+    router.push(requested && requested===selectedEmployeeId && (viewerRole==="super_admin"||viewerRole==="hr") ? "/dashboard/hrms/employees/"+requested+"?tab=leaves" : "/dashboard/hrms/leaves");
   }
 
   const today = new Date().toISOString().split("T")[0];

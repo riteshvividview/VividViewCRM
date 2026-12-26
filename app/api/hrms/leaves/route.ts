@@ -1,3 +1,4 @@
+import {payrollLock} from "../attendance/_lib/payroll-lock";
 import { isFreelancer } from "@/lib/hrms/people";
 import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { NextResponse } from "next/server";
@@ -83,6 +84,7 @@ export async function POST(request: NextRequest) {
   if (overlap?.length) return NextResponse.json({ error: "You already have leave applied for some of these dates" }, { status: 409 });
 
   const year = leaveYear(leaveType.accrual_type, from, await getCycleRules(admin, ctx.workspaceId));
+  { const blocked=await payrollLock(admin,ctx.workspaceId,employeeId,from,to); if(blocked)return blocked; }
   await ensureYearBalances(admin, ctx.workspaceId, from, [employeeId]);
   const [split, { data: policy }] = await Promise.all([
     checkBalance(admin, ctx.workspaceId, leaveType, employeeId, dates, isHalfDay),
@@ -103,7 +105,7 @@ export async function POST(request: NextRequest) {
 
   // approval_levels: none | l1_only (manager) | l1_and_l2 (manager → HR) | l2_only (HR)
   const levels: string = leaveType.approval_levels ?? (leaveType.requires_approval ? "l1_only" : "none");
-  const autoApprove = levels === "none" || !leaveType.requires_approval || rule?.approval_required === false || (hr && body.employee_id && body.employee_id !== ctx.employeeId);
+  const autoApprove = levels === "none" || !leaveType.requires_approval || rule?.approval_required === false || (ctx.role==="super_admin" && body.employee_id && body.employee_id !== ctx.employeeId);
   // Only HR and the CEO decide leave, so every request waits for them directly.
   const pendingStatus = "pending_l2";
   const now = new Date().toISOString();

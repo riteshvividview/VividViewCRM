@@ -1,3 +1,4 @@
+import {approvedDates} from "../../_lib/payroll-lock";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cycleOf, nextDay } from "@/lib/hrms/cycle";
 import { getCycleRules, istDateTimeToISO } from "../../_lib/helpers";
@@ -26,7 +27,7 @@ export function parseAttLog(text: string): { punches: Punch[]; unreadable: numbe
 }
 
 export interface IngestResult {
-  scans: number; new_scans: number; days: number; skipped_days: number;
+  scans: number; new_scans: number; days: number; skipped_days: number; skipped_approved_payroll: number; protected_dates:string[];
   /** Scanner IDs that belong to nobody in HRMS yet. */
   unknown: { pin: string; scans: number }[];
 }
@@ -68,11 +69,16 @@ export async function ingestPunches(admin: SupabaseClient, workspaceId: string, 
   }
 
   const list = [...days.values()];
+  const dates=list.map(d=>d.date).sort();
+  const locked=dates.length?await approvedDates(admin,workspaceId,dates[0],dates[dates.length-1]):()=>false;
+  const protectedDates=new Set<string>();
+  let payrollSkipped=0;
   const had = new Map<string, { check_in: string | null; check_out: string | null; is_regularized: boolean | null; source: string | null }>();
   for (const emp of new Set(list.map((d) => d.emp))) {
     const mine = list.filter((d) => d.emp === emp).map((d) => d.date);
     for (let i = 0; i < mine.length; i += 200) {
-      const { data } = await admin.from("hr_attendance").select("date, check_in, check_out, is_regularized, source").eq("employee_id", emp).in("date", mine.slice(i, i + 200));
+      const { data,error } = await admin.from("hr_attendance").select("date, check_in, check_out, is_regularized, source").eq("employee_id", emp).in("date", mine.slice(i, i + 200));
+      if(error)throw new Error("Could not verify attendance corrections");
       for (const r of data ?? []) had.set(`${emp}|${r.date}`, r);
     }
   }
@@ -81,6 +87,7 @@ export async function ingestPunches(admin: SupabaseClient, workspaceId: string, 
   const ranges = new Map<string, { min: string; max: string }>();
   let skipped = 0;
   for (const d of list) {
+    if(locked(d.emp,d.date)){protectedDates.add(d.date);skipped++;payrollSkipped++;continue;}
     const old = had.get(`${d.emp}|${d.date}`);
     const c = cycleOf(d.date, rules.startDay);
     if (old?.is_regularized || closed.has(`${c.year}-${c.month}`)) { skipped++; continue; }
@@ -105,7 +112,7 @@ export async function ingestPunches(admin: SupabaseClient, workspaceId: string, 
     }
   }
   return {
-    scans: unique.length, new_scans: fresh, days: rows.length, skipped_days: skipped,
+    scans: unique.length, new_scans: fresh, days: rows.length, skipped_days: skipped, skipped_approved_payroll:payrollSkipped,protected_dates:[...protectedDates].sort(),
     unknown: [...unknown].map(([pin, scans]) => ({ pin, scans })).sort((a, b) => a.pin.localeCompare(b.pin, "en", { numeric: true })),
   };
 }

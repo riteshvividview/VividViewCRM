@@ -1,4 +1,5 @@
 "use client";
+import { AttendanceFix } from "@/components/hrms/attendance-fix";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -78,6 +79,7 @@ interface BreakRecord {
 }
 
 interface CalendarDay {
+  recorded?: boolean;
   date: string;
   status: string;
   check_in: string | null;
@@ -322,6 +324,8 @@ function fmtCorrectionValue(field: string, value: string | null) {
 
 export default function AttendancePage() {
   const asked = useSearchParams().get("tab");
+  const employeeParam=useSearchParams().get("employee_id");
+  const requested=employeeParam && /^[a-f0-9-]{36}$/i.test(employeeParam) ? employeeParam : null;
   const [role, setRole] = useState<UserRole>("employee");
   const [employeeId, setEmployeeId] = useState<string | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
@@ -396,7 +400,7 @@ export default function AttendancePage() {
         </TabsContent>
 
         <TabsContent value="calendar">
-          <CalendarTab employeeId={employeeId} isHRLevel={isHRLevel} />
+          <CalendarTab key={requested} employeeId={isHRLevel && requested ? requested : employeeId} isHRLevel={isHRLevel} />
         </TabsContent>
 
         {isHRLevel && (
@@ -413,7 +417,7 @@ export default function AttendancePage() {
 
         {(isHRLevel || isTeamLead) && (
           <TabsContent value="corrections">
-            <CorrectionsTab isHRLevel={isHRLevel} />
+            <CorrectionsTab key={requested} target={isHRLevel?requested:null} isHRLevel={isHRLevel} />
           </TabsContent>
         )}
 
@@ -822,7 +826,11 @@ const CALENDAR_STATUS: typeof STATUS_CONFIG = {
 function CalendarTab({ employeeId, isHRLevel }: { employeeId: string | null; isHRLevel: boolean }) {
   const [employees, setEmployees] = useState<{ id: string; label: string }[]>([]);
   const [selectedEmployee, setSelectedEmployee] = useState<string>("");
-  const [month, setMonth] = useState(currentISTMonth());
+  const params=useSearchParams();
+  const [month, setMonth] = useState(()=>{
+    const year=Number(params.get("year")),month=Number(params.get("month"));
+    return Number.isInteger(year)&&year>=2000&&year<=2100&&Number.isInteger(month)&&month>=1&&month<=12 ? {year,month}:currentISTMonth();
+  });
   const [days, setDays] = useState<CalendarDay[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -837,12 +845,12 @@ function CalendarTab({ employeeId, isHRLevel }: { employeeId: string | null; isH
       const { data } = await supabase
         .from("hr_employees")
         .select("id, employee_code, full_name, profiles(full_name)")
-        .eq("status", "active")
+        .in("status", ["active","on_notice"])
         .order("employee_code");
       setEmployees(
         (data ?? []).map((e) => {
           const profile = e.profiles as unknown as { full_name: string } | null;
-          return { id: e.id, label: `${profile?.full_name ?? e.employee_code} (${e.employee_code})` };
+          return { id: e.id, label: `${profile?.full_name ?? e.full_name ?? e.employee_code} (${e.employee_code})` };
         })
       );
     })();
@@ -852,7 +860,8 @@ function CalendarTab({ employeeId, isHRLevel }: { employeeId: string | null; isH
     if (!selectedEmployee) { setLoading(false); return; }
     setLoading(true);
     try {
-      const res = await fetch(`/api/hrms/attendance/calendar?employee_id=${selectedEmployee}&year=${month.year}&month=${month.month}`);
+      setDays([]);
+      const res = await fetch(`/api/hrms/attendance/calendar?employee_id=${encodeURIComponent(selectedEmployee)}&year=${month.year}&month=${month.month}`);
       const json = await res.json();
       if (res.ok) setDays(json.days ?? []);
       else toast.error(json.error ?? "Failed to load calendar");
@@ -897,6 +906,7 @@ function CalendarTab({ employeeId, isHRLevel }: { employeeId: string | null; isH
           </Button>
         </div>
 
+        {isHRLevel && selectedEmployee && <Link className="text-sm text-purple-700 underline" href={"/dashboard/hrms/employees/"+encodeURIComponent(selectedEmployee)+"?tab=attendance"}>Employee profile</Link>}
         {isHRLevel && employees.length > 0 && (
           <Select value={selectedEmployee} onValueChange={setSelectedEmployee}>
             <SelectTrigger className="w-full sm:w-64"><SelectValue placeholder="Select employee" /></SelectTrigger>
@@ -952,6 +962,7 @@ function CalendarTab({ employeeId, isHRLevel }: { employeeId: string | null; isH
                         {fmtTime(day.check_in)}{day.check_out ? ` – ${fmtTime(day.check_out)}` : ""}
                       </p>
                     )}
+                    {day.recorded && isHRLevel && <div><AttendanceFix employee={selectedEmployee} date={day.date} refresh={load} label="Edit"/></div>}
                     {day.is_holiday && day.holiday_name && (
                       <p className="text-[9px] text-pink-500 mt-0.5 truncate hidden sm:block" title={day.holiday_name}>{day.holiday_name}</p>
                     )}
@@ -1439,7 +1450,7 @@ function TeamMonthlySummary() {
 
 // ── Corrections Tab (HR: approve/reject; Team Lead: read-only) ──────────────
 
-function CorrectionsTab({ isHRLevel }: { isHRLevel: boolean }) {
+function CorrectionsTab({ isHRLevel,target }: { isHRLevel: boolean; target:string|null }) {
   const [corrections, setCorrections] = useState<AttendanceCorrection[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("pending");
@@ -1450,14 +1461,14 @@ function CorrectionsTab({ isHRLevel }: { isHRLevel: boolean }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/hrms/attendance/corrections?status=${statusFilter}`);
+      const res = await fetch(`/api/hrms/attendance/corrections?status=${statusFilter}${target?"&employee_id="+encodeURIComponent(target):""}`);
       const json = await res.json();
       if (res.ok) setCorrections(json.corrections ?? []);
       else toast.error(json.error ?? "Failed to load corrections");
     } finally {
       setLoading(false);
     }
-  }, [statusFilter]);
+  }, [statusFilter,target]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -1486,6 +1497,7 @@ function CorrectionsTab({ isHRLevel }: { isHRLevel: boolean }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
+        {target && <div className="flex items-center gap-3 text-sm"><Link className="text-purple-700 underline" href={"/dashboard/hrms/employees/"+target+"?tab=attendance"}>Back to employee</Link><a className="underline" href="/dashboard/hrms/attendance?tab=corrections">All employees</a></div>}
         <Select value={statusFilter} onValueChange={setStatusFilter}>
           <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -1534,7 +1546,7 @@ function CorrectionsTab({ isHRLevel }: { isHRLevel: boolean }) {
                             <AvatarFallback className="text-[10px]">{initials(profile?.full_name ?? "?")}</AvatarFallback>
                           </Avatar>
                           <div>
-                            <p className="font-medium text-gray-900">{profile?.full_name ?? "—"}</p>
+                            <p className="font-medium text-gray-900">{isHRLevel ? <Link className="hover:underline" href={"/dashboard/hrms/employees/"+c.employee_id+"?tab=attendance"}>{profile?.full_name ?? c.hr_employees?.full_name ?? c.hr_employees?.employee_code}</Link> : profile?.full_name ?? c.hr_employees?.full_name ?? "—"}</p>
                             <p className="text-xs text-gray-400">{c.hr_employees?.employee_code}</p>
                           </div>
                         </div>

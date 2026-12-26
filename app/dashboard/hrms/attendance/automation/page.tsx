@@ -1,4 +1,5 @@
 "use client";
+import { AttendanceFix } from "@/components/hrms/attendance-fix";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -30,10 +31,12 @@ interface ProcessingSummary {
   records_created: number;
   records_updated: number;
   exceptions_created: number;
+  skipped_approved_payroll?: number;
   skipped_future_dates: number;
 }
 
 interface AttendanceException {
+  employee_id:string;
   id: string;
   date: string;
   exception_type: string;
@@ -265,6 +268,7 @@ function ProcessTab() {
             value={String(summary.exceptions_created)}
             accent={summary.exceptions_created > 0 ? "text-amber-600" : undefined}
           />
+          {!!summary.skipped_approved_payroll && <SummaryCard label="Skipped (approved payroll)" value={String(summary.skipped_approved_payroll)}/> }
           {summary.skipped_future_dates > 0 && (
             <SummaryCard label="Skipped (future)" value={String(summary.skipped_future_dates)} />
           )}
@@ -711,7 +715,7 @@ function ExceptionsTab() {
                   const profile = exc.hr_employees?.profiles;
                   return (
                     <tr key={exc.id} className="border-b border-gray-50 hover:bg-gray-50">
-                      <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{exc.date}</td>
+                      <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{exc.date}<div><AttendanceFix employee={exc.employee_id} date={exc.date} refresh={load}/></div></td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
                           <Avatar className="h-7 w-7">

@@ -53,16 +53,17 @@ const round2 = (v: number) => Math.round(v * 100) / 100;
 const refuse = (ctx: AuthContext | null) =>
   ctx ? NextResponse.json({ error: "Forbidden" }, { status: 403 }) : NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-export async function GET() {
+export async function GET(request:NextRequest) {
   const ctx = await getAuthContext();
   if (!ctx || !isHR(ctx.role)) return refuse(ctx);
   const admin = adminClient();
-  const [list, { data: payouts }] = await Promise.all([
-    due(admin, ctx.workspaceId),
-    admin.from("hr_leave_payouts").select("id, year, days, amount, status, hr_leave_types(name), hr_employees(employee_code, full_name, profiles(full_name))")
-      .eq("workspace_id", ctx.workspaceId).order("created_at", { ascending: false }).limit(200),
-  ]);
-  return NextResponse.json({ due: list, payouts: payouts ?? [] });
+  const employee=request.nextUrl.searchParams.get("employee_id");
+  let query=admin.from("hr_leave_payouts").select("id, employee_id, payroll_run_id, year, days, amount, status, hr_leave_types(name), hr_employees(employee_code, full_name, profiles(full_name))")
+    .eq("workspace_id", ctx.workspaceId).order("created_at", { ascending: false }).limit(200);
+  if(employee) query=query.eq("employee_id",employee);
+  const [list, { data: payouts,error }] = await Promise.all([due(admin, ctx.workspaceId),query]);
+  if(error) return NextResponse.json({error:error.message},{status:400});
+  return NextResponse.json({ due: employee ? list.filter(item=>item.employee_id===employee) : list, payouts: payouts ?? [] });
 }
 
 /** POST { items: [{ employee_id, leave_type_id, year }] }: adds them to the next salary. Days and amounts are worked out here. */
@@ -94,7 +95,7 @@ export async function DELETE(request: NextRequest) {
   if (!ctx || !isHR(ctx.role)) return refuse(ctx);
   const admin = adminClient();
   const { data: p } = await admin.from("hr_leave_payouts").delete()
-    .eq("id", request.nextUrl.searchParams.get("id") ?? "").eq("workspace_id", ctx.workspaceId).eq("status", "pending").select("*").maybeSingle();
+    .eq("id", request.nextUrl.searchParams.get("id") ?? "").eq("workspace_id", ctx.workspaceId).eq("status", "pending").is("payroll_run_id",null).select("*").maybeSingle();
   if (!p) return NextResponse.json({ error: "This payout was already paid or removed" }, { status: 404 });
   await admin.from("hr_leave_balances").update({ paid_out_days: 0, updated_at: new Date().toISOString() })
     .eq("employee_id", p.employee_id).eq("leave_type_id", p.leave_type_id).eq("year", p.year);

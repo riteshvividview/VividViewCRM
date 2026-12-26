@@ -1,5 +1,7 @@
 "use client";
 
+import { useEmployeeScope } from "@/components/hrms/employee-scope";
+
 import { ResourceManager, StatusPill, fmtDate, empName, type Row, type Me } from "@/components/hrms/resource-manager";
 import { LeaveNav } from "@/components/hrms/leave-nav";
 
@@ -7,8 +9,9 @@ const STATUSES = [{ value: "pending", label: "Pending" }, { value: "approved", l
 const ownPending = (r: Row, me: Me) => r.status === "pending" && (me.isHR || r.employee_id === me.employeeId);
 
 export default function CompOffPage() {
+  const person=useEmployeeScope();
   return (
-    <><LeaveNav /><ResourceManager
+    <>{!person && <LeaveNav />}<ResourceManager
       resource="comp-offs"
       title="Comp-off"
       subtitle="Worked on a weekend or holiday? Request a compensatory day off. Approved days are added to your Comp-off leave balance."

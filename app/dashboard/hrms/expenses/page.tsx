@@ -35,7 +35,7 @@ export default function ExpensesPage() {
         { key: "description", label: "Description", className: "hidden lg:table-cell max-w-xs truncate" },
         { key: "amount", label: "Amount", render: (r) => <span className="font-medium">{fmtINR(r.amount)}</span> },
         { key: "receipt_url", label: "Receipt", render: (r) => <Receipts id={r.id} value={r.receipt_url} /> },
-        { key: "status", label: "Status", render: (r) => <StatusPill value={r.status} /> },
+        { key: "status", label: "Status", render: (r) => r.payroll_run_id && r.status==="approved"?<span>In payroll</span>:<StatusPill value={r.status} /> },
       ]}
       actions={[
         { label: "Approve", patch: { status: "approved" }, show: (r, me) => me.isHR && r.status === "pending", variant: "default" },
@@ -43,7 +43,7 @@ export default function ExpensesPage() {
           label: "Reject", show: (r, me) => me.isHR && r.status === "pending",
           patch: () => { const reason = window.prompt("Reason for rejection?"); return reason === null ? null : { status: "rejected", rejection_reason: reason }; },
         },
-        { label: "Mark paid", patch: { status: "paid" }, show: (r, me) => me.isHR && r.status === "approved" },
+        { label: "Mark paid", patch: { status: "paid" }, show: (r, me) => me.isHR && !r.payroll_run_id && r.status === "approved" },
       ]}
     />
   );
