@@ -1,5 +1,7 @@
 "use client";
 
+import { SortSelect } from "@/components/shared/sort-select";
+import { sortPeople, type SortKey } from "@/lib/sort-people";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Loader2, Search } from "@/components/shared/fa-icons";
@@ -18,6 +20,7 @@ interface Emp { id: string; full_name: string | null; employee_code: string; hr_
 function Balances() {
   const [data, setData] = useState<{ year: number; balances: Balance[]; employees: Emp[] } | null>(null);
   const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<SortKey>("id_asc");
 
   useEffect(() => {
     fetch("/api/hrms/leaves/balances?all=1").then(async (r) => {
@@ -36,12 +39,12 @@ function Balances() {
 
   if (!data) return <div className="flex justify-center py-16"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
   const q = search.trim().toLowerCase();
-  const people = data.employees.filter((e) => !q || `${e.profiles?.full_name ?? e.full_name} ${e.employee_code} ${e.hr_departments?.name}`.toLowerCase().includes(q));
+  const people = sortPeople(data.employees.filter((e) => !q || `${e.profiles?.full_name ?? e.full_name} ${e.employee_code} ${e.hr_departments?.name}`.toLowerCase().includes(q)), sort, { code: (e) => e.employee_code, name: (e) => e.profiles?.full_name ?? e.full_name });
 
   return (
     <div className="space-y-4">
       <PageHeader title={`Leave balances ${data.year}`} subtitle="Days that can be taken now, and how many were used. Click a person to change their leave policy."
-        actions={<div className="relative w-64"><Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" /><Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search people" className="h-9 pl-8" /></div>} />
+        actions={<div className="flex items-center gap-2"><SortSelect value={sort} onChange={setSort} keys={["id_asc", "id_desc", "name_asc", "name_desc"]} className="w-[170px] h-9" /><div className="relative w-64"><Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" /><Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search people" className="h-9 pl-8" /></div></div>} />
       <LeavePayouts />
       {!types.length ? (
         <div className="rounded-xl border border-dashed py-14 text-center">

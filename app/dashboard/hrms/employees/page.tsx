@@ -3,6 +3,8 @@ import { IntakeNotice } from "@/components/hrms/intake";
 import { DepartureDialog } from "@/components/hrms/departure-dialog";
 
 import { useEffect, useState } from "react";
+import { SortSelect } from "@/components/shared/sort-select";
+import { sortPeople, type SortKey } from "@/lib/sort-people";
 import Link from "next/link";
 import {
   Search, UserPlus, Building2, MoreHorizontal, Eye, Trash2, Pencil,
@@ -53,6 +55,7 @@ export default function EmployeesPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [deptFilter, setDeptFilter] = useState("all");
+  const [sort, setSort] = useState<SortKey>("joined_new");
   const [removeTarget, setRemoveTarget] = useState<Employee | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [editEmp, setEditEmp] = useState<Record<string, any> | null>(null);
@@ -95,7 +98,7 @@ export default function EmployeesPage() {
     load();
   }, [reloadKey]);
 
-  const filtered = employees.filter((e) => {
+  const filtered = sortPeople(employees.filter((e) => {
     const name = (e?.profiles?.full_name ?? e?.full_name)?.toLowerCase() ?? "";
     const code = e.employee_code.toLowerCase();
     const des  = e.designation.toLowerCase();
@@ -104,7 +107,7 @@ export default function EmployeesPage() {
     if (statusFilter !== "all" && e.status !== statusFilter) return false;
     if (deptFilter !== "all" && e.hr_departments?.name !== deptFilter) return false;
     return true;
-  });
+  }), sort, { code: (e) => e.employee_code, name: (e) => e?.profiles?.full_name ?? e?.full_name, joined: (e) => e.date_of_joining });
 
   const skeletonRows = [...Array(6)];
 
@@ -152,6 +155,7 @@ export default function EmployeesPage() {
             {departments.map((d) => <SelectItem key={d.id} value={d.name}>{d.name}</SelectItem>)}
           </SelectContent>
         </Select>
+        <SortSelect value={sort} onChange={setSort} />
       </div>
 
       {/* ── Desktop table ── */}

@@ -1,4 +1,6 @@
 "use client";
+import { SortSelect } from "@/components/shared/sort-select";
+import { sortPeople, type SortKey } from "@/lib/sort-people";
 import { AttendanceFix } from "@/components/hrms/attendance-fix";
 
 import { useCallback, useEffect, useState } from "react";
@@ -1177,6 +1179,7 @@ function TeamTab({ isTeamLead }: { isTeamLead: boolean }) {
   const [records, setRecords] = useState<TeamRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedDate, setSelectedDate] = useState(istToday());
+  const [sort, setSort] = useState<SortKey>("id_asc");
 
   useEffect(() => {
     (async () => {
@@ -1231,6 +1234,7 @@ function TeamTab({ isTeamLead }: { isTeamLead: boolean }) {
           <ChevronRight className="h-4 w-4" />
         </Button>
         {selectedDate === istToday() && <span className="text-xs font-medium text-indigo-600 bg-indigo-50 px-2 py-1 rounded-full">Today</span>}
+        <div className="ml-auto"><SortSelect value={sort} onChange={setSort} keys={["id_asc", "id_desc", "name_asc", "name_desc"]} className="w-[170px] h-9" /></div>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
@@ -1265,7 +1269,7 @@ function TeamTab({ isTeamLead }: { isTeamLead: boolean }) {
               ) : records.length === 0 ? (
                 <tr><td colSpan={6} className="text-center py-12 text-gray-400">No attendance records for this date</td></tr>
               ) : (
-                records.map((r) => {
+                sortPeople(records, sort, { code: (r) => r.hr_employees?.employee_code, name: (r) => r.hr_employees?.profiles?.full_name ?? r.hr_employees?.full_name }).map((r) => {
                   const sc = STATUS_CONFIG[r.status] ?? STATUS_CONFIG.absent;
                   return (
                     <tr key={r.id} className="border-b border-gray-50 hover:bg-gray-50">

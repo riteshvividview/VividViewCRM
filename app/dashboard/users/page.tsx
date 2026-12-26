@@ -1,5 +1,7 @@
 "use client";
 
+import { SortSelect } from "@/components/shared/sort-select";
+import { sortPeople, type SortKey } from "@/lib/sort-people";
 import { useState, useEffect, useCallback } from "react";
 import {
   Plus, Shield, UserRound, Loader2, MoreHorizontal, UserX, UserCheck,
@@ -117,6 +119,8 @@ export default function UsersPage() {
   const [modulesSaving, setModulesSaving] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<UserRow | null>(null);
   const [editTarget, setEditTarget] = useState<UserRow | null>(null);
+  const [sort, setSort] = useState<SortKey>("name_asc");
+  const sorted = sortPeople(users, sort, { code: () => null, name: (u) => u.full_name || u.email, joined: (u) => u.created_at });
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -240,13 +244,16 @@ export default function UsersPage() {
         title="User Management"
         description="Only people added here can sign in"
         action={
-          <Button
-            onClick={() => setInviteOpen(true)}
-            className="bg-purple-700 hover:bg-purple-800 text-white gap-2"
-          >
-            <Plus className="h-4 w-4" />
-            Add person
-          </Button>
+          <div className="flex items-center gap-2">
+            <SortSelect value={sort} onChange={setSort} keys={["name_asc", "name_desc", "joined_new", "joined_old"]} className="w-[180px] h-9" />
+            <Button
+              onClick={() => setInviteOpen(true)}
+              className="bg-purple-700 hover:bg-purple-800 text-white gap-2"
+            >
+              <Plus className="h-4 w-4" />
+              Add person
+            </Button>
+          </div>
         }
       />
 
@@ -275,7 +282,7 @@ export default function UsersPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {users.map((user) => {
+                  {sorted.map((user) => {
                     const rc = ROLE_CONFIG[user.role] ?? ROLE_CONFIG.employee;
                     return (
                       <tr key={user.id} className="hover:bg-muted/20 transition-colors">
@@ -330,7 +337,7 @@ export default function UsersPage() {
 
             {/* Mobile card view */}
             <div className="md:hidden divide-y divide-border">
-              {users.map((user) => {
+              {sorted.map((user) => {
                 const rc = ROLE_CONFIG[user.role] ?? ROLE_CONFIG.employee;
                 return (
                   <div key={user.id} className="p-4 flex items-start gap-3">

@@ -1,5 +1,7 @@
 "use client";
 
+import { SortSelect } from "@/components/shared/sort-select";
+import { sortPeople, type SortKey } from "@/lib/sort-people";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { IndianRupee, Users, TrendingUp, CheckCircle, PlayCircle, Settings2, Eye, Trash2, Loader2, Printer } from "@/components/shared/fa-icons";
@@ -56,6 +58,7 @@ function HrPayroll() {
   const [review, setReview] = useState<PayrollRun | null>(null);
   const [viewRun, setViewRun] = useState<PayrollRun | null>(null);
   const [slips, setSlips] = useState<Slip[]>([]);
+  const [slipSort, setSlipSort] = useState<SortKey>("id_asc");
   const [openSlip, setOpenSlip] = useState<Slip | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
 
@@ -253,12 +256,13 @@ function HrPayroll() {
       <Dialog open={!!viewRun} onOpenChange={(o) => !o && setViewRun(null)}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>Payslips — {viewRun && `${MONTHS[viewRun.month - 1]} ${viewRun.year}`}</DialogTitle></DialogHeader>
+          <div className="flex justify-end"><SortSelect value={slipSort} onChange={setSlipSort} keys={["id_asc", "id_desc", "name_asc", "name_desc"]} className="w-[170px] h-9" /></div>
           <table className="w-full text-sm">
             <thead><tr className="border-b text-xs uppercase text-muted-foreground">
               <th className="text-left py-2">Employee</th><th className="text-right">Paid days</th><th className="text-right">Gross</th><th className="text-right">Deductions</th><th className="text-right">Net</th><th>Status</th><th />
             </tr></thead>
             <tbody>
-              {slips.map((s) => (
+              {sortPeople(slips, slipSort, { code: (s) => s.employee?.employee_code, name: (s) => s.employee?.profiles?.full_name ?? s.employee?.full_name }).map((s) => (
                 <tr key={s.id} className="border-b last:border-0">
                   <td className="py-2"><a className="underline" href={"/dashboard/hrms/employees/"+s.employee_id+"?tab=payroll"}>{s.employee?.profiles?.full_name ?? s.employee?.full_name ?? s.employee?.employee_code}</a></td>
                   <td className="text-right">{s.days_worked}/{s.days_in_month}</td>
