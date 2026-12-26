@@ -2,7 +2,7 @@ import { createHash, createHmac, randomInt } from "node:crypto";
 import { adminClient } from "../hrms/attendance/_lib/helpers";
 import { sendEmail } from "@/lib/brevo/client";
 import { isEmail, normEmail } from "@/lib/auth/server";
-import { readAnswers, validate } from "@/lib/hrms/intake";
+import { readAnswers, validate, DOC_SLOTS, checkDocs } from "@/lib/hrms/intake";
 import { notifyUsers } from "@/app/api/tasks/_lib/notify";
 
 function reply(error = "", status = 400) {
@@ -13,8 +13,8 @@ function reply(error = "", status = 400) {
 }
 export async function POST(request: Request) {
   try {
-    if (Number(request.headers.get("content-length")) > 3500000)
-      return reply("Choose smaller images.");
+    if (Number(request.headers.get("content-length")) > 4300000)
+      return reply("Files are too large. Keep each under 1 MB.");
     const form = await request.formData();
     const token = String(form.get("token"));
     const action = form.get("action");
@@ -102,20 +102,26 @@ export async function POST(request: Request) {
     if (!form.has("consent"))
       return reply("Confirm your details before submitting.");
     const documents: Record<string, string> = {};
-    for (const key of ["PAN", "Masked Aadhaar"]) {
+    const kinds: Record<string, string> = {};
+    for (const key of DOC_SLOTS) {
       const file = form.get(key);
       if (!(file instanceof File) || !file.size) continue;
-      if (file.size > 1200000) return reply("Maximum 1.2 MB per document.");
+      if (file.size > 1000000) return reply("Maximum 1 MB per file.");
       const buf = Buffer.from(await file.arrayBuffer());
       const mime =
         buf.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
           ? "image/png"
           : buf[0] === 255 && buf[1] === 216 && buf[2] === 255
             ? "image/jpeg"
-            : null;
-      if (!mime) return reply("Upload PNG or JPEG images only.");
+            : buf.subarray(0, 5).toString("latin1") === "%PDF-"
+              ? "application/pdf"
+              : null;
+      if (!mime) return reply("Upload PDF, PNG or JPEG files only.");
+      kinds[key] = mime;
       documents[key] = "data:" + mime + ";base64," + buf.toString("base64");
     }
+    const docIssue = checkDocs(kinds);
+    if (docIssue) return reply(docIssue);
     const result = await change({
       state: "submitted",
       email,

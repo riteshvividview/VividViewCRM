@@ -103,7 +103,7 @@ async function call(action, fields = {}) {
     emergency_contact_relation: "Parent",
     emergency_contact_phone: "8888888888",
     pan_number: "abcde1234z",
-    aadhaar_number: "1234",
+    aadhaar_number: "2345 6789 0123",
     bank_name: "Zz bank",
     bank_account_number: "001234567",
     bank_ifsc: "ABCD0123456",
@@ -114,16 +114,31 @@ async function call(action, fields = {}) {
     workspace_id: "rogue",
   };
   assert.equal(
-    await call("submit", { ...answers, aadhaar_number: "123456789012" }),
+    await call("submit", { ...answers, aadhaar_number: "1234" }),
     400,
   );
   assert.equal(
-    await call("submit", { ...answers, PAN: new Blob(["bad"]) }),
+    await call("submit", { ...answers, "PAN front": new Blob(["bad"]) }),
     400,
   );
-  assert.equal(await call("submit", answers), 200);
+  const png = new Blob([Buffer.from("89504e470d0a1a0a00", "hex")]);
+  const pdf = new Blob([Buffer.from("%PDF-1.4 zz")]);
+  row.attempts = 0;
+  assert.equal(await call("submit", answers), 400, "documents are required");
+  assert.equal(
+    await call("submit", { ...answers, "PAN front": png, "Aadhaar front": pdf }),
+    400,
+    "an image needs its back side",
+  );
+  assert.equal(
+    await call("submit", { ...answers, "PAN front": png, "PAN back": png, "Aadhaar front": pdf }),
+    200,
+  );
+  assert.deepEqual(Object.keys(row.documents).sort(), ["Aadhaar front", "PAN back", "PAN front"]);
+  assert(row.documents["Aadhaar front"].startsWith("data:application/pdf;base64,"));
   assert.equal(row.state, "submitted");
   assert.equal(row.answers.pan_number, "ABCDE1234Z");
+  assert.equal(row.answers.aadhaar_number, "234567890123");
   assert.equal(row.answers.permanent_address, answers.current_address);
   for (const key of ["salary_ctc", "role", "workspace_id", "code"])
     assert(!Object.hasOwn(row.answers, key));

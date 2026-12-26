@@ -1,6 +1,8 @@
 "use client";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faAddressBook, faBuildingColumns, faCheck, faCircle, faCircleExclamation, faCloudArrowUp, faEnvelopeCircleCheck, faFileImage, faGraduationCap, faLock, faUser } from "@fortawesome/free-solid-svg-icons";
 import { useEffect, useState } from "react";
-import { groups, validate, readAnswers } from "@/lib/hrms/intake";
+import { groups, validate, readAnswers, DOC_SLOTS, checkDocs } from "@/lib/hrms/intake";
 
 export default function Join() {
   const [token, setToken] = useState(""),
@@ -42,7 +44,12 @@ export default function Join() {
         setSent(true);
       } else {
         const all = new FormData(form);
-        const issue = validate(readAnswers(all));
+        const kinds: Record<string, string> = {};
+        for (const k of DOC_SLOTS) {
+          const f = all.get(k);
+          if (f instanceof File && f.size) kinds[k] = f.type;
+        }
+        const issue = validate(readAnswers(all)) || checkDocs(kinds);
         if (issue) throw Error(issue);
         await post(action, token, all);
         history.replaceState(null, "", "/join");
@@ -55,21 +62,22 @@ export default function Join() {
       setBusy(false);
     }
   }
+  const field =
+    "w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10";
+  const icons = [faUser, faAddressBook, faBuildingColumns, faGraduationCap];
+  const card = "rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-7";
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-10 text-slate-900">
+    <main className="min-h-screen bg-gradient-to-b from-blue-50 via-slate-50 to-slate-100 px-4 py-10 text-slate-900">
       <div className="mx-auto max-w-2xl space-y-6">
-        <header>
-          <p className="text-xs font-semibold uppercase tracking-widest text-blue-700">
-            Vivid View · Onboarding
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold">
-            {stage === "done"
-              ? "Details submitted"
-              : stage === "closed"
-                ? "Link unavailable"
-                : "Your employee details"}
+        <header className="overflow-hidden rounded-2xl bg-gradient-to-br from-blue-700 to-indigo-700 p-7 text-white shadow-lg">
+          <div className="flex items-center gap-3">
+            <img src="/vividviewlogo.png" alt="" className="h-10 w-10 object-contain" />
+            <p className="text-xs font-semibold uppercase tracking-widest text-blue-100">Vivid View · Onboarding</p>
+          </div>
+          <h1 className="mt-5 text-3xl font-semibold">
+            {stage === "done" ? "Details submitted" : stage === "closed" ? "Link unavailable" : "Your employee details"}
           </h1>
-          <p className="mt-2 text-sm text-slate-600">
+          <p className="mt-2 text-sm leading-relaxed text-blue-100">
             {stage === "done"
               ? "Your manager will review your submission. You can close this page."
               : stage === "loading"
@@ -78,28 +86,40 @@ export default function Join() {
                   ? error
                   : "Use your own details. Your manager will add your role, start date and pay. Complete the form in one session."}
           </p>
+          {stage === "form" && (
+            <p className="mt-4 inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs">
+              <FontAwesomeIcon icon={faLock} /> Your details go only to Vivid View management
+            </p>
+          )}
         </header>
+        {stage === "done" && (
+          <div className={`${card} flex items-center gap-4`}>
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-green-100 text-xl text-green-700"><FontAwesomeIcon icon={faCheck} /></span>
+            <p className="text-sm text-slate-600">Once approved, open the Vivid View login page, choose <b>Forgot password</b> and enter the email you verified to set your password.</p>
+          </div>
+        )}
         {stage === "form" && (
           <form
-            className="space-y-5 [&_section]:rounded-xl [&_section]:border [&_section]:border-slate-200 [&_section]:bg-white [&_section]:p-5 [&_label]:text-sm [&_input]:min-w-0 [&_input]:max-w-full [&_input]:rounded-md [&_input]:border [&_input]:p-2 [&_select]:rounded-md [&_select]:border [&_select]:p-2"
+            className="space-y-6"
             onSubmit={(e) => {
               e.preventDefault();
               run("submit", e.currentTarget);
             }}
           >
             {groups.map(([title, fields], i) => (
-              <section key={title}>
-                <h2 className="mb-4 font-semibold">
-                  <span className="mr-2 text-blue-700">0{i + 1}</span>
-                  {title}
+              <section key={title} className={card}>
+                <h2 className="mb-5 flex items-center gap-3 text-lg font-semibold">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-sm text-blue-700">
+                    <FontAwesomeIcon icon={icons[i] ?? faCircle} />
+                  </span>
+                  <span><span className="mr-2 text-sm font-medium text-slate-400">0{i + 1}</span>{title}</span>
                 </h2>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-x-4 gap-y-4 sm:grid-cols-2">
                   {fields.map(([k, label, type, optional]) => (
-                    <label key={k} className="grid min-w-0 gap-1">
-                      {label}
-                      {optional ? "" : " *"}
+                    <label key={k} className={`grid min-w-0 gap-1.5 text-sm font-medium text-slate-700 ${k.includes("address") ? "sm:col-span-2" : ""}`}>
+                      <span>{label}{optional ? <span className="ml-1 font-normal text-slate-400">(optional)</span> : <span className="text-red-600"> *</span>}</span>
                       {type?.includes("|") ? (
-                        <select name={k}>
+                        <select name={k} className={field}>
                           <option value="">Choose if applicable</option>
                           {type.split("|").map((v) => (
                             <option key={v}>{v}</option>
@@ -108,101 +128,87 @@ export default function Join() {
                       ) : (
                         <input
                           name={k}
+                          className={field}
                           type={type || "text"}
                           required={!optional}
-                          inputMode={
-                            [
-                              "aadhaar_number",
-                              "uan_number",
-                              "bank_account_number",
-                            ].includes(k)
-                              ? "numeric"
-                              : undefined
-                          }
-                          maxLength={
-                            k === "aadhaar_number"
-                              ? 4
-                              : k.includes("address")
-                                ? 500
-                                : 120
-                          }
+                          inputMode={["aadhaar_number", "uan_number", "bank_account_number"].includes(k) ? "numeric" : undefined}
+                          maxLength={k === "aadhaar_number" ? 14 : k.includes("address") ? 500 : 120}
                         />
                       )}
                     </label>
                   ))}
                   {i === 2 && (
-                    <label className="grid gap-1">
-                      Repeat account number *
-                      <input
-                        required
-                        inputMode="numeric"
-                        name="confirm_account"
-                      />
+                    <label className="grid gap-1.5 text-sm font-medium text-slate-700">
+                      <span>Repeat account number<span className="text-red-600"> *</span></span>
+                      <input required inputMode="numeric" name="confirm_account" className={field} />
                     </label>
                   )}
                 </div>
               </section>
             ))}
-            <section className="space-y-4">
-              <h2 className="font-semibold">Supporting documents</h2>
-              <p className="text-sm">
-                Optional PNG or JPEG, up to 1.2 MB each. Only upload a masked
-                Aadhaar with the first eight digits and QR code hidden.
+            <section className={card}>
+              <h2 className="mb-2 flex items-center gap-3 text-lg font-semibold">
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-sm text-blue-700"><FontAwesomeIcon icon={faFileImage} /></span>
+                Supporting documents
+              </h2>
+              <p className="mb-5 text-sm text-slate-500">
+                Upload your PAN card and full Aadhaar card. Images (PNG or JPEG) need both front and back. A PDF can hold both sides in one file, so the back slot is then optional. Up to 1 MB per file.
               </p>
-              {["PAN", "Masked Aadhaar"].map((k) => (
-                <label key={k} className="grid gap-1">
-                  {k}
-                  <input type="file" name={k} accept="image/jpeg,image/png" />
-                </label>
-              ))}
+              <div className="grid gap-4 sm:grid-cols-2">
+                {DOC_SLOTS.map((k) => (
+                  <label key={k} className="grid cursor-pointer gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-4 text-sm font-medium text-slate-700 transition hover:border-blue-400 hover:bg-blue-50/50">
+                    <span className="flex items-center gap-2"><FontAwesomeIcon icon={faCloudArrowUp} className="text-blue-600" />{k}</span>
+                    <input type="file" name={k} accept="application/pdf,image/jpeg,image/png"
+                      className="w-full min-w-0 text-xs text-slate-500 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-blue-700 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white" />
+                  </label>
+                ))}
+              </div>
             </section>
-            <section className="space-y-4">
-              <h2 className="font-semibold">Verify your email</h2>
-              <label className="grid gap-1">
-                Email for your login *
-                <input
-                  type="email"
-                  name="email"
-                  required
-                  onChange={() => setSent(false)}
-                />
+            <section className={`${card} space-y-5`}>
+              <div>
+                <h2 className="flex items-center gap-3 text-lg font-semibold">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-sm text-blue-700"><FontAwesomeIcon icon={faEnvelopeCircleCheck} /></span>
+                  Verify your email
+                </h2>
+                <p className="mt-2 text-sm text-slate-500">This becomes your Vivid View login. After approval you set your password with Forgot password on the login page.</p>
+              </div>
+              <label className="grid gap-1.5 text-sm font-medium text-slate-700">
+                <span>Email for your login<span className="text-red-600"> *</span></span>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input type="email" name="email" required className={field} onChange={() => setSent(false)} />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="shrink-0 rounded-lg border border-blue-700 px-4 py-2.5 text-sm font-semibold text-blue-700 transition hover:bg-blue-50 disabled:opacity-50"
+                    onClick={(e) => run("send", e.currentTarget.form!)}
+                  >
+                    {sent ? "Resend code" : "Send code"}
+                  </button>
+                </div>
               </label>
-              <button
-                type="button"
-                disabled={busy}
-                className="text-sm font-semibold text-blue-700"
-                onClick={(e) => run("send", e.currentTarget.form!)}
-              >
-                {sent ? "Resend code" : "Send verification code"}
-              </button>
               {sent && (
-                <label className="grid gap-1">
-                  Enter the code sent to your email within 10 minutes
-                  <input
-                    required
-                    name="code"
-                    pattern="[0-9]{6}"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                  />
+                <label className="grid gap-1.5 text-sm font-medium text-slate-700">
+                  <span>Enter the 6-digit code sent to your email (valid 10 minutes)</span>
+                  <input required name="code" pattern="[0-9]{6}" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+                    className={`${field} max-w-[12rem] text-center font-mono text-lg tracking-[0.4em]`} />
                 </label>
               )}
-              <label className="flex items-start gap-2">
-                <input type="checkbox" required name="consent" />I confirm my
-                details are accurate and agree to their use for employment and
-                payroll.
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
+                <input type="checkbox" required name="consent" className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-blue-700" />
+                <span>I confirm my details are accurate and agree to their use for employment and payroll.</span>
               </label>
               {error && (
-                <p role="alert" className="text-sm text-red-700">
-                  {error}
+                <p role="alert" className="flex items-center gap-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+                  <FontAwesomeIcon icon={faCircleExclamation} />{error}
                 </p>
               )}
               <button
-                className="w-full rounded-lg bg-blue-700 p-3 font-medium text-white disabled:opacity-50"
+                className="w-full rounded-xl bg-blue-700 p-3.5 font-semibold text-white shadow-md transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={!sent || busy}
               >
                 {busy ? "Please wait…" : "Submit for review"}
               </button>
+              {!sent && <p className="text-center text-xs text-slate-400">Verify your email to enable submit.</p>}
             </section>
           </form>
         )}

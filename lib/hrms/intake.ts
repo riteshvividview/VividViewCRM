@@ -36,7 +36,7 @@ export const groups: [string, Field[]][] = [
     "Identity & payroll",
     [
       ["pan_number", "PAN"],
-      ["aadhaar_number", "Last four digits of Aadhaar"],
+      ["aadhaar_number", "Aadhaar number (12 digits)"],
       ["uan_number", "UAN if issued", "text", true],
       ["bank_name", "Bank name"],
       ["bank_account_number", "Account number"],
@@ -77,8 +77,8 @@ export function validate(a: Answers) {
         return "Check " + label;
     }
   if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(a.pan_number)) return "Check your PAN";
-  if (!/^\d{4}$/.test(a.aadhaar_number))
-    return "Use only the last four Aadhaar digits";
+  if (!/^[2-9]\d{11}$/.test(a.aadhaar_number))
+    return "Enter your full 12-digit Aadhaar number";
   if (a.uan_number && !/^\d{12}$/.test(a.uan_number)) return "Check your UAN";
   if (!/^\d{6,20}$/.test(a.bank_account_number))
     return "Check your account number";
@@ -99,7 +99,20 @@ export function readAnswers(form: FormData) {
   for (const [, fields] of groups)
     for (const [key] of fields) a[key] = String(form.get(key) ?? "").trim();
   a.pan_number = a.pan_number.toUpperCase();
+  a.aadhaar_number = (a.aadhaar_number || "").replace(/[\s-]/g, "");
   a.bank_ifsc = a.bank_ifsc.toUpperCase();
   a.permanent_address ||= a.current_address;
   return a;
+}
+
+/** Identity documents: PAN and full Aadhaar. A PDF in the front slot may hold both sides; images need front and back. */
+export const DOC_SLOTS = ["PAN front", "PAN back", "Aadhaar front", "Aadhaar back"] as const;
+export function checkDocs(kinds: Record<string, string>): string {
+  for (const card of ["PAN", "Aadhaar"]) {
+    const front = kinds[card + " front"], back = kinds[card + " back"];
+    if (!front && !back) return `Upload your ${card} card.`;
+    if (front === "application/pdf" || back === "application/pdf") continue;
+    if (!front || !back) return `Upload both the front and back of your ${card} card, or one PDF with both sides.`;
+  }
+  return "";
 }

@@ -43,7 +43,7 @@ const { chromium } = require("playwright-core"),
       emergency_contact_relation: "Parent",
       emergency_contact_phone: "8888888888",
       pan_number: "abcde1234z",
-      aadhaar_number: "1234",
+      aadhaar_number: "234567890123",
       bank_name: "Zz bank",
       bank_account_number: "001234567",
       bank_ifsc: "ABCD0123456",
@@ -87,7 +87,10 @@ const { chromium } = require("playwright-core"),
     await open("/join#" + token);
     for (const [key, v] of Object.entries(answers))
       await page.locator("[name=" + key + "]").fill(v);
-    await page.getByText("Send verification code").click();
+    const png = { name: "card.png", mimeType: "image/png", buffer: Buffer.from("89504e470d0a1a0a00", "hex") };
+    for (const slot of ["PAN front", "PAN back", "Aadhaar front", "Aadhaar back"])
+      await page.locator(`[name="${slot}"]`).setInputFiles(png);
+    await page.getByRole("button", { name: "Send code" }).click();
     await page.locator("[name=code]").fill("123456");
     await page.locator("[name=consent]").check();
     await page.getByText("Submit for review").click();

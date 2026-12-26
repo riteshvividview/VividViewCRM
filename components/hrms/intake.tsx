@@ -81,11 +81,13 @@ function Documents({ files }: { files: Answers }) {
           <summary className="cursor-pointer text-sm text-blue-700">
             View {label}
           </summary>
-          <img
-            src={src}
-            alt={label}
-            className="mt-2 max-h-96 max-w-full object-contain"
-          />
+          {src.startsWith("data:application/pdf") ? (
+            <object data={src} type="application/pdf" className="mt-2 h-[32rem] w-full rounded border" aria-label={label}>
+              <a href={src} download={label + ".pdf"} className="text-blue-700 underline">Download {label} PDF</a>
+            </object>
+          ) : (
+            <img src={src} alt={label} className="mt-2 max-h-96 max-w-full object-contain" />
+          )}
         </details>
       ))}
     </div>
