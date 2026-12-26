@@ -1,14 +1,18 @@
 "use client";
 
-import { fmtINR } from "./resource-manager";
+import { fmtINR as money } from "./resource-manager";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 const day = (d: string) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function PayslipView({ slip }: { slip: Record<string, any> }) {
+export function PayslipView({ slip, hidden = false }: { slip: Record<string, any>; hidden?: boolean }) {
+  // Hidden: amounts are masked on screen (for staff who don't want their pay visible over their shoulder).
+  const fmtINR = (v: unknown) => (hidden ? "₹ ••••" : money(v));
   const emp = slip.employee ?? {};
+  // Paid with the salary but not part of gross (e.g. a cab reimbursement in Keka), so net pay adds up.
+  const extra = Math.round((Number(slip.net_salary) - Number(slip.gross_salary) + Number(slip.total_deductions)) * 100) / 100;
   const earnings: [string, number][] = [
     ["Basic", slip.basic_salary], ["HRA", slip.hra], ["Special allowance", slip.special_allowance], ["Reimbursements", slip.other_earnings],
     ["Leave payout", slip.leave_payout],
@@ -56,6 +60,14 @@ export function PayslipView({ slip }: { slip: Record<string, any> }) {
           </div>
         ))}
       </div>
+      {Number(slip.days_lop) > 0 && (
+        <p className="pb-3 text-xs text-slate-600">
+          Pay is for {slip.days_worked} of {slip.days_in_month} days. The {Number(slip.days_lop)} unpaid {Number(slip.days_lop) === 1 ? "day (LOP) is" : "days (LOP) are"} already taken off the earnings above, so it is not listed again under deductions.
+        </p>
+      )}
+      {extra >= 1 && (
+        <div className="mb-2 flex justify-between px-4 text-sm"><span className="text-slate-600">Reimbursements paid with salary</span><span>{fmtINR(extra)}</span></div>
+      )}
       <div className="flex items-center justify-between rounded-lg bg-purple-50 px-4 py-3">
         <span className="font-semibold">Net pay</span>
         <span className="text-xl font-bold text-purple-700">{fmtINR(slip.net_salary)}</span>
