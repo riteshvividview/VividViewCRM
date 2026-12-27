@@ -23,10 +23,14 @@ export interface PayrollSettings {
   cycle_start_day: number;
   /** Joining within this many days of a cycle's start gives that cycle's leave. */
   joiner_cutoff_days: number;
+  /** Joining on or before this day of the cycle's month gives that cycle's leave (0 = use joiner_cutoff_days). */
+  joiner_cutoff_day: number;
   /** Share of a day's pay held back for a day worked from home (0 = no cut). */
   wfh_cut_percent: number;
   /** Days in a pay month: 0 = the cycle's calendar days; a number (e.g. 25, as Keka) = that many days every cycle. */
   pay_days_basis: number;
+  /** First payroll month professional tax is taken, "YYYY-MM" ("" = every month while it is on). */
+  pt_from_month: string;
 }
 
 export const DEFAULT_SETTINGS: PayrollSettings = {
@@ -35,9 +39,10 @@ export const DEFAULT_SETTINGS: PayrollSettings = {
   esi_enabled: true, esi_gross_limit: 21000,
   pt_enabled: true, pt_amount: 200, pt_threshold: 15000,
   tds_enabled: true,
-  cycle_start_day: 1, joiner_cutoff_days: 10,
+  cycle_start_day: 1, joiner_cutoff_days: 10, joiner_cutoff_day: 0,
   wfh_cut_percent: 20,
   pay_days_basis: 0,
+  pt_from_month: "",
 };
 
 export async function loadSettings(admin: SupabaseClient, workspaceId: string): Promise<PayrollSettings> {
@@ -50,6 +55,11 @@ export async function loadSettings(admin: SupabaseClient, workspaceId: string): 
   }
   return out;
 }
+
+const PT_TOP_SLAB = 20000, PT_MIDDLE = 150;
+/** Professional tax only from its start month on. */
+export const ptOn = (s: PayrollSettings, year: number, month: number) =>
+  s.pt_enabled && (!s.pt_from_month || `${year}-${String(month).padStart(2, "0")}` >= s.pt_from_month);
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -174,7 +184,8 @@ export function computePayslip(
   const pfEmployee = s.pf_enabled ? Math.min(basic, s.pf_wage_cap) * 0.12 : 0;
   const pfEmployer = pfEmployee;
   const esi = s.esi_enabled && fullGross <= s.esi_gross_limit ? salaryGross * 0.0075 : 0;
-  const pt = s.pt_enabled && salaryGross > s.pt_threshold ? s.pt_amount : 0;
+  // Telangana slabs: the full amount (Rs 200) above Rs 20,000 of monthly gross, Rs 150 above the threshold (Rs 15,000), nothing below.
+  const pt = !s.pt_enabled ? 0 : salaryGross > PT_TOP_SLAB ? s.pt_amount : salaryGross > s.pt_threshold ? Math.min(PT_MIDDLE, s.pt_amount) : 0;
   const annualTax = declaration?.regime === "old"
     ? annualTaxOldRegime(fullGross * 12, basicFull * 12, hraFull * 12, declaration)
     : annualTaxNewRegime(fullGross * 12);
@@ -213,7 +224,8 @@ export async function previewRun(
   run: { id: string; month: number; year: number },
   options: PayOptions,
 ) {
-  const settings = await loadSettings(admin, workspaceId);
+  const loaded = await loadSettings(admin, workspaceId);
+  const settings = { ...loaded, pt_enabled: ptOn(loaded, run.year, run.month) };
   const cycle = cycleRange(run.year, run.month, settings.cycle_start_day);
   const daysInMonth = daysIn(cycle.from, cycle.to);
 

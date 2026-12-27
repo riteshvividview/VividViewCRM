@@ -1,0 +1,74 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faClockRotateLeft } from "@fortawesome/free-solid-svg-icons";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
+
+type Day = { date: string; work_minutes: number | null; request: { status: string; note: string | null } | null };
+
+const SEEN_KEY = "hrms-half-day-seen";
+const seen = (): string[] => { try { return JSON.parse(localStorage.getItem(SEEN_KEY) ?? "[]"); } catch { return []; } };
+const remember = (date: string) => localStorage.setItem(SEEN_KEY, JSON.stringify([...seen().filter((d) => d !== date), date].slice(-30)));
+const dayText = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
+const hoursText = (m: number | null) => (m == null ? null : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`);
+
+/**
+ * A big notice when someone was marked half day. They may send a short reason to the CEO, who accepts it
+ * (the day becomes a full day) or rejects it. Sending is their choice; "Not now" closes it for that day.
+ */
+export function HalfDayNotice() {
+  const [day, setDay] = useState<Day | null>(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/hrms/attendance/half-days").then((r) => (r.ok ? r.json() : { days: [] })).then((j) => {
+      const open = ((j.days ?? []) as Day[]).find((d) => !d.request && !seen().includes(d.date));
+      if (open) setDay(open);
+    }).catch(() => {});
+  }, []);
+
+  if (!day) return null;
+  const close = () => { remember(day.date); setDay(null); setReason(""); };
+
+  async function send() {
+    if (!day) return;
+    if (reason.trim().length < 3) { toast.error("Write a short reason"); return; }
+    setBusy(true);
+    const res = await fetch("/api/hrms/attendance/corrections", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ date: day.date, field: "status", requested_value: "present", reason: `Half day reason: ${reason.trim()}` }),
+    });
+    const j = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) { toast.error(j.error ?? "Could not send"); return; }
+    toast.success("Sent to the CEO. You'll be told when it's decided.");
+    close();
+  }
+
+  const worked = hoursText(day.work_minutes);
+  return (
+    <Dialog open onOpenChange={(o) => !o && close()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <div className="mx-auto mb-2 flex h-14 w-14 items-center justify-center rounded-full bg-amber-100 text-amber-600">
+            <FontAwesomeIcon icon={faClockRotateLeft} className="h-6 w-6" />
+          </div>
+          <DialogTitle className="text-center text-xl">You were marked half day</DialogTitle>
+          <DialogDescription className="text-center">
+            {dayText(day.date)}{worked ? `: ${worked} worked` : ""}. If there was a reason, you can tell the CEO. They can accept it and count the day in full, or reject it.
+          </DialogDescription>
+        </DialogHeader>
+        <Textarea rows={3} maxLength={300} placeholder="Why was it a half day? (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
+        <DialogFooter className="gap-2 sm:gap-2">
+          <Button variant="outline" onClick={close} disabled={busy}>Not now</Button>
+          <Button onClick={send} disabled={busy || reason.trim().length < 3}>Send to CEO</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

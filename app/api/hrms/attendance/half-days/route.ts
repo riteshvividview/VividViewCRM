@@ -1,0 +1,36 @@
+import { NextResponse } from "next/server";
+import { isComingSoonApp } from "@/lib/rbac/modules";
+import type { UserRole } from "@/types";
+import { adminClient, getAuthContext, isMonthClosed, istToday } from "../_lib/helpers";
+import { nextDay } from "@/lib/hrms/cycle";
+
+/** How far back the half-day notice looks. */
+const LOOK_BACK_DAYS = 7;
+
+/**
+ * The signed-in person's recent half days, for the half-day notice. Each one says whether a reason
+ * was already sent to the CEO (an attendance correction asking for a full day) and what was decided.
+ * Empty for the CEOs, for people without timings and while HRMS is not open to this person.
+ */
+export async function GET() {
+  const ctx = await getAuthContext();
+  if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!ctx.employeeId || ctx.isHead || isComingSoonApp("hrms", ctx.role as UserRole, ctx.userId)) return NextResponse.json({ days: [] });
+  const admin = adminClient();
+  const today = istToday();
+  const { data: rows } = await admin.from("hr_attendance").select("date, work_minutes, check_in, check_out")
+    .eq("workspace_id", ctx.workspaceId).eq("employee_id", ctx.employeeId).eq("status", "half_day")
+    .gte("date", nextDay(today, -LOOK_BACK_DAYS)).lte("date", today).order("date", { ascending: false });
+  const dates = (rows ?? []).map((r) => String(r.date).slice(0, 10));
+  if (!dates.length) return NextResponse.json({ days: [] });
+  const { data: asked } = await admin.from("hr_attendance_corrections").select("date, status, review_note, created_at")
+    .eq("employee_id", ctx.employeeId).eq("field", "status").in("date", dates).order("created_at", { ascending: false });
+  const days = [];
+  for (const r of rows ?? []) {
+    const date = String(r.date).slice(0, 10);
+    if (await isMonthClosed(admin, ctx.workspaceId, date)) continue;
+    const request = (asked ?? []).find((a) => String(a.date).slice(0, 10) === date) ?? null;
+    days.push({ date, work_minutes: r.work_minutes ?? null, request: request ? { status: request.status, note: request.review_note ?? null } : null });
+  }
+  return NextResponse.json({ days });
+}

@@ -7,6 +7,8 @@ export interface CycleRules {
   startDay: number;
   /** Joining on or before this day of a cycle gives that cycle's leave. */
   joinerDays: number;
+  /** When set (e.g. 15): joining on or before this day of the cycle's month gives that cycle's leave. Replaces joinerDays. */
+  joinerDay?: number;
 }
 export interface Cycle { year: number; month: number; from: string; to: string }
 
@@ -38,5 +40,9 @@ export const daysIn = (from: string, to: string) => Math.round((Date.parse(to) -
 /** First cycle a new joiner gets leave for. */
 export function firstLeaveCycle(joined: string, rules: CycleRules): Cycle {
   const c = cycleOf(joined, rules.startDay);
+  if (rules.joinerDay && rules.joinerDay > 0) {
+    const cutoff = `${c.to.slice(0, 8)}${String(rules.joinerDay).padStart(2, "0")}`;
+    return joined.slice(0, 10) <= cutoff ? c : cycleOf(nextDay(c.to), rules.startDay);
+  }
   return daysIn(c.from, joined.slice(0, 10)) <= rules.joinerDays ? c : cycleOf(nextDay(c.to), rules.startDay);
 }

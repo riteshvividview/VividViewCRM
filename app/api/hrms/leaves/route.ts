@@ -4,8 +4,8 @@ import { isFreelancer } from "@/lib/hrms/people";
 import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { adminClient, getAuthContext, getCycleRules, isHR, isValidDateString, isMonthClosed, istToday } from "../attendance/_lib/helpers";
-import { nextDay } from "@/lib/hrms/cycle";
+import { adminClient, getActiveShift, getAuthContext, getCycleRules, isHR, isValidDateString, isMonthClosed, istToday } from "../attendance/_lib/helpers";
+import { daysIn, nextDay } from "@/lib/hrms/cycle";
 import { dayRange, daysText, notifyHR, notifyUsers } from "../attendance/_lib/notifications";
 import { COMP_OFF_CODE, PENDING_STATUSES, adjustBalance, checkBalance, countLeaveDays, ensureYearBalances, genderFits, leaveYear, markAttendanceOnLeave, notifyTeamOfLeave } from "./_lib";
 
@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
   }
 
   const [{ data: employee }, { data: leaveType }] = await Promise.all([
-    admin.from("hr_employees").select("id, user_id, reporting_manager_id, status, gender, employment_type, full_name, profiles(full_name)")
+    admin.from("hr_employees").select("id, user_id, reporting_manager_id, status, gender, employment_type, full_name, date_of_joining, probation_end_date, profiles(full_name)")
       .eq("id", employeeId).eq("workspace_id", ctx.workspaceId).maybeSingle(),
     admin.from("hr_leave_types").select("*").eq("id", body.leave_type_id ?? "").eq("workspace_id", ctx.workspaceId).maybeSingle(),
   ]);
@@ -80,6 +80,36 @@ export async function POST(request: NextRequest) {
   }
   // HR can add leave for someone else at any time; for your own leave the notice always counts.
   const forSomeoneElse = hr && employeeId !== ctx.employeeId;
+  // During probation only some leave is given (Sick, and Menstrual for women).
+  const probationEnd = employee.probation_end_date ? String(employee.probation_end_date).slice(0, 10) : null;
+  if (leaveType.allowed_in_probation === false && probationEnd && from <= probationEnd) {
+    return NextResponse.json({ error: `${leaveType.name} starts after probation ends (${dayRange(probationEnd, probationEnd)}). During probation you can take Sick Leave or Unpaid Leave.` }, { status: 400 });
+  }
+  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+  if (!forSomeoneElse && !body.preview && reason.length < 3) return NextResponse.json({ error: "Write the reason for the leave" }, { status: 400 });
+  const today = istToday();
+  if (!forSomeoneElse && from < today) {
+    const back = daysIn(from, today) - 1, allowed = Number(leaveType.past_days_allowed ?? 0);
+    if (back > allowed) {
+      return NextResponse.json({ error: allowed > 0
+        ? `${leaveType.name} can be applied for at most ${daysText(allowed).toLowerCase()} back. Ask HR for older dates.`
+        : `${leaveType.name} can't be applied for past dates. Ask HR, or send an attendance correction.` }, { status: 400 });
+    }
+  }
+  // Same-day leave (Sick Leave) has to be asked for some hours before the shift starts.
+  if (!forSomeoneElse && from === today && Number(leaveType.min_notice_hours ?? 0) > 0) {
+    const shift = await getActiveShift(admin, ctx.workspaceId, employeeId, from);
+    const start = String(shift?.start_time ?? "").match(/^(\d{2}):(\d{2})/);
+    if (start) {
+      const hours = Number(leaveType.min_notice_hours);
+      const latest = Number(start[1]) * 60 + Number(start[2]) - hours * 60;
+      const ist = new Date(Date.now() + 330 * 60000);
+      if (ist.getUTCHours() * 60 + ist.getUTCMinutes() > latest) {
+        const hhmm = `${String(Math.floor(Math.max(0, latest) / 60)).padStart(2, "0")}:${String(Math.max(0, latest) % 60).padStart(2, "0")}`;
+        return NextResponse.json({ error: `${leaveType.name} for today has to be applied for ${hours} hours before your shift starts (by ${hhmm}). Ask HR to add it.` }, { status: 400 });
+      }
+    }
+  }
   if (!forSomeoneElse && Number(leaveType.min_advance_notice_days) > 0) {
     const earliest = nextDay(istToday(), Number(leaveType.min_advance_notice_days));
     if (from < earliest) {
@@ -135,7 +165,7 @@ export async function POST(request: NextRequest) {
     is_half_day: isHalfDay,
     half_day_date: isHalfDay ? from : null,
     half_day_session: isHalfDay ? body.half_day_session ?? null : null,
-    reason: typeof body.reason === "string" ? body.reason.trim() || null : null,
+    reason: reason || null,
     notify_team_members: !!body.notify_team_members,
     status: autoApprove ? "approved" : pendingStatus,
     approved_by: autoApprove ? ctx.userId : null,

@@ -10,6 +10,7 @@ import { OfflineScreen } from "@/components/shared/offline-screen";
 import { AccountSync } from "./account-sync";
 import { ReportProblem } from "./report-problem";
 import { GameAnnouncer } from "@/components/game/game-announcer";
+import { HalfDayNotice } from "@/components/hrms/half-day-notice";
 import { LocationChecksProvider, LocationBanner } from "@/components/hrms/location-checks";
 import { Suspense } from "react";
 import { cn } from "@/lib/utils";
@@ -50,6 +51,7 @@ export function Shell({ children, profile, allowedModuleIds }: ShellProps) {
       <AccountSync />
       <Suspense fallback={null}><ReportProblem /></Suspense>
       <GameAnnouncer />
+      <HalfDayNotice />
       <div className="flex h-screen overflow-hidden bg-background" data-app={currentApp || undefined}>
         {/* Desktop sidebar */}
         <div className="hidden md:flex">

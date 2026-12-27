@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faPlus, faSpinner, faTrash, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faCopy, faPlus, faSpinner, faTrash, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +22,17 @@ async function call(body: Record<string, unknown>) {
 }
 
 /** Ask the CEO questions; answers come back here. The HRMS tab itself is switched on in Features ("Questions for the CEO"). */
+/** Every question with its answer, ready to paste to the developer. */
+function copyAnswers(list: Question[]) {
+  const out = list.map((q) => ({
+    question: q.question, status: q.status, answer: q.answer, note: q.note,
+    answered_by: q.answered_by_name ?? null, answered_at: q.answered_at, asked_at: q.created_at,
+  }));
+  navigator.clipboard.writeText(JSON.stringify(out, null, 2))
+    .then(() => toast.success("Answers copied"))
+    .catch(() => toast.error("Could not copy"));
+}
+
 export function CeoQuestions() {
   const [list, setList] = useState<Question[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -100,6 +111,14 @@ export function CeoQuestions() {
         </div>
       </div>
 
+      {!!list?.length && (
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm text-muted-foreground">{list.filter((q) => q.status === "answered").length} of {list.length} answered</p>
+          <Button size="sm" variant="outline" onClick={() => copyAnswers(list)}>
+            <FontAwesomeIcon icon={faCopy} className="mr-1.5 h-3.5 w-3.5" />Copy answers as JSON
+          </Button>
+        </div>
+      )}
       {!list ? (
         <div className="py-12 text-center text-muted-foreground"><FontAwesomeIcon icon={faSpinner} spin className="h-5 w-5" /></div>
       ) : list.length === 0 ? (

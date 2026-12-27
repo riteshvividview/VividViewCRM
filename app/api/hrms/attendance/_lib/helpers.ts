@@ -81,6 +81,7 @@ export async function getCycleRules(admin: SupabaseClient, workspaceId: string):
   return {
     startDay: Number(data?.cycle_start_day ?? DEFAULT_CYCLE.startDay),
     joinerDays: Number(data?.joiner_cutoff_days ?? DEFAULT_CYCLE.joinerDays),
+    joinerDay: Number(data?.joiner_cutoff_day ?? 0),
   };
 }
 

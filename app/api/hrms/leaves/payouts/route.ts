@@ -4,7 +4,8 @@ import type { NextRequest } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cycleOf, nextDay } from "@/lib/hrms/cycle";
 import { adminClient, getAuthContext, getCycleRules, isHR, istToday, writeAuditLog, type AuthContext } from "../../attendance/_lib/helpers";
-import { dayRate, leaveYear, leftAtYearEnd } from "../_lib";
+import { dayRate, leaveStart, leaveYear, leftAtYearEnd } from "../_lib";
+import { loadSettings } from "../../payroll/_lib/engine";
 
 /** People who left longer ago than this were settled already. */
 const EXIT_WINDOW_DAYS = 120;
@@ -15,15 +16,16 @@ const keyOf = (d: { employee_id: string; leave_type_id: string; year: number }) 
 /** Unused days that should be paid: last year's, and those of people who are leaving. */
 async function due(admin: SupabaseClient, workspaceId: string): Promise<Due[]> {
   const today = istToday();
-  const [rules, { data: types }] = await Promise.all([
+  const [rules, { data: types }, pay] = await Promise.all([
     getCycleRules(admin, workspaceId),
     admin.from("hr_leave_types").select("*").eq("workspace_id", workspaceId).eq("encashable", true),
+    loadSettings(admin, workspaceId),
   ]);
   const use = (types ?? []).filter((t) => t.is_active !== false && t.accrual_type !== "per_cycle");
   if (!use.length) return [];
   const year = cycleOf(today, rules.startDay).year;
   const [{ data: emps }, { data: rows }, { data: done }] = await Promise.all([
-    admin.from("hr_employees").select("id, employee_code, full_name, status, salary_ctc, date_of_joining, date_of_exit, profiles(full_name)").eq("workspace_id", workspaceId).or(NOT_FREELANCER)
+    admin.from("hr_employees").select("id, employee_code, full_name, status, salary_ctc, salary_basic, date_of_joining, probation_end_date, date_of_exit, profiles(full_name)").eq("workspace_id", workspaceId).or(NOT_FREELANCER)
       .or(`status.in.(active,on_notice),date_of_exit.gte.${nextDay(today, -EXIT_WINDOW_DAYS)}`),
     admin.from("hr_leave_balances").select("*").eq("workspace_id", workspaceId).in("leave_type_id", use.map((t) => t.id)).gte("year", year - 1).lte("year", year),
     admin.from("hr_leave_payouts").select("employee_id, leave_type_id, year").eq("workspace_id", workspaceId),
@@ -37,12 +39,12 @@ async function due(admin: SupabaseClient, workspaceId: string): Promise<Due[]> {
     const leaving = !!exit && leaveYear(t.accrual_type, exit, rules) === b.year;
     if (!leaving && b.year >= leaveYear(t.accrual_type, today, rules)) continue;
     // What carries over into the new year is not paid out as well.
-    const left = round2(leftAtYearEnd(b, t.accrual_type, e.date_of_joining, rules, leaving ? exit : null)) - (leaving ? 0 : Number(t.carry_forward_limit ?? 0));
+    const left = round2(leftAtYearEnd(b, t.accrual_type, leaveStart(t, e), rules, leaving ? exit : null)) - (leaving ? 0 : Number(t.carry_forward_limit ?? 0));
     if (left <= 0) continue;
     const profile = (Array.isArray(e.profiles) ? e.profiles[0] : e.profiles) as { full_name: string } | null;
     out.push({
       employee_id: e.id, leave_type_id: t.id, year: b.year, name: profile?.full_name ?? e.full_name ?? e.employee_code, leave: t.name,
-      why: leaving ? "leaving" : "year_end", days: left, amount: Math.round(left * dayRate(e.salary_ctc) * 100) / 100,
+      why: leaving ? "leaving" : "year_end", days: left, amount: Math.round(left * dayRate(e.salary_basic ? Number(e.salary_basic) : Number(e.salary_ctc ?? 0) * pay.basic_percent / 100) * 100) / 100,
     });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));

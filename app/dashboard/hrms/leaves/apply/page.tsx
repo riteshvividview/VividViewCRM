@@ -354,6 +354,7 @@ export default function ApplyLeavePage() {
     if (!fromDate)    { toast.error("Please select a start date"); return; }
     if (!toDate && !isHalfDay) { toast.error("Please select an end date"); return; }
     if (problem) { toast.error(problem); return; }
+    if (reason.trim().length < 3) { toast.error("Write the reason for the leave"); return; }
 
     setSubmitting(true);
     // Day count, balance, status and approvals are decided server-side.
@@ -649,7 +650,7 @@ export default function ApplyLeavePage() {
           <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Additional Details</h2>
 
           <div className="space-y-1.5">
-            <Label>Reason / Note to Approver</Label>
+            <Label>Reason <span className="text-red-500">*</span></Label>
             <Textarea
               placeholder="Briefly describe the reason for your leave…"
               value={reason}

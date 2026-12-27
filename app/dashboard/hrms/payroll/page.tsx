@@ -32,9 +32,9 @@ interface PayrollRun {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Slip = Record<string, any>;
 const shortDay = (d: string) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
-type Settings = Record<string, number | boolean>;
+type Settings = Record<string, number | boolean | string>;
 
-const SETTING_FIELDS: { key: string; label: string; type: "number" | "boolean" }[] = [
+const SETTING_FIELDS: { key: string; label: string; type: "number" | "boolean" | "month" }[] = [
   { key: "basic_percent", label: "Basic (% of CTC, if not set on employee)", type: "number" },
   { key: "hra_percent", label: "HRA (% of basic)", type: "number" },
   { key: "pf_enabled", label: "Provident Fund (12%)", type: "boolean" },
@@ -42,8 +42,9 @@ const SETTING_FIELDS: { key: string; label: string; type: "number" | "boolean" }
   { key: "esi_enabled", label: "ESI (0.75%)", type: "boolean" },
   { key: "esi_gross_limit", label: "ESI gross limit (₹/month)", type: "number" },
   { key: "pt_enabled", label: "Professional Tax", type: "boolean" },
-  { key: "pt_amount", label: "PT amount (₹/month)", type: "number" },
-  { key: "pt_threshold", label: "PT applies above gross (₹)", type: "number" },
+  { key: "pt_from_month", label: "PT starts from (payroll month)", type: "month" },
+  { key: "pt_amount", label: "PT above ₹20,000 gross (₹/month)", type: "number" },
+  { key: "pt_threshold", label: "₹150 PT applies above gross (₹)", type: "number" },
   { key: "tds_enabled", label: "Income tax TDS (new regime)", type: "boolean" },
   { key: "wfh_cut_percent", label: "Work from home pay cut (% of a day's pay)", type: "number" },
 ];
@@ -294,6 +295,8 @@ function HrPayroll() {
                 <Label className="font-normal">{f.label}</Label>
                 {f.type === "boolean" ? (
                   <input type="checkbox" checked={!!settings[f.key]} onChange={(e) => setSettings({ ...settings, [f.key]: e.target.checked })} />
+                ) : f.type === "month" ? (
+                  <Input type="month" className="h-8 w-36" value={String(settings[f.key] ?? "")} onChange={(e) => setSettings({ ...settings, [f.key]: e.target.value })} />
                 ) : (
                   <Input type="number" className="h-8 w-28" value={String(settings[f.key] ?? "")} onChange={(e) => setSettings({ ...settings, [f.key]: Number(e.target.value) })} />
                 )}

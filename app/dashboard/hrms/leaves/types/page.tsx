@@ -41,6 +41,9 @@ interface LeaveType {
   long_leave_days?: number | null;
   long_leaves_per_year?: number | null;
   overflow_unpaid?: boolean;
+  allowed_in_probation?: boolean;
+  min_notice_hours?: number;
+  past_days_allowed?: number;
 }
 
 const EMPTY: Omit<LeaveType, "id"> = {
@@ -65,6 +68,9 @@ const EMPTY: Omit<LeaveType, "id"> = {
   long_leave_days: 0,
   long_leaves_per_year: 0,
   overflow_unpaid: false,
+  allowed_in_probation: true,
+  min_notice_hours: 0,
+  past_days_allowed: 0,
 };
 
 const GENDER_OPTS = [
@@ -76,6 +82,7 @@ const GENDER_OPTS = [
 const ACCRUAL_OPTS = [
   { value: "annual_upfront",   label: "All on 1 January, unused expire on 31 December" },
   { value: "monthly_accrual",  label: "A twelfth every cycle, unused add up" },
+  { value: "quarterly_accrual", label: "A quarter every 3 cycles, unused add up" },
   { value: "per_cycle",        label: "A twelfth every cycle, unused expire" },
 ];
 
@@ -157,6 +164,9 @@ export default function LeaveTypesPage() {
       long_leave_days: lt.long_leave_days ?? 0,
       long_leaves_per_year: lt.long_leaves_per_year ?? 0,
       overflow_unpaid: lt.overflow_unpaid ?? false,
+      allowed_in_probation: lt.allowed_in_probation ?? true,
+      min_notice_hours: lt.min_notice_hours ?? 0,
+      past_days_allowed: lt.past_days_allowed ?? 0,
     });
     setShowDialog(true);
   }
@@ -197,6 +207,9 @@ export default function LeaveTypesPage() {
         long_leave_days: Number(form.long_leave_days) || null,
         long_leaves_per_year: Number(form.long_leaves_per_year) || null,
         overflow_unpaid: form.overflow_unpaid,
+        allowed_in_probation: form.allowed_in_probation,
+        min_notice_hours: Number(form.min_notice_hours) || 0,
+        past_days_allowed: Number(form.past_days_allowed) || 0,
       };
 
       if (editingId) {
@@ -365,6 +378,15 @@ export default function LeaveTypesPage() {
                   <Input type="number" min="0" value={form.min_advance_notice_days ?? 0} onChange={(e) => set("min_advance_notice_days", Number(e.target.value))} />
                 </div>
                 <div className="space-y-1.5">
+                  <Label>Same-day notice (hours before shift starts)</Label>
+                  <Input type="number" min="0" max="24" value={form.min_notice_hours ?? 0} onChange={(e) => set("min_notice_hours", Number(e.target.value))} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Past days allowed (0 = none)</Label>
+                  <Input type="number" min="0" max="31" value={form.past_days_allowed ?? 0} onChange={(e) => set("past_days_allowed", Number(e.target.value))} />
+                  <p className="text-xs text-muted-foreground">How many days back someone can apply for themselves.</p>
+                </div>
+                <div className="space-y-1.5">
                   <Label>Max Consecutive Days (0 = unlimited)</Label>
                   <Input type="number" min="0" value={form.max_consecutive_days ?? 0} onChange={(e) => set("max_consecutive_days", Number(e.target.value))} />
                 </div>
@@ -391,6 +413,7 @@ export default function LeaveTypesPage() {
                 {[
                   { field: "is_active" as const,              label: "In use",                     sub: "Switch off to hide it. Old leave is kept" },
                   { field: "overflow_unpaid" as const,        label: "Extra days unpaid",          sub: "Days over the balance are allowed without pay" },
+                  { field: "allowed_in_probation" as const,   label: "Allowed in probation",       sub: "Off: given only after probation ends" },
                   { field: "is_paid" as const,                label: "Paid Leave",                 sub: "Employee is paid during this leave" },
                   { field: "requires_approval" as const,      label: "Requires Approval",           sub: "Must go through approval workflow" },
                   { field: "encashable" as const,             label: "Encashment Allowed",          sub: "Unused days are paid at year end and when leaving (see Balances)" },
