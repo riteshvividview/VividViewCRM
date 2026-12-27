@@ -73,7 +73,7 @@ type LeaveTypeRow = {
 export function leaveStart(type: { allowed_in_probation?: boolean | null }, e: { date_of_joining?: string | null; probation_end_date?: string | null; in_probation?: boolean | null }): string | null {
   const joined = e.date_of_joining ?? null;
   // Still in probation (not confirmed yet, as in Keka) even if the end date has passed: none of this leave yet.
-  if (type.allowed_in_probation === false && e.in_probation) return "9999-12-31";
+  if (type.allowed_in_probation === false && e.in_probation) return "2999-01-01";
   if (type.allowed_in_probation !== false || !e.probation_end_date) return joined;
   const after = nextDay(String(e.probation_end_date).slice(0, 10));
   return !joined || after > joined ? after : joined;
