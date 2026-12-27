@@ -9,6 +9,8 @@ import { loadSettings } from "../../payroll/_lib/engine";
 
 /** People who left longer ago than this were settled already. */
 const EXIT_WINDOW_DAYS = 120;
+/** The first leave year whose unused days are paid out at year end. */
+const FIRST_YEAR_END_PAYOUT = 2027;
 
 interface Due { employee_id: string; leave_type_id: string; year: number; name: string; leave: string; why: "year_end" | "leaving"; days: number; amount: number }
 const keyOf = (d: { employee_id: string; leave_type_id: string; year: number }) => `${d.employee_id}|${d.leave_type_id}|${d.year}`;
@@ -38,6 +40,8 @@ async function due(admin: SupabaseClient, workspaceId: string): Promise<Due[]> {
     const exit = e.date_of_exit as string | null;
     const leaving = !!exit && leaveYear(t.accrual_type, exit, rules) === b.year;
     if (!leaving && b.year >= leaveYear(t.accrual_type, today, rules)) continue;
+    // 2026 leftovers were carried into 2027 as in Keka (decided 28 Dec 2026), so they aren't paid out too.
+    if (!leaving && b.year < FIRST_YEAR_END_PAYOUT) continue;
     // What carries over into the new year is not paid out as well.
     const left = round2(leftAtYearEnd(b, t.accrual_type, leaveStart(t, e), rules, leaving ? exit : null)) - (leaving ? 0 : Number(t.carry_forward_limit ?? 0));
     if (left <= 0) continue;
