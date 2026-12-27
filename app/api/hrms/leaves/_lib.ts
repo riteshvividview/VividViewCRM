@@ -149,7 +149,9 @@ export async function ensureYearBalances(admin: SupabaseClient, workspaceId: str
     const row = byKey.get(key(e.id, t.id, year));
     if (row) {
       // Last year can still change (a late cancellation), so what is carried over follows it.
-      if (prev && Number(row.carried_forward_days ?? 0) !== carried) recarry.push({ id: row.id, carried });
+      // With no carry-over limit nothing is carried automatically, so a value there was set on
+      // purpose (Keka import or balance sync) and is kept.
+      if (prev && limit > 0 && Number(row.carried_forward_days ?? 0) !== carried) recarry.push({ id: row.id, carried });
     } else if ((quota > 0 || carried > 0) && genderFits(t.applicable_gender, e.gender)) {
       missing.push({ workspace_id: workspaceId, employee_id: e.id, leave_type_id: t.id, year, total_days: quota, used_days: 0, pending_days: 0, carried_forward_days: carried });
     }
