@@ -8,6 +8,7 @@ import {
 } from "@/components/shared/fa-icons";
 import { toast } from "sonner";
 import { EarlyClockOut } from "@/components/hrms/early-clock-out";
+import { ScannerAlert } from "@/components/hrms/scanner-alert";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faThumbtack } from "@fortawesome/free-solid-svg-icons";
 import { Button } from "@/components/ui/button";
@@ -298,6 +299,7 @@ export default function HrmsHomePage() {
   return (
     <div className="max-w-6xl mx-auto space-y-6">
       {data.me && !data.head && <ClockCard />}
+      {data.stats && <ScannerAlert />}
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">

@@ -34,6 +34,30 @@ interface Device {
   last_sync_at: string | null;
   last_sync_status: string | null;
   notes: string | null;
+  last_seen_at?: string | null;
+  fetch_from?: string | null;
+  fetch_to?: string | null;
+  fetch_requested_at?: string | null;
+  fetch_sent_at?: string | null;
+  fetch_result?: string | null;
+}
+
+/** The scanner checks in about every 30 seconds; 3 minutes of silence means it can't reach us. */
+const ONLINE_MS = 3 * 60 * 1000;
+function scannerOnline(d: Pick<Device, "last_seen_at" | "status">, now = Date.now()) {
+  return d.status === "active" && !!d.last_seen_at && now - Date.parse(d.last_seen_at) < ONLINE_MS;
+}
+
+function OnlineBadge({ device }: { device: Device }) {
+  if (device.status !== "active") return null;
+  const on = scannerOnline(device);
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 text-xs font-medium", on ? "text-green-700" : "text-red-600")}>
+      <span className={cn("h-2 w-2 rounded-full", on ? "bg-green-500" : "bg-red-500")} />
+      {on ? "Online" : "Offline"}
+      <span className="font-normal text-gray-400">· {device.last_seen_at ? `heard ${fmtRelative(device.last_seen_at).toLowerCase()}` : "not heard yet"}</span>
+    </span>
+  );
 }
 
 interface SyncLog {
@@ -144,7 +168,8 @@ function BiometricContent() {
       if (!latest || d.last_sync_at > latest) return d.last_sync_at;
       return latest;
     }, null);
-    return { total, active, failedLastSync, lastSyncAt };
+    const offline = devices.filter((d) => d.status === "active" && !scannerOnline(d)).length;
+    return { total, active, failedLastSync, lastSyncAt, offline };
   }, [devices]);
 
   return (
@@ -153,7 +178,7 @@ function BiometricContent() {
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <SummaryCard icon={Fingerprint} label="Total Devices" value={String(summary.total)} />
-        <SummaryCard icon={CheckCircle2} label="Active" value={String(summary.active)} accent="text-green-600" />
+        <SummaryCard icon={Wifi} label="Online now" value={`${summary.active - summary.offline} of ${summary.active}`} accent={summary.offline > 0 ? "text-red-600" : "text-green-600"} />
         <SummaryCard icon={XCircle} label="Failed Last Sync" value={String(summary.failedLastSync)} accent={summary.failedLastSync > 0 ? "text-red-600" : "text-gray-400"} />
         <SummaryCard icon={Clock} label="Last Sync" value={fmtRelative(summary.lastSyncAt)} />
       </div>
@@ -211,6 +236,7 @@ function DevicesTab({ devices, loading, reload }: { devices: Device[]; loading: 
   const [deleteTarget, setDeleteTarget] = useState<Device | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [uploadTo, setUploadTo] = useState<Device | null>(null);
+  const [fetchFor, setFetchFor] = useState<Device | null>(null);
 
   function openAdd() {
     setEditTarget(null);
@@ -331,18 +357,31 @@ function DevicesTab({ devices, loading, reload }: { devices: Device[]; loading: 
                 )}
               </div>
 
-              <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-100">
+              <div className="mt-3"><OnlineBadge device={device} /></div>
+              {device.fetch_from && (
+                <p className="mt-2 text-xs text-gray-500">
+                  Missed days {device.fetch_from} to {device.fetch_to}: {device.fetch_result ?? "requested"}
+                </p>
+              )}
+
+              <div className="mt-3 pt-3 border-t border-gray-100 space-y-3">
                 <div className="flex items-center gap-1.5">
                   <SyncStatusBadge status={device.last_sync_status} />
-                  <span className="text-[11px] text-gray-400">{fmtRelative(device.last_sync_at)}</span>
+                  <span className="text-[11px] text-gray-400 whitespace-nowrap">Last scan {fmtRelative(device.last_sync_at).toLowerCase()}</span>
                 </div>
-                <Button variant="outline" size="sm" className="h-7 min-h-0" onClick={() => setUploadTo(device)}>Add scans from file</Button>
+                <div className="grid grid-cols-2 gap-2">
+                  {device.status === "active" && (
+                    <Button variant="outline" size="sm" className="h-8 min-h-0 w-full px-2 text-xs" onClick={() => setFetchFor(device)}>Fetch missed days</Button>
+                  )}
+                  <Button variant="outline" size="sm" className={cn("h-8 min-h-0 w-full px-2 text-xs", device.status !== "active" && "col-span-2")} onClick={() => setUploadTo(device)}>Add scans from file</Button>
+                </div>
               </div>
             </div>
           ))}
         </div>
       )}
 
+      {fetchFor && <FetchMissed device={fetchFor} onClose={(changed) => { setFetchFor(null); if (changed) reload(); }} />}
       {uploadTo && <ScannerUpload device={uploadTo} onClose={(changed) => { setUploadTo(null); if (changed) reload(); }} />}
 
       {/* Add/Edit dialog */}
@@ -645,5 +684,45 @@ function AuditLogsTab() {
         </div>
       )}
     </div>
+  );
+}
+
+// Asks the scanner to resend its scans for days that never arrived. Days already saved are not duplicated,
+// and days HR corrected or in an approved payroll are left alone.
+function FetchMissed({ device, onClose }: { device: Device; onClose: (changed: boolean) => void }) {
+  const [from, setFrom] = useState(device.fetch_from ?? "");
+  const [to, setTo] = useState(device.fetch_to ?? "");
+  const [busy, setBusy] = useState(false);
+  async function send() {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/hrms/attendance/biometric/devices/${device.id}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fetch_from: from, fetch_to: to }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) { toast.error(json.error ?? "Could not send the request"); return; }
+      toast.success("Requested. The scanner sends the scans on its next check-in.");
+      onClose(true);
+    } finally { setBusy(false); }
+  }
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose(false)}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader><DialogTitle>Fetch missed days</DialogTitle></DialogHeader>
+        <p className="text-sm text-gray-500">
+          {device.device_name} keeps its scans. Choose the days that are missing and it sends them again within a minute or two.
+          Days already saved are not duplicated, and corrected days or days in approved payroll stay as they are.
+        </p>
+        <div className="grid grid-cols-2 gap-3 py-2">
+          <div><Label htmlFor="fetch-from">From</Label><Input id="fetch-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
+          <div><Label htmlFor="fetch-to">To</Label><Input id="fetch-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+        </div>
+        {!scannerOnline(device) && <p className="text-xs text-amber-700">The scanner is offline now. The request waits until it checks in.</p>}
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onClose(false)}>Cancel</Button>
+          <Button onClick={send} disabled={busy || !from || !to}>{busy && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Fetch scans</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

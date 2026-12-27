@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { adminClient, getAuthContext, isHR } from "../../../_lib/helpers";
+import { adminClient, getAuthContext, isHR, istToday } from "../../../_lib/helpers";
 import { writeAuditLog } from "../../_lib/sync-service";
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -16,6 +16,16 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   if (!existing) return NextResponse.json({ error: "Device not found" }, { status: 404 });
 
   const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  // Ask the scanner to resend its scans for missed days (sent on its next check-in).
+  if (body.fetch_from !== undefined || body.fetch_to !== undefined) {
+    const from = String(body.fetch_from ?? ""), to = String(body.fetch_to ?? "");
+    const valid = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(d + "T00:00:00Z").toISOString().slice(0, 10) === d;
+    if (!valid(from) || !valid(to) || from > to) return NextResponse.json({ error: "Choose a valid date range" }, { status: 400 });
+    if (to > istToday()) return NextResponse.json({ error: "The range can't include future days" }, { status: 400 });
+    if ((Date.parse(to) - Date.parse(from)) / 86400000 > 30) return NextResponse.json({ error: "Fetch at most 31 days at a time" }, { status: 400 });
+    if (existing.status !== "active") return NextResponse.json({ error: "Only an active scanner can be asked" }, { status: 400 });
+    Object.assign(update, { fetch_from: from, fetch_to: to, fetch_requested_at: update.updated_at, fetch_sent_at: null, fetch_result: "Waiting for the scanner to check in" });
+  }
   if (typeof body.device_name === "string" && body.device_name.trim()) update.device_name = body.device_name.trim();
   for (const key of ["device_model", "serial_number", "ip_address", "location", "notes"] as const) {
     if (body[key] !== undefined) update[key] = body[key]?.trim?.() || null;
@@ -34,7 +44,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     entity_type: "biometric_device",
     entity_id: id,
     action: "update",
-    description: `Updated device "${data.device_name}"`,
+    description: update.fetch_from ? `Asked "${data.device_name}" for scans from ${update.fetch_from} to ${update.fetch_to}` : `Updated device "${data.device_name}"`,
     changes: { before: existing, after: data },
     performed_by: ctx.userId,
   });
