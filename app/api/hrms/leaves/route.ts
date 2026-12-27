@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
   }
 
   const [{ data: employee }, { data: leaveType }] = await Promise.all([
-    admin.from("hr_employees").select("id, user_id, reporting_manager_id, status, gender, employment_type, full_name, date_of_joining, probation_end_date, profiles(full_name)")
+    admin.from("hr_employees").select("id, user_id, reporting_manager_id, status, gender, employment_type, full_name, date_of_joining, probation_end_date, in_probation, profiles(full_name)")
       .eq("id", employeeId).eq("workspace_id", ctx.workspaceId).maybeSingle(),
     admin.from("hr_leave_types").select("*").eq("id", body.leave_type_id ?? "").eq("workspace_id", ctx.workspaceId).maybeSingle(),
   ]);
@@ -82,6 +82,9 @@ export async function POST(request: NextRequest) {
   const forSomeoneElse = hr && employeeId !== ctx.employeeId;
   // During probation only some leave is given (Sick, and Menstrual for women).
   const probationEnd = employee.probation_end_date ? String(employee.probation_end_date).slice(0, 10) : null;
+  if (leaveType.allowed_in_probation === false && employee.in_probation) {
+    return NextResponse.json({ error: `${leaveType.name} starts after your probation is confirmed. During probation you can take Sick Leave or Unpaid Leave.` }, { status: 400 });
+  }
   if (leaveType.allowed_in_probation === false && probationEnd && from <= probationEnd) {
     return NextResponse.json({ error: `${leaveType.name} starts after probation ends (${dayRange(probationEnd, probationEnd)}). During probation you can take Sick Leave or Unpaid Leave.` }, { status: 400 });
   }

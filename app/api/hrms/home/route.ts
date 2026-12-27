@@ -173,7 +173,7 @@ export async function GET() {
     new_joiners: newJoiners,
     holidays: holidaysRes.data ?? [],
     announcements,
-    leave_balances: balancesRes.map((b) => ({ leave_type_id: b.leave_type_id, name: b.name, code: b.code, total: b.total + b.carried, used: b.used, pending: b.pending, available: b.available })),
+    leave_balances: balancesRes.map((b) => ({ leave_type_id: b.leave_type_id, name: b.name, code: b.code, total: b.total, used: b.used, pending: b.pending, available: b.available })),
     my_leaves: myLeavesRes.data ?? [],
     pending_approvals: pendingApprovals,
     stats,

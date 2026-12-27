@@ -254,6 +254,7 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
         leave_plan: str(p.leavePlanInfo?.title),
         groups: (p.groups ?? []).map((g: Row) => ({ id: g.id, title: g.title, type: g.groupType })),
         probation_end_date: day(p.probationEndDate),
+        in_probation: p.inProbation === true,
         gender: GENDER[p.gender] ?? null,
         marital_status: MARITAL[p.maritalStatus] ?? null,
         blood_group: BLOOD[p.bloodGroup] ?? null,

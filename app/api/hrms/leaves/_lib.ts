@@ -70,8 +70,10 @@ type LeaveTypeRow = {
  * Leave like Paid or Casual is not given during probation (only Sick, and Menstrual for women).
  * For those types the leave counts from the day after probation ends, with the same joining cutoff.
  */
-export function leaveStart(type: { allowed_in_probation?: boolean | null }, e: { date_of_joining?: string | null; probation_end_date?: string | null }): string | null {
+export function leaveStart(type: { allowed_in_probation?: boolean | null }, e: { date_of_joining?: string | null; probation_end_date?: string | null; in_probation?: boolean | null }): string | null {
   const joined = e.date_of_joining ?? null;
+  // Still in probation (not confirmed yet, as in Keka) even if the end date has passed: none of this leave yet.
+  if (type.allowed_in_probation === false && e.in_probation) return "9999-12-31";
   if (type.allowed_in_probation !== false || !e.probation_end_date) return joined;
   const after = nextDay(String(e.probation_end_date).slice(0, 10));
   return !joined || after > joined ? after : joined;
@@ -115,7 +117,7 @@ export function earnedDays(total: number, accrualType: string | null | undefined
  * Per-cycle leave needs no row: it is worked out from the requests (see readBalances).
  */
 export async function ensureYearBalances(admin: SupabaseClient, workspaceId: string, onDate: string, employeeIds?: string[]) {
-  let empQuery = admin.from("hr_employees").select("id, gender, date_of_joining, probation_end_date").eq("workspace_id", workspaceId).or(NOT_FREELANCER).in("status", ["active", "on_notice"]);
+  let empQuery = admin.from("hr_employees").select("id, gender, date_of_joining, probation_end_date, in_probation").eq("workspace_id", workspaceId).or(NOT_FREELANCER).in("status", ["active", "on_notice"]);
   if (employeeIds) empQuery = empQuery.in("id", employeeIds);
   const [{ data: allTypes }, { data: emps }, rules] = await Promise.all([
     admin.from("hr_leave_types").select("*").eq("workspace_id", workspaceId),
@@ -218,7 +220,7 @@ export async function readBalances(admin: SupabaseClient, workspaceId: string, o
   const rules = await getCycleRules(admin, workspaceId);
   const cycle = cycleOf(onDate, rules.startDay);
   const calendarYear = Number(onDate.slice(0, 4));
-  let eq = admin.from("hr_employees").select("id, gender, date_of_joining, probation_end_date").eq("workspace_id", workspaceId).or(NOT_FREELANCER);
+  let eq = admin.from("hr_employees").select("id, gender, date_of_joining, probation_end_date, in_probation").eq("workspace_id", workspaceId).or(NOT_FREELANCER);
   eq = employeeIds ? eq.in("id", employeeIds) : eq.in("status", ["active", "on_notice"]);
   let bq = admin.from("hr_leave_balances").select("*").eq("workspace_id", workspaceId).in("year", [...new Set([calendarYear, cycle.year])]);
   if (employeeIds) bq = bq.in("employee_id", employeeIds);
@@ -241,7 +243,7 @@ export async function readBalances(admin: SupabaseClient, workspaceId: string, o
     const monthly = accrues(t.accrual_type);
     out.push({
       employee_id: b.employee_id, leave_type_id: t.id, name: t.name, code: t.code, is_paid: t.is_paid,
-      total, carried, earned, used, pending, available: earned + carried - used - pending - paidOut,
+      total, carried, earned, used, pending, available: Math.round((earned + carried - used - pending - paidOut) * 100) / 100,
       allow_negative: !!t.allow_negative_balance, monthly, period: "year",
       valid_until: monthly ? cycleOf(`${b.year}-12-01`, rules.startDay).to : `${b.year}-12-31`,
     });
