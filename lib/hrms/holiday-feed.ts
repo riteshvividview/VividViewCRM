@@ -5,7 +5,10 @@ const FEED = "https://calendar.google.com/calendar/ical/en.indian%23holiday%40gr
 
 export interface FeedDay { uid: string; date: string; name: string; tentative: boolean }
 
-/** Public holidays (not observances) from the feed, between two dates. */
+/** Festivals celebrated here that the calendar lists only as observances. */
+const FESTIVALS = /^(New Year's Day|Makar Sankranti|Ugadi|Maha Shivaratri|Ganesh Chaturthi|Vinayaka Chathurthi|Raksha Bandhan|Naraka Chaturdasi|Maha Navami)$/i;
+
+/** Public holidays, plus the festivals above, from the feed between two dates (it covers up to about 5 years ahead). */
 export async function fetchPublicHolidays(from: string, to: string): Promise<FeedDay[]> {
   const res = await fetch(FEED, { cache: "no-store" });
   if (!res.ok) throw new Error(`Holiday calendar answered ${res.status}`);
@@ -15,10 +18,11 @@ export async function fetchPublicHolidays(from: string, to: string): Promise<Fee
     const get = (k: string) => block.match(new RegExp(`^${k}[^:]*:(.*)$`, "m"))?.[1]?.trim() ?? "";
     const d = get("DTSTART").match(/^(\d{4})(\d{2})(\d{2})/);
     const desc = get("DESCRIPTION");
-    if (!d || !/^Public holiday/i.test(desc)) continue;
+    if (!d) continue;
     const date = `${d[1]}-${d[2]}-${d[3]}`;
     if (date < from || date > to) continue;
     const name = get("SUMMARY").replace(/\\,/g, ",").replace(/\s*\(tentative\)\s*/i, "").trim();
+    if (!/^Public holiday/i.test(desc) && !FESTIVALS.test(name)) continue;
     out.push({ uid: get("UID") || `${date}-${name}`, date, name, tentative: /tentative/i.test(desc) || /tentative/i.test(get("SUMMARY")) });
   }
   return out.sort((a, b) => a.date.localeCompare(b.date));
@@ -31,15 +35,20 @@ const lastRun = new Map<string, number>();
  * makes one a Company holiday). Skips dates that already have a holiday and ones the CEO removed.
  * Runs at most every 6 hours per workspace.
  */
-export async function syncHolidayFeed(admin: SupabaseClient, workspaceId: string, today: string, force = false): Promise<{ added: number; error?: string }> {
-  if (!force && Date.now() - (lastRun.get(workspaceId) ?? 0) < 6 * 3600_000) return { added: 0 };
-  lastRun.set(workspaceId, Date.now());
+export async function syncHolidayFeed(admin: SupabaseClient, workspaceId: string, today: string, force = false, year?: number): Promise<{ added: number; error?: string }> {
+  // The year being looked at (past days are left alone), or this year and next.
+  const y = year ?? Number(today.slice(0, 4));
+  const runKey = `${workspaceId}|${year ?? "default"}`;
+  if (!force && Date.now() - (lastRun.get(runKey) ?? 0) < 6 * 3600_000) return { added: 0 };
+  lastRun.set(runKey, Date.now());
   try {
-    const to = `${Number(today.slice(0, 4)) + 1}-12-31`;
-    const days = await fetchPublicHolidays(today, to);
+    const start = `${y}-01-01` > today ? `${y}-01-01` : today;
+    const to = year ? `${y}-12-31` : `${y + 1}-12-31`;
+    if (start > to) return { added: 0 };
+    const days = await fetchPublicHolidays(start, to);
     if (!days.length) return { added: 0 };
     const [{ data: have }, { data: dismissed }] = await Promise.all([
-      admin.from("hr_holidays").select("date, source_uid").eq("workspace_id", workspaceId).gte("date", today).lte("date", to),
+      admin.from("hr_holidays").select("date, source_uid").eq("workspace_id", workspaceId).gte("date", start).lte("date", to),
       admin.from("hr_holiday_dismissed").select("source_uid").eq("workspace_id", workspaceId),
     ]);
     const takenDates = new Set((have ?? []).map((h) => h.date as string));
@@ -54,7 +63,7 @@ export async function syncHolidayFeed(admin: SupabaseClient, workspaceId: string
     const { error } = await admin.from("hr_holidays").upsert(rows, { onConflict: "workspace_id,source_uid", ignoreDuplicates: true });
     return error ? { added: 0, error: error.message } : { added: rows.length };
   } catch (e) {
-    lastRun.delete(workspaceId);
+    lastRun.delete(runKey);
     return { added: 0, error: (e as Error).message };
   }
 }

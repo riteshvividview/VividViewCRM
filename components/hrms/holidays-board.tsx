@@ -96,7 +96,7 @@ export function HolidaysBoard() {
 
   const paidDays = holidays.filter((h) => h.holiday_type !== "optional").length;
   const optionalDays = holidays.length - paidDays;
-  const next = holidays.find((h) => h.date >= today && h.holiday_type !== "optional");
+  const next = holidays.find((h) => h.date >= today && h.holiday_type !== "optional") ?? holidays.find((h) => h.date >= today);
 
   function openAdd(date = "") {
     setEditing(null);
@@ -145,7 +145,7 @@ export function HolidaysBoard() {
 
   async function refresh() {
     setSyncing(true);
-    const res = await fetch("/api/hrms/attendance/holidays/sync", { method: "POST" });
+    const res = await fetch(`/api/hrms/attendance/holidays/sync?year=${year}`, { method: "POST" });
     const json = await res.json().catch(() => ({}));
     setSyncing(false);
     if (!res.ok) { toast.error(json.error ?? "Could not reach the holiday calendar"); return; }
@@ -183,13 +183,13 @@ export function HolidaysBoard() {
             <p className="mt-1 text-2xl font-semibold tabular-nums">{optionalDays}</p>
           </div>
           <div className="rounded-xl border bg-card p-3.5 min-w-0">
-            <p className="text-xs text-muted-foreground">Next holiday</p>
+            <p className="text-xs text-muted-foreground">Next holiday{next?.holiday_type === "optional" ? " (optional)" : ""}</p>
             {next ? (
               <>
                 <p className="mt-1 truncate text-sm font-semibold">{next.name}</p>
                 <p className="text-xs text-muted-foreground">{dayOf(next.date).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" })} · {daysUntil(next.date, today) === 0 ? "today" : `in ${daysUntil(next.date, today)} days`}</p>
               </>
-            ) : <p className="mt-1 text-sm text-muted-foreground">None left this year</p>}
+            ) : <p className="mt-1 text-sm text-muted-foreground">None left in {year}</p>}
           </div>
         </div>
 
@@ -198,7 +198,7 @@ export function HolidaysBoard() {
           <div className="flex flex-wrap items-center gap-2">
             <Select value={String(year)} onValueChange={(v) => setYear(Number(v))}>
               <SelectTrigger className="h-9 w-[96px]"><SelectValue /></SelectTrigger>
-              <SelectContent>{[thisYear - 1, thisYear, thisYear + 1].map((y) => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent>
+              <SelectContent>{Array.from({ length: 7 }, (_, i) => thisYear - 1 + i).map((y) => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent>
             </Select>
             <Select value={type} onValueChange={setType}>
               <SelectTrigger className="h-9 w-[130px]"><SelectValue /></SelectTrigger>
@@ -230,7 +230,7 @@ export function HolidaysBoard() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
             <FontAwesomeIcon icon={faGoogle} className="h-3 w-3" />
-            Public holidays come in by themselves from the Indian holiday calendar as Optional. Make one Company to give the day off.
+            Public holidays and main festivals (Sankranti, Ugadi, Ganesh Chaturthi and more) come in by themselves from the Indian holiday calendar as Optional, for any year up to 5 years ahead. Make one Company to give the day off. Add Telangana-only days like Bonalu yourself.
           </p>
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={refresh} disabled={syncing}>

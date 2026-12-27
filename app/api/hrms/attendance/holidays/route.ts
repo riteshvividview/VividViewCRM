@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
 
   const admin = adminClient();
   // HR opening the holiday page brings in new public holidays (as Optional) from the calendar.
-  const sync = request.nextUrl.searchParams.get("sync") === "1" && isHR(ctx.role) ? await syncHolidayFeed(admin, ctx.workspaceId, istToday()) : null;
+  const sync = request.nextUrl.searchParams.get("sync") === "1" && isHR(ctx.role) ? await syncHolidayFeed(admin, ctx.workspaceId, istToday(), false, Number((request.nextUrl.searchParams.get("from") ?? "").slice(0, 4)) || undefined) : null;
   const from = request.nextUrl.searchParams.get("from");
   const to = request.nextUrl.searchParams.get("to");
 
