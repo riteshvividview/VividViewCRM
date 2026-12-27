@@ -25,6 +25,8 @@ export interface PayrollSettings {
   joiner_cutoff_days: number;
   /** Share of a day's pay held back for a day worked from home (0 = no cut). */
   wfh_cut_percent: number;
+  /** Days in a pay month: 0 = the cycle's calendar days; a number (e.g. 25, as Keka) = that many days every cycle. */
+  pay_days_basis: number;
 }
 
 export const DEFAULT_SETTINGS: PayrollSettings = {
@@ -35,6 +37,7 @@ export const DEFAULT_SETTINGS: PayrollSettings = {
   tds_enabled: true,
   cycle_start_day: 1, joiner_cutoff_days: 10,
   wfh_cut_percent: 20,
+  pay_days_basis: 0,
 };
 
 export async function loadSettings(admin: SupabaseClient, workspaceId: string): Promise<PayrollSettings> {
@@ -149,14 +152,19 @@ export function computePayslip(
   const specialFull = Math.max(0, monthlyCtc - basicFull - hraFull - employerPfFull);
   const fullGross = basicFull + hraFull + specialFull;
 
+  // Pay month: the cycle's calendar days, or a fixed number of days (Keka uses 25 whatever the cycle's length).
+  // With a fixed basis, a partial month is scaled to it (employed calendar days x basis / calendar days)
+  // and each LOP or WFH-cut day counts as one of those days.
+  const basis = s.pay_days_basis > 0 ? s.pay_days_basis : daysInMonth;
   // Days before joining or after leaving are not paid, but they are not loss of pay either.
-  const employed = Math.max(0, daysInMonth - (extra.daysOutside ?? 0));
+  const calendarEmployed = Math.max(0, daysInMonth - (extra.daysOutside ?? 0));
+  const employed = daysInMonth > 0 ? r2(calendarEmployed * basis / daysInMonth) : 0;
   const leavePayout = extra.leavePayout ?? 0;
   const lop = Math.min(Math.max(lopDays, 0), employed);
   // Work from home: a share of each WFH day's pay is held back (wfhCutDays = days x cut %).
   const wfhCutDays = Math.min(Math.max(extra.wfhCutDays ?? 0, 0), employed - lop);
-  const factor = daysInMonth > 0 ? (employed - lop - wfhCutDays) / daysInMonth : 1;
-  const wfhCut = daysInMonth > 0 ? fullGross * wfhCutDays / daysInMonth : 0;
+  const factor = basis > 0 ? (employed - lop - wfhCutDays) / basis : 1;
+  const wfhCut = basis > 0 ? fullGross * wfhCutDays / basis : 0;
   const basic = basicFull * factor;
   const hra = hraFull * factor;
   const special = specialFull * factor;
@@ -175,9 +183,10 @@ export function computePayslip(
 
   return {
     employee_id: emp.id,
-    days_in_month: daysInMonth,
-    days_worked: r2(employed - lop),
-    days_lop: r2(lop),
+    days_in_month: basis,
+    // The payslip table keeps one decimal (16.67 days shows as 16.7, as in Keka); pay above uses the exact days.
+    days_worked: Math.round((employed - lop) * 10) / 10,
+    days_lop: Math.round(lop * 10) / 10,
     basic_salary: r2(basic),
     hra: r2(hra),
     special_allowance: r2(special),
@@ -396,7 +405,7 @@ export async function previewRun(
     const issueKey=exceptions.join(" · ");
     if(issueKey && options.wfhReviews?.[e.id]!==issueKey) errors.push("Review WFH exceptions");
     return { id:e.id, code:e.employee_code, name:e.full_name || e.employee_code, excluded:excluded(e.id), attendance,service,inactive,
-      dailyGross: r2(computePayslip(e,settings,daysInMonth,0,0,0,null).gross_salary/daysInMonth),
+      dailyGross: r2(computePayslip(e,settings,daysInMonth,0,0,0,null).gross_salary/(settings.pay_days_basis>0?settings.pay_days_basis:daysInMonth)),
       conflictDates:report?.unresolvedLeave??[],hasLeaveConflicts:!!report?.leaveConflicts.length,noTimings:hasNoTimings(e),issueKey, errors:excluded(e.id)?[]:errors, warnings:[...new Set(warnings.get(e.id))].sort(),
       lop:s.days_lop, wfh:s.wfh_cut, net:s.net_salary, expenses:s.other_earnings, emi:s.other_deductions, payout:s.leave_payout };
   });

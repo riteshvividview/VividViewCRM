@@ -237,6 +237,8 @@ export const MODULES: Module[] = [
       { id: "departments", href: "/dashboard/hrms/departments", icon: "Building2",       label: "Departments" },
       { id: "assets",      href: "/dashboard/hrms/assets",      icon: "Laptop",          label: "Assets" },
       { id: "hrms-settings", href: "/dashboard/hrms/settings",  icon: "Settings",        label: "Settings", roles: ["super_admin"] },
+      // Shown only when the developer switches on "Questions for the CEO" for this person.
+      { id: "ceo-questions", href: "/dashboard/hrms/questions", icon: "MessageSquare",   label: "Questions", roles: ["super_admin"] },
     ]},
   },
   {

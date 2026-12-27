@@ -30,6 +30,9 @@ export async function PUT(request: NextRequest) {
   if ("joiner_cutoff_days" in row && !(Number.isInteger(row.joiner_cutoff_days) && Number(row.joiner_cutoff_days) >= 1 && Number(row.joiner_cutoff_days) <= 31)) {
     return NextResponse.json({ error: "New joiner days must be between 1 and 31" }, { status: 400 });
   }
+  if ("pay_days_basis" in row && !(Number.isInteger(row.pay_days_basis) && Number(row.pay_days_basis) >= 0 && Number(row.pay_days_basis) <= 31)) {
+    return NextResponse.json({ error: "Days in a pay month must be 0 (calendar days) or between 1 and 31" }, { status: 400 });
+  }
   if ("wfh_cut_percent" in row && !(Number(row.wfh_cut_percent) >= 0 && Number(row.wfh_cut_percent) <= 100)) {
     return NextResponse.json({ error: "The work from home pay cut must be between 0 and 100%" }, { status: 400 });
   }

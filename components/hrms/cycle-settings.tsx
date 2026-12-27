@@ -11,13 +11,13 @@ const day = (d: string) => new Date(d).toLocaleDateString("en-IN", { day: "numer
 
 /** The monthly cycle for salary, attendance and leave, and which new joiners get leave straight away. */
 export function CycleSettings() {
-  const [form, setForm] = useState<{ start: string; joiner: string } | null>(null);
+  const [form, setForm] = useState<{ start: string; joiner: string; basis: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     fetch("/api/hrms/payroll/settings").then(async (r) => {
       const j = await r.json();
-      if (r.ok) setForm({ start: String(j.settings.cycle_start_day), joiner: String(j.settings.joiner_cutoff_days) });
+      if (r.ok) setForm({ start: String(j.settings.cycle_start_day), joiner: String(j.settings.joiner_cutoff_days), basis: String(j.settings.pay_days_basis ?? 0) });
       else toast.error(j.error ?? "Could not load the cycle");
     });
   }, []);
@@ -31,7 +31,7 @@ export function CycleSettings() {
     setBusy(true);
     const res = await fetch("/api/hrms/payroll/settings", {
       method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ cycle_start_day: start, joiner_cutoff_days: Number(form.joiner) }),
+      body: JSON.stringify({ cycle_start_day: start, joiner_cutoff_days: Number(form.joiner), pay_days_basis: Number(form.basis) }),
     });
     const j = await res.json().catch(() => ({}));
     setBusy(false);
@@ -52,6 +52,17 @@ export function CycleSettings() {
           <Label htmlFor="cycle-joiner">Days a new joiner has to get that cycle&apos;s leave</Label>
           <Input id="cycle-joiner" type="number" min={1} max={31} value={form?.joiner ?? ""} disabled={!form} onChange={(e) => setForm((f) => f && { ...f, joiner: e.target.value })} />
           <p className="text-xs text-muted-foreground">Counted from the first day of the cycle. Later joiners start with the next cycle.</p>
+        </div>
+        <div className="grid gap-1.5 sm:col-span-2">
+          <Label htmlFor="cycle-basis">Days in a pay month</Label>
+          <select id="cycle-basis" className="h-10 rounded-md border bg-background px-3 text-sm" value={form?.basis ?? "0"} disabled={!form}
+            onChange={(e) => setForm((f) => f && { ...f, basis: e.target.value })}>
+            <option value="0">The cycle&apos;s calendar days (28 to 31)</option>
+            <option value="25">25 days every month (as in Keka)</option>
+            <option value="26">26 days every month</option>
+            <option value="30">30 days every month</option>
+          </select>
+          <p className="text-xs text-muted-foreground">One unpaid day costs a month&apos;s pay divided by this number.</p>
         </div>
         <div className="sm:col-span-2"><Button size="sm" onClick={save} disabled={!form || !valid || busy}>{busy ? "Saving…" : "Save cycle"}</Button></div>
       </div>

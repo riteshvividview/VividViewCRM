@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
-  faCode, faBug, faToggleOn, faDatabase, faArrowsRotate, faCheck, faRotateLeft, faTrashCan, faSpinner,
+  faCode, faBug, faCircleQuestion, faToggleOn, faDatabase, faArrowsRotate, faCheck, faRotateLeft, faTrashCan, faSpinner,
   faUserShield, faCircleExclamation, faArrowUpRightFromSquare, faBullhorn, faUserPen,
 } from "@fortawesome/free-solid-svg-icons";
 import Link from "next/link";
@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { cn } from "@/lib/utils";
 import { NewFeature } from "@/components/dev/new-feature";
 import { CreatorChanges } from "@/components/dev/creator-changes";
+import { CeoQuestions } from "@/components/dev/ceo-questions";
 import { switchOffNow } from "@/lib/game/online";
 
 interface Person { id: string; name: string; email: string; role: string; disabled: boolean; game_notify?: { off: boolean; locked: boolean } }
@@ -32,7 +33,7 @@ interface Db {
 }
 interface Data { me: string; people: Person[]; features: Feature[]; reports: Report[]; db: Db | null }
 
-type Tab = "reports" | "features" | "new" | "creators" | "database" | "console";
+type Tab = "reports" | "features" | "questions" | "new" | "creators" | "database" | "console";
 const DB_LIMIT = 500 * 1024 * 1024; // Supabase free plan database space
 const CONN_LIMIT = 60; // max_connections on the current Supabase plan
 
@@ -49,7 +50,9 @@ async function post(body: Record<string, unknown>) {
 /** Developer console: problem reports, feature switches, Task Management database health. Owner only. */
 export default function DevConsolePage() {
   const [data, setData] = useState<Data | null>(null);
+  // ?tab=questions opens a tab directly (a notification links here).
   const [tab, setTab] = useState<Tab>("reports");
+  useEffect(() => { if (new URLSearchParams(window.location.search).get("tab") === "questions") setTab("questions"); }, []);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async (db = false) => {
@@ -75,6 +78,7 @@ export default function DevConsolePage() {
   const tabs: { id: Tab; label: string; icon: typeof faBug; badge?: number }[] = [
     { id: "reports", label: "Reports", icon: faBug, badge: open },
     { id: "features", label: "Features", icon: faToggleOn },
+    { id: "questions", label: "CEO questions", icon: faCircleQuestion },
     { id: "new", label: "New Feature", icon: faBullhorn },
     { id: "creators", label: "Created by", icon: faUserPen },
     { id: "database", label: "Database", icon: faDatabase },
@@ -110,6 +114,8 @@ export default function DevConsolePage() {
         <Reports data={data} reload={() => load()} />
       ) : tab === "features" ? (
         <Features data={data} reload={() => load()} />
+      ) : tab === "questions" ? (
+        <CeoQuestions />
       ) : tab === "new" ? (
         <NewFeature people={data.people} />
       ) : tab === "creators" ? (

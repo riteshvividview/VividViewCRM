@@ -18,7 +18,7 @@ export type NavItem = {
 
 /** HRMS menu: what is used every day first, set-up last. Anything not listed here lands in "More". */
 const HRMS_MENU: { id: string; label: string; items: string[] }[] = [
-  { id: "hr_daily",    label: "Daily",       items: ["hrms-home", "leaves", "attendance", "employees", "payroll"] },
+  { id: "hr_daily",    label: "Daily",       items: ["hrms-home", "ceo-questions", "leaves", "attendance", "employees", "payroll"] },
   { id: "hr_requests", label: "Requests",    items: ["expenses", "comp-off", "loans", "helpdesk", "exits"] },
   { id: "hr_mine",     label: "My details",  items: ["hrms-me", "tax"] },
   { id: "hr_company",  label: "Company",     items: ["announcements", "org-chart", "departments", "assets"] },
@@ -30,6 +30,7 @@ const HRMS_MENU: { id: string; label: string; items: string[] }[] = [
 function arrangeHrms(groups: Map<string, NavGroup>, features: string[]) {
   const items = [...groups.values()].flatMap((g) => g.items).filter((i) => {
     const f = hrmsFeatureForPath(i.href);
+    if (i.id === "ceo-questions") return features.includes("ceo_questions"); // a developer-console switch
     return !f || features.includes(hrmsFeatureKey(f.key)); // switched-off parts have no menu entry
   });
   groups.clear();

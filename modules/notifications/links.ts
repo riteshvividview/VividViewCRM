@@ -13,6 +13,8 @@ const HRMS_PAGES: Record<string, string> = {
   hrms_reviews: "/dashboard/hrms/reviews",
   attendance_correction: "/dashboard/hrms/attendance?tab=corrections",
   my_hr_profile: "/dashboard/hrms/me",
+  ceo_question: "/dashboard/hrms/questions",
+  dev_question: "/dashboard/actions/dev?tab=questions",
   attendance_monthly_processing: "/dashboard/hrms/attendance/automation",
 };
 

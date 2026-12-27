@@ -9,7 +9,7 @@ import {
   Package, FileText, BarChart3, Puzzle, Settings2, Settings,
   ChevronLeft, ChevronRight, Home, ShieldCheck, UserRound,
   Clock, CalendarOff, Banknote, LayoutDashboard, Receipt, FilePlus,
-  LayoutGrid, Laptop, Network, HandCoins, LifeBuoy, LogOut,
+  LayoutGrid, Laptop, Network, HandCoins, LifeBuoy, LogOut, MessageSquare,
   Star, Award, Briefcase, ClipboardCheck, FolderKanban, Tag,
   HardDrive, Trash2, PauseCircle, MapPin,
 } from "@/components/shared/fa-icons";
@@ -35,7 +35,7 @@ const ICON_MAP: Record<string, React.ElementType> = {
   Inbox, PhoneCall, Mail, Megaphone, CalendarDays, Target,
   Package, FileText, BarChart3, Puzzle, Settings2, Settings, Home,
   ShieldCheck, UserRound, Clock, CalendarOff, Banknote, LayoutDashboard,
-  Receipt, FilePlus, LayoutGrid, Laptop, Network, HandCoins, LifeBuoy, LogOut,
+  Receipt, FilePlus, LayoutGrid, Laptop, Network, HandCoins, LifeBuoy, LogOut, MessageSquare,
   Star, Award, Briefcase, ClipboardCheck, FolderKanban, Tag, HardDrive, Trash2, PauseCircle, MapPin,
 };
 
