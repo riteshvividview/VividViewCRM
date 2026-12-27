@@ -188,6 +188,9 @@ export async function POST(request: Request) {
     regularization_reason: body.reason.trim(),
     is_auto_generated: false,
     updated_at: new Date().toISOString(),
+    // A time HR changed shows as set by HR; an unchanged one keeps where it came from.
+    ...(check_in !== row.check_in ? { check_in_source: check_in ? "manual" : null } : {}),
+    ...(check_out !== row.check_out ? { check_out_source: check_out ? "manual" : null } : {}),
   };
   const override = calculated && calculated !== patch.status;
   if (calculated && override) {

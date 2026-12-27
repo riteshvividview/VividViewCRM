@@ -16,6 +16,9 @@ const HRMS_PAGES: Record<string, string> = {
   ceo_question: "/dashboard/hrms/questions",
   dev_question: "/dashboard/actions/dev?tab=questions",
   attendance_monthly_processing: "/dashboard/hrms/attendance/automation",
+  attendance: "/dashboard/hrms/attendance",
+  attendance_half_day: "/dashboard/hrms/attendance",
+  leave_balance: "/dashboard/hrms/leaves",
 };
 
 export function hrmsNotificationHref(n: Pick<Notification, "type" | "entity_type" | "entity_id">): string | null {

@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { cycleOf, nextDay } from "@/lib/hrms/cycle";
 import { getCycleRules, istDateTimeToISO } from "../../_lib/helpers";
 import { MAX_PROCESS_DAYS, runAttendanceProcessing } from "../../_lib/automation";
+import { sendClockInNotice } from "../../_lib/notices";
 
 export interface Punch { pin: string; date: string; time: string }
 
@@ -73,11 +74,11 @@ export async function ingestPunches(admin: SupabaseClient, workspaceId: string, 
   const locked=dates.length?await approvedDates(admin,workspaceId,dates[0],dates[dates.length-1]):()=>false;
   const protectedDates=new Set<string>();
   let payrollSkipped=0;
-  const had = new Map<string, { check_in: string | null; check_out: string | null; is_regularized: boolean | null; source: string | null }>();
+  const had = new Map<string, { check_in: string | null; check_out: string | null; is_regularized: boolean | null; source: string | null; check_in_source?: string | null; check_out_source?: string | null }>();
   for (const emp of new Set(list.map((d) => d.emp))) {
     const mine = list.filter((d) => d.emp === emp).map((d) => d.date);
     for (let i = 0; i < mine.length; i += 200) {
-      const { data,error } = await admin.from("hr_attendance").select("date, check_in, check_out, is_regularized, source").eq("employee_id", emp).in("date", mine.slice(i, i + 200));
+      const { data,error } = await admin.from("hr_attendance").select("date, check_in, check_out, is_regularized, source, check_in_source, check_out_source").eq("employee_id", emp).in("date", mine.slice(i, i + 200));
       if(error)throw new Error("Could not verify attendance corrections");
       for (const r of data ?? []) had.set(`${emp}|${r.date}`, r);
     }
@@ -93,9 +94,15 @@ export async function ingestPunches(admin: SupabaseClient, workspaceId: string, 
     if (old?.is_regularized || closed.has(`${c.year}-${c.month}`)) { skipped++; continue; }
     const times = [...d.times, old?.check_in, old?.check_out].filter((t): t is string => !!t).map((t) => new Date(t).getTime());
     const first = Math.min(...times), last = Math.max(...times);
+    // Which device gave the first and the last time of the day: a scan, or an earlier clock-in from the app.
+    const scans = d.times.map((t) => new Date(t).getTime());
+    const inSource = scans.includes(first) ? "scanner" : old?.check_in_source ?? "scanner";
+    const outSource = scans.includes(last) ? "scanner" : old?.check_out_source ?? old?.check_in_source ?? "scanner";
+    const hasOut = last - first > SAME_SCAN_MS;
     rows.push({
       workspace_id: workspaceId, employee_id: d.emp, date: d.date, status: "present", // worked out below from the shift
-      check_in: new Date(first).toISOString(), check_out: last - first > SAME_SCAN_MS ? new Date(last).toISOString() : null,
+      check_in: new Date(first).toISOString(), check_out: hasOut ? new Date(last).toISOString() : null,
+      check_in_source: inSource, check_out_source: hasOut ? outSource : null,
       source: old?.check_in ? old.source ?? "biometric" : "biometric", is_auto_generated: false, updated_at: new Date().toISOString(),
     });
     const r = ranges.get(d.emp) ?? { min: d.date, max: d.date };
@@ -104,6 +111,13 @@ export async function ingestPunches(admin: SupabaseClient, workspaceId: string, 
   for (let i = 0; i < rows.length; i += 500) {
     const { error } = await admin.from("hr_attendance").upsert(rows.slice(i, i + 500), { onConflict: "employee_id,date" });
     if (error) throw new Error(error.message);
+  }
+  // Today's first scan: tell the person they are clocked in (once a day).
+  const today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+  const todays = rows.filter((r) => r.date === today).map((r) => r.employee_id as string);
+  if (todays.length) {
+    const { data: fresh } = await admin.from("hr_attendance").select("id").eq("date", today).in("employee_id", todays).is("in_notified_at", null).not("check_in", "is", null);
+    for (const f of fresh ?? []) await sendClockInNotice(admin, workspaceId, f.id).catch(() => {});
   }
   for (const [emp, r] of ranges) {
     for (let from = r.min; from <= r.max; from = nextDay(from, MAX_PROCESS_DAYS)) {

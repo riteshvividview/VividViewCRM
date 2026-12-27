@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useFeature } from "@/lib/supabase/profile-context";
 import { hrmsFeatureKey } from "@/lib/hrms/features";
+import { punchSource, sourceLabel } from "@/lib/hrms/punch-source";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Person { id: string; name: string; avatar_url: string | null; designation: string | null; department: string | null }
@@ -37,7 +38,7 @@ interface HomeData {
   setup: null | { label: string; desc: string; href: string; done: boolean }[];
 }
 interface Punch {
-  attendance: { check_in: string | null; check_out: string | null; status: string } | null;
+  attendance: { check_in: string | null; check_out: string | null; status: string; source?: string | null; check_in_source?: string | null; check_out_source?: string | null } | null;
   shift?: { name: string; full_day_threshold_minutes: number | null; half_day_threshold_minutes?: number | null } | null;
 }
 
@@ -203,6 +204,7 @@ function ClockCard() {
           <div>
             <p className="text-xs font-medium text-muted-foreground">Clocked in</p>
             <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight sm:text-[2.5rem]">{inAt ? fmtTime(a!.check_in) : "--:--"}</p>
+            {inAt && <p className="mt-1 text-xs text-muted-foreground">via {sourceLabel(punchSource(a, "in"))}</p>}
           </div>
           <ArrowRight className="mt-8 sm:mt-9 h-4 w-4 shrink-0 text-slate-300" />
           <div>
@@ -210,6 +212,7 @@ function ClockCard() {
             <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight sm:text-[2.5rem]">
               {done ? fmtTime(a!.check_out) : "--:--"}
             </p>
+            {done && <p className="mt-1 text-xs text-muted-foreground">via {sourceLabel(punchSource(a, "out"))}</p>}
             {!done && (outBy || previewOut) && (
               <p className="mt-1 text-xs text-muted-foreground">
                 Estimated clock-out <span className="font-semibold text-[#4338ca] dark:text-indigo-300 tabular-nums">{fmtTime((outBy ?? previewOut)!.toISOString())}</span>

@@ -8,6 +8,7 @@ import {
 import { buildPunchLocation, type PunchCoordinates } from "../_lib/geo";
 import { getLocationRules, locationExempt } from "@/lib/hrms/location";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { sendClockInNotice } from "../_lib/notices";
 
 const hasCoords = (loc: PunchCoordinates | undefined) => !!loc && typeof loc.latitude === "number" && typeof loc.longitude === "number";
 
@@ -114,6 +115,7 @@ export async function POST(request: NextRequest) {
           late_minutes,
           status,
           source: fromPhone ? "mobile" : "web",
+          check_in_source: fromPhone ? "mobile" : "web",
         },
         { onConflict: "employee_id,date" }
       )
@@ -122,6 +124,7 @@ export async function POST(request: NextRequest) {
 
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
     await logPunchLocation(admin, ctx.workspaceId, ctx.employeeId, data.id, "clock_in", nowISO, loc);
+    await sendClockInNotice(admin, ctx.workspaceId, data.id).catch(() => {});
     return NextResponse.json({ attendance: data });
   }
 
@@ -218,6 +221,7 @@ export async function POST(request: NextRequest) {
     .from("hr_attendance")
     .update({
       check_out: nowISO,
+      check_out_source: body.source === "mobile" || /Android|iPhone|iPad|iPod|Mobile/i.test(request.headers.get("user-agent") ?? "") ? "mobile" : "web",
       check_out_location: checkOutLocation,
       work_minutes: workMinutes,
       total_break_minutes: Math.round(totalBreakMinutes),

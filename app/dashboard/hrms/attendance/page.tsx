@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import type { UserRole } from "@/types";
 import { EarlyClockOut } from "@/components/hrms/early-clock-out";
+import { punchSource, sourceLabel, type PunchSource } from "@/lib/hrms/punch-source";
 
 // ── Shared types ────────────────────────────────────────────────────────────
 
@@ -48,6 +49,9 @@ interface PunchAttendance {
   date: string;
   check_in: string | null;
   check_out: string | null;
+  source?: string | null;
+  check_in_source?: string | null;
+  check_out_source?: string | null;
   check_in_location?: PunchLocation | null;
   check_out_location?: PunchLocation | null;
   work_minutes: number;
@@ -80,12 +84,22 @@ interface BreakRecord {
   break_type: string;
 }
 
+/** Small label under a time: Scanner, App, Phone app, Keka or Set by HR. */
+function SourceTag({ s }: { s: PunchSource | null }) {
+  if (!s) return null;
+  const tone = s === "scanner" ? "bg-violet-50 text-violet-700" : s === "web" || s === "mobile" ? "bg-sky-50 text-sky-700" : s === "manual" ? "bg-amber-50 text-amber-700" : "bg-gray-100 text-gray-600";
+  return <span className={`ml-1.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-medium ${tone}`}>{sourceLabel(s)}</span>;
+}
+
 interface CalendarDay {
   recorded?: boolean;
   date: string;
   status: string;
   check_in: string | null;
   check_out: string | null;
+  source?: string | null;
+  check_in_source?: string | null;
+  check_out_source?: string | null;
   work_minutes: number;
   late_minutes: number;
   overtime_minutes: number;
@@ -102,6 +116,9 @@ interface TeamRecord {
   status: string;
   check_in: string | null;
   check_out: string | null;
+  source?: string | null;
+  check_in_source?: string | null;
+  check_out_source?: string | null;
   work_minutes: number;
   late_minutes: number | null;
   early_leave_reason?: string | null;
@@ -576,8 +593,8 @@ function MyAttendanceTab({ employeeId }: { employeeId: string | null }) {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
-          <InfoBlock label="Check In" value={fmtTime(attendance?.check_in ?? null)} />
-          <InfoBlock label="Check Out" value={fmtTime(attendance?.check_out ?? null)} />
+          <InfoBlock label="Check In" value={fmtTime(attendance?.check_in ?? null) + (attendance?.check_in ? ` · ${sourceLabel(punchSource(attendance, "in"))}` : "")} />
+          <InfoBlock label="Check Out" value={fmtTime(attendance?.check_out ?? null) + (attendance?.check_out ? ` · ${sourceLabel(punchSource(attendance, "out"))}` : "")} />
           <InfoBlock label="Worked" value={attendance?.work_minutes ? fmtMinutes(attendance.work_minutes) : "—"} />
           <InfoBlock
             label="Break"
@@ -966,6 +983,11 @@ function CalendarTab({ employeeId, isHRLevel }: { employeeId: string | null; isH
                         {fmtTime(day.check_in)}{day.check_out ? ` – ${fmtTime(day.check_out)}` : ""}
                       </p>
                     )}
+                    {day.check_in && (
+                      <p className="text-[9px] text-violet-500 hidden sm:block" title="Where the clock-in and clock-out came from">
+                        {sourceLabel(punchSource(day, "in"))}{day.check_out && punchSource(day, "out") !== punchSource(day, "in") ? ` / ${sourceLabel(punchSource(day, "out"))}` : ""}
+                      </p>
+                    )}
                     {day.recorded && isHRLevel && <div><AttendanceFix employee={selectedEmployee} date={day.date} refresh={load} label="Edit"/></div>}
                     {day.is_holiday && day.holiday_name && (
                       <p className="text-[9px] text-pink-500 mt-0.5 truncate hidden sm:block" title={day.holiday_name}>{day.holiday_name}</p>
@@ -1192,7 +1214,7 @@ function TeamTab({ isTeamLead }: { isTeamLead: boolean }) {
 
       const { data } = await supabase
         .from("hr_attendance")
-        .select("id, employee_id, status, check_in, check_out, work_minutes, late_minutes, early_leave_reason, work_mode, hr_shifts(code), hr_employees(employee_code, designation, full_name, profiles(full_name, avatar_url))")
+        .select("id, employee_id, status, check_in, check_out, source, check_in_source, check_out_source, work_minutes, late_minutes, early_leave_reason, work_mode, hr_shifts(code), hr_employees(employee_code, designation, full_name, profiles(full_name, avatar_url))")
         .eq("workspace_id", profile.workspace_id)
         .eq("date", selectedDate)
         .order("check_in", { ascending: true });
@@ -1288,8 +1310,8 @@ function TeamTab({ isTeamLead }: { isTeamLead: boolean }) {
                         </div>
                       </td>
                       <td className="px-4 py-3 hidden sm:table-cell text-gray-700">{r.hr_shifts?.code ?? "—"}</td>
-                      <td className="px-4 py-3 hidden sm:table-cell text-gray-700">{fmtTime(r.check_in)}</td>
-                      <td className="px-4 py-3 hidden sm:table-cell text-gray-700">{fmtTime(r.check_out)}</td>
+                      <td className="px-4 py-3 hidden sm:table-cell text-gray-700">{fmtTime(r.check_in)}{r.check_in && <SourceTag s={punchSource(r, "in")} />}</td>
+                      <td className="px-4 py-3 hidden sm:table-cell text-gray-700">{fmtTime(r.check_out)}{r.check_out && <SourceTag s={punchSource(r, "out")} />}</td>
                       <td className="px-4 py-3 hidden md:table-cell text-gray-600">{fmtMinutes(r.work_minutes)}</td>
                       <td className="px-4 py-3">
                         <span className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium", sc.color)}>

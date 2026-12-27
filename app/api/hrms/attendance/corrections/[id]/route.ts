@@ -106,7 +106,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       ? istDateTimeToISO(correction.date, correction.new_value)
       : correction.new_value;
     // An earlier correction locks the day; unlock it so the hours are worked out again.
-    if (isPunchField) Object.assign(fields, { is_regularized: false, is_auto_generated: false });
+    if (isPunchField) Object.assign(fields, { is_regularized: false, is_auto_generated: false, [`${correction.field}_source`]: "manual" });
     const { error: updErr } = await admin.from("hr_attendance").update(fields).eq("id", attendanceId);
     if (updErr) return NextResponse.json({ error: updErr.message }, { status: 400 });
   } else {

@@ -63,7 +63,7 @@ export function NotificationPopup({ n, toastId, onRead, onOpen }: { n: Notificat
           <FontAwesomeIcon icon={message ? faComment : faBell} className="h-3.5 w-3.5" />
         </span>
         <button type="button" onClick={() => { onOpen(); close(); }} className="min-w-0 flex-1 text-left">
-          <p className="line-clamp-2 break-words text-[13px] font-semibold leading-snug">{n.title}</p>
+          <p className="line-clamp-2 break-words text-[13px] font-semibold leading-snug">{n.title}{n.entity_type === "attendance_half_day" && <span className="ml-1.5 inline-block rounded-full bg-amber-100 px-1.5 py-px align-middle text-[10px] font-semibold text-amber-800">Half Day</span>}</p>
           {text && <p className="mt-0.5 line-clamp-3 whitespace-pre-wrap break-words text-[13px] text-muted-foreground">{text}</p>}
           {attachments && (
             <span className="mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-full border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-foreground">

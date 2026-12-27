@@ -164,7 +164,7 @@ function NotificationItem({ notification: n, onOpen }: { notification: Notificat
         <FontAwesomeIcon icon={cfg.icon} className={cn("h-3.5 w-3.5", cfg.color)} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className={cn("block break-words text-xs font-medium text-foreground", !n.read && "font-semibold")}>{n.title}</span>
+        <span className={cn("block break-words text-xs font-medium text-foreground", !n.read && "font-semibold")}>{n.title}{n.entity_type === "attendance_half_day" && <span className="ml-1.5 inline-block rounded-full bg-amber-100 px-1.5 py-px align-middle text-[10px] font-semibold text-amber-800">Half Day</span>}</span>
         {text && <span className="mt-0.5 block break-words text-[11px] leading-snug text-muted-foreground">{text}</span>}
         {attachments && (
           <span className="mt-1 inline-flex max-w-full items-center gap-1.5 rounded-full border bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-foreground">
