@@ -1,13 +1,16 @@
 import {calendarLock} from "../_lib/payroll-lock";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { adminClient, getAuthContext, isHR, isValidDateString } from "../_lib/helpers";
+import { adminClient, getAuthContext, isHR, isValidDateString, istToday } from "../_lib/helpers";
+import { syncHolidayFeed } from "@/lib/hrms/holiday-feed";
 
 export async function GET(request: NextRequest) {
   const ctx = await getAuthContext();
   if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const admin = adminClient();
+  // HR opening the holiday page brings in new public holidays (as Optional) from the calendar.
+  const sync = request.nextUrl.searchParams.get("sync") === "1" && isHR(ctx.role) ? await syncHolidayFeed(admin, ctx.workspaceId, istToday()) : null;
   const from = request.nextUrl.searchParams.get("from");
   const to = request.nextUrl.searchParams.get("to");
 
@@ -22,7 +25,7 @@ export async function GET(request: NextRequest) {
 
   const { data, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-  return NextResponse.json({ holidays: data ?? [] });
+  return NextResponse.json({ holidays: data ?? [], added: sync?.added ?? 0 });
 }
 
 export async function POST(request: NextRequest) {

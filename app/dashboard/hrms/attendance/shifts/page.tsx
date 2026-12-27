@@ -20,6 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { HolidaysBoard } from "@/components/hrms/holidays-board";
 
 // ── Types ─────────────────────────────────────────────────────────────────
 
@@ -119,7 +120,7 @@ function ShiftsHolidaysContent() {
       <div className="space-y-6">
         <LeaveNav />
         <PageHeader title="Holidays" subtitle="The company's holiday calendar. Holidays are not counted as leave." />
-        <HolidaysTab />
+        <HolidaysBoard />
       </div>
     );
   }
@@ -136,7 +137,7 @@ function ShiftsHolidaysContent() {
 
         <TabsContent value="shifts"><ShiftsTab /></TabsContent>
         <TabsContent value="assignments"><AssignmentsTab /></TabsContent>
-        <TabsContent value="holidays"><HolidaysTab /></TabsContent>
+        <TabsContent value="holidays"><HolidaysBoard /></TabsContent>
       </Tabs>
     </div>
   );
@@ -651,177 +652,3 @@ function AssignmentsTab() {
   );
 }
 
-// ── Holidays Tab ──────────────────────────────────────────────────────────
-
-function HolidaysTab() {
-  const [holidays, setHolidays] = useState<Holiday[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [form, setForm] = useState({ name: "", date: "", holiday_type: "company" });
-  const [saving, setSaving] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<Holiday | null>(null);
-  const [deleting, setDeleting] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const year = new Date().getFullYear();
-      const res = await fetch(`/api/hrms/attendance/holidays?from=${year}-01-01&to=${year + 1}-03-31`);
-      const json = await res.json();
-      if (res.ok) setHolidays(json.holidays ?? []);
-      else toast.error(json.error ?? "Failed to load holidays");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
-
-  function openAdd() {
-    setForm({ name: "", date: "", holiday_type: "company" });
-    setDialogOpen(true);
-  }
-
-  async function save() {
-    if (!form.name.trim()) { toast.error("Holiday name is required"); return; }
-    if (!form.date) { toast.error("Date is required"); return; }
-    setSaving(true);
-    try {
-      const res = await fetch("/api/hrms/attendance/holidays", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to save holiday");
-      toast.success("Holiday added");
-      setDialogOpen(false);
-      load();
-    } catch (e: unknown) {
-      toast.error((e as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function confirmDelete() {
-    if (!deleteTarget) return;
-    setDeleting(true);
-    try {
-      const res = await fetch(`/api/hrms/attendance/holidays/${deleteTarget.id}`, { method: "DELETE" });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to delete holiday");
-      toast.success("Holiday removed");
-      setDeleteTarget(null);
-      load();
-    } catch (e: unknown) {
-      toast.error((e as Error).message);
-    } finally {
-      setDeleting(false);
-    }
-  }
-
-  return (
-    <div className="space-y-4">
-      <div className="flex justify-end">
-        <Button size="sm" onClick={openAdd}><Plus className="h-4 w-4 mr-2" />Add Holiday</Button>
-      </div>
-
-      <div className="bg-white rounded-xl border border-gray-100 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-gray-100 bg-gray-50">
-                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wide">Date</th>
-                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wide">Holiday</th>
-                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wide hidden sm:table-cell">Type</th>
-                <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wide">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                [...Array(5)].map((_, i) => (
-                  <tr key={i} className="border-b border-gray-50">
-                    {[...Array(4)].map((_, j) => <td key={j} className="px-4 py-3"><div className="h-4 bg-gray-100 rounded animate-pulse" /></td>)}
-                  </tr>
-                ))
-              ) : holidays.length === 0 ? (
-                <tr><td colSpan={4} className="text-center py-12 text-gray-400">No holidays added yet</td></tr>
-              ) : (
-                holidays.map((h) => {
-                  const d = new Date(`${h.date}T00:00:00Z`);
-                  return (
-                    <tr key={h.id} className="border-b border-gray-50 hover:bg-gray-50">
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2 text-gray-700">
-                          <CalendarDays className="h-4 w-4 text-gray-400" />
-                          {d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC", weekday: "short" })}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 font-medium text-gray-900">
-                        {h.name}
-                        {h.department_ids && h.department_ids.length > 0 && (
-                          <span className="ml-2 text-[10px] text-gray-400">({h.department_ids.length} dept{h.department_ids.length > 1 ? "s" : ""})</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 hidden sm:table-cell">
-                        <Badge variant="secondary" className="text-[10px]">{HOLIDAY_TYPE_LABEL[h.holiday_type] ?? h.holiday_type}</Badge>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <Button variant="ghost" size="icon" className="h-7 w-7 text-red-500" onClick={() => setDeleteTarget(h)}>
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader><DialogTitle>Add Holiday</DialogTitle></DialogHeader>
-          <div className="space-y-4 py-2">
-            <div>
-              <Label>Holiday Name *</Label>
-              <Input placeholder="e.g. Diwali" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            </div>
-            <div>
-              <Label>Date *</Label>
-              <Input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
-            </div>
-            <div>
-              <Label>Type</Label>
-              <Select value={form.holiday_type} onValueChange={(v) => setForm({ ...form, holiday_type: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {Object.entries(HOLIDAY_TYPE_LABEL).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
-            <Button onClick={save} disabled={saving}>{saving ? "Saving…" : "Add"}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={!!deleteTarget} onOpenChange={(o) => { if (!o) setDeleteTarget(null); }}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader><DialogTitle>Remove Holiday?</DialogTitle></DialogHeader>
-          <p className="text-sm text-gray-500">
-            Remove <span className="font-medium text-gray-900">{deleteTarget?.name}</span> from the holiday calendar?
-          </p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteTarget(null)}>Cancel</Button>
-            <Button variant="destructive" onClick={confirmDelete} disabled={deleting}>{deleting ? "Removing…" : "Remove"}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
-}

@@ -3,6 +3,8 @@
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Edit2, Tag } from "@/components/shared/fa-icons";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faTrashCan } from "@fortawesome/free-solid-svg-icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -102,6 +104,7 @@ export default function LeaveTypesPage() {
   const [editingId, setEditingId]     = useState<string | null>(null);
   const [form, setForm]               = useState<Omit<LeaveType, "id">>(EMPTY);
   const [saving, setSaving]           = useState(false);
+  const [deleting, setDeleting]       = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -173,6 +176,19 @@ export default function LeaveTypesPage() {
 
   function set<K extends keyof typeof form>(field: K, value: typeof form[K]) {
     setForm((prev) => ({ ...prev, [field]: value }));
+  }
+
+  async function remove() {
+    if (!editingId) return;
+    const name = leaveTypes.find((t) => t.id === editingId)?.name ?? "this leave type";
+    if (!window.confirm(`Delete ${name}? This can't be undone.`)) return;
+    setDeleting(true);
+    const res = await fetch(`/api/hrms/leaves/types/${editingId}`, { method: "DELETE" });
+    setDeleting(false);
+    if (!res.ok) { toast.error((await res.json().catch(() => ({}))).error ?? "Could not delete"); return; }
+    toast.success(`${name} deleted`);
+    setShowDialog(false);
+    load();
   }
 
   async function save() {
@@ -284,7 +300,7 @@ export default function LeaveTypesPage() {
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
                         <span className="font-medium text-foreground">{lt.name}</span>
-                        {lt.is_active === false && <Badge variant="secondary" className="text-[10px] px-1.5">Off</Badge>}
+                        {lt.is_active === false && <Badge className="text-[10px] px-1.5 bg-red-100 text-red-700 border border-red-200 hover:bg-red-100">Off</Badge>}
                         <Badge variant="outline" className="text-[10px] px-1.5">{lt.code}</Badge>
                       </div>
                     </td>
@@ -438,11 +454,18 @@ export default function LeaveTypesPage() {
             </div>
           </div>
 
-          <DialogFooter>
+          <DialogFooter className="sm:justify-between">
+            {editingId ? (
+              <Button variant="ghost" onClick={remove} disabled={deleting || saving} className="text-red-600 hover:bg-red-50 hover:text-red-700">
+                <FontAwesomeIcon icon={faTrashCan} className="mr-2 h-3.5 w-3.5" />{deleting ? "Deleting…" : "Delete"}
+              </Button>
+            ) : <span />}
+            <div className="flex gap-2">
             <Button variant="outline" onClick={() => setShowDialog(false)}>Cancel</Button>
             <Button onClick={save} disabled={saving} className="bg-indigo-600 hover:bg-indigo-700 text-white">
               {saving ? "Saving…" : editingId ? "Update" : "Create"}
             </Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
