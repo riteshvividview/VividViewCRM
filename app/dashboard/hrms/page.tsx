@@ -403,15 +403,15 @@ export default function HrmsHomePage() {
                   <h2 className="flex items-center gap-2.5 text-sm font-semibold"><span className={cn("flex h-7 w-7 items-center justify-center rounded-lg", TONES.emerald)}><CalendarDays className="h-3.5 w-3.5" /></span>Leave balance</h2>
                   <Link href="/dashboard/hrms/leaves" className="inline-flex items-center text-xs text-muted-foreground hover:text-foreground">View all</Link>
                 </header>
-                {data.leave_balances.length === 0 ? (
+                {homeLeaves(data.leave_balances).length === 0 ? (
                   <Empty>No leave allocated yet.</Empty>
                 ) : (
-                  <div className="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3">
-                    {data.leave_balances.slice(0, 3).map((b, i) => {
-                      const bar = ["from-emerald-400 to-emerald-500", "from-indigo-300 to-indigo-400", "from-amber-300 to-amber-400"][i % 3];
+                  <div className={cn("grid grid-cols-2 gap-3 p-3", homeLeaves(data.leave_balances).length > 3 ? "sm:grid-cols-4" : "sm:grid-cols-3")}>
+                    {homeLeaves(data.leave_balances).map((b, i) => {
+                      const bar = ["from-emerald-400 to-emerald-500", "from-indigo-300 to-indigo-400", "from-amber-300 to-amber-400", "from-pink-300 to-pink-400"][i % 4];
                       return (
                         <div key={b.leave_type_id} className="rounded-lg bg-muted/40 p-3">
-                          <p className="text-xs text-muted-foreground truncate">{b.name}</p>
+                          <p className="text-xs text-muted-foreground truncate">{/menstrual/i.test(b.name) ? "ML" : b.name}</p>
                           <p className="text-2xl font-semibold tabular-nums mt-1">{b.available}<span className="text-sm text-muted-foreground font-normal"> / {b.total}</span></p>
                           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
                             <div className={cn("h-full rounded-full bg-gradient-to-r", bar)} style={{ width: `${b.total ? Math.min(100, (Number(b.available) / Number(b.total)) * 100) : 0}%` }} />
@@ -498,4 +498,10 @@ export default function HrmsHomePage() {
       </div>
     </div>
   );
+}
+
+/** The leave people use most, in this order: Casual, Sick, Paid, and Menstrual (women only; men never get it). */
+const HOME_LEAVES = [/^casual/i, /^sick/i, /^paid/i, /^menstrual/i];
+function homeLeaves<T extends { name: string }>(all: T[]): T[] {
+  return HOME_LEAVES.map((re) => all.find((b) => re.test(b.name))).filter((b): b is T => !!b);
 }
