@@ -367,10 +367,10 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
         // Leave given once a year has no accrued amount in Keka, only what is left.
         const accrued = Number(b.annualQuota) > 0 && b.availableBalance != null ? Number(b.availableBalance) + Number(b.consumedAmount ?? 0) : Number(b.accruedAmount ?? 0);
         const base = { workspace_id: workspaceId, employee_id: emp, leave_type_id: type, year: leaveYear(info?.accrual_type, today, rules), used_days: Number(b.consumedAmount ?? 0) };
-        if (info?.accrual_type === "monthly_accrual") {
-          // It keeps growing here every cycle; the difference makes today's balance the same as in Keka.
+        if (info?.accrual_type === "monthly_accrual" || info?.accrual_type === "quarterly_accrual") {
+          // It keeps growing here every cycle or quarter; the difference makes today's balance the same as in Keka.
           const total = Number(info.days_per_year ?? 0);
-          rows.push({ ...base, total_days: total, carried_forward_days: accrued - earnedDays(total, "monthly_accrual", today, joined.get(emp), rules) });
+          rows.push({ ...base, total_days: total, carried_forward_days: accrued - earnedDays(total, info.accrual_type, today, joined.get(emp), rules) });
         } else rows.push({ ...base, total_days: accrued, carried_forward_days: 0 });
       }
     }
