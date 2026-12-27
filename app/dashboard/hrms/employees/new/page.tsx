@@ -95,7 +95,9 @@ export default function NewEmployeePage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Failed to create employee");
 
-      toast.success("Employee added. They can activate their account on the sign-in page.");
+      toast.success(row
+        ? data.emailed ? "Employee added. A welcome email with the link to activate their account was sent." : "Employee added. The welcome email could not be sent: they can activate their account on the sign-in page."
+        : "Employee added. They can activate their account on the sign-in page.");
       if (data.warning) toast.warning(data.warning);
       router.push(`/dashboard/hrms/employees/${data.id}`);
     } catch (e: unknown) {

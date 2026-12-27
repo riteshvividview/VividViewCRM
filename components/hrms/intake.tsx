@@ -11,7 +11,11 @@ type Item = {
   created_at: string;
   expires_at: string;
   state: string;
+  invitee_name?: string | null;
+  opened_at?: string | null;
+  submitted_at?: string | null;
 };
+const when = (d: string) => new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 export type Submission = {
   id: string;
   email: string;
@@ -167,7 +171,9 @@ export function IntakeQueue({
 }) {
   const { items, error, refresh } = useQueue();
   const [link, setLink] = useState(""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [name, setName] = useState(""),
+    [linkFor, setLinkFor] = useState("");
   async function act(action: string, id?: string) {
     if (action === "revoke" && !confirm("Disable this invitation?")) return;
     if (
@@ -183,8 +189,9 @@ export function IntakeQueue({
         review(await request("?id=" + id));
         return;
       }
-      const data = await request("", { action, id });
-      if (action === "issue") setLink(location.origin + "/join#" + data.token);
+      if (action === "issue" && name.trim().length < 2) { toast.error("Enter the employee's name first"); return; }
+      const data = await request("", { action, id, ...(action === "issue" ? { name: name.trim() } : {}) });
+      if (action === "issue") { setLink(location.origin + "/join#" + data.token); setLinkFor(name.trim()); setName(""); }
       else setLink("");
       await refresh();
     } catch (e) {
@@ -209,7 +216,7 @@ export function IntakeQueue({
         {link ? (
           <div className="space-y-3 rounded-lg bg-blue-50 p-4">
             <p className="text-sm">
-              Copy now and share privately. The link won’t be shown again after
+              {linkFor ? <><b>Link for {linkFor}.</b>{" "}</> : null}Copy now and share privately. The link won’t be shown again after
               you leave.
             </p>
             <input
@@ -234,9 +241,22 @@ export function IntakeQueue({
             </Button>
           </div>
         ) : (
-          <Button disabled={busy || !!error} onClick={() => act("issue")}>
-            Generate onboarding link
-          </Button>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="min-w-[220px] flex-1 space-y-1 text-sm">
+              <span className="font-medium">Employee name</span>
+              <input
+                className="w-full rounded-md border px-3 py-2 text-sm"
+                placeholder="Who is this link for?"
+                maxLength={120}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && act("issue")}
+              />
+            </label>
+            <Button disabled={busy || !!error || name.trim().length < 2} onClick={() => act("issue")}>
+              Generate onboarding link
+            </Button>
+          </div>
         )}
         <button className="block text-sm text-blue-700" onClick={manual}>
           Enter details manually instead
@@ -261,13 +281,29 @@ export function IntakeQueue({
             className="flex flex-wrap items-center justify-between gap-2 py-4"
           >
             <div className="min-w-0 break-words text-sm">
-              <strong>{i.name || "Invitation " + i.id.slice(0, 8)}</strong>
+              <div className="flex flex-wrap items-center gap-2">
+                <strong>Invitation for {i.invitee_name || i.name || "an employee"}</strong>
+                {i.state === "submitted" ? (
+                  <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">Details received</span>
+                ) : i.opened_at ? (
+                  <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-800">Link opened</span>
+                ) : (
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">Not opened yet</span>
+                )}
+              </div>
               <p className="text-xs text-slate-500">
-                {new Date(i.created_at).toLocaleString()} ·{" "}
+                Sent {when(i.created_at)}
+                {i.opened_at ? ` · Opened ${when(i.opened_at)}` : ""}
                 {i.state === "submitted"
-                  ? "Ready for review"
-                  : "Expires " + new Date(i.expires_at).toLocaleDateString()}
+                  ? ` · Submitted ${i.submitted_at ? when(i.submitted_at) : ""}`
+                  : ` · Expires ${new Date(i.expires_at).toLocaleDateString("en-IN")}`}
               </p>
+              {i.state === "submitted" && (
+                <p className="mt-1 text-xs text-green-700">
+                  {i.name && i.invitee_name && i.name !== i.invitee_name ? `Submitted as ${i.name}. ` : ""}
+                  Details fetched. The link closed itself on submit, so nobody else can use it. Review to set role, shift and salary.
+                </p>
+              )}
             </div>
             {i.state === "submitted" ? (
               <div>

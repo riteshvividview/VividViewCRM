@@ -2,6 +2,10 @@ import { nextEmployeeCode } from "@/lib/hrms/employee-code";
 import { createHash, randomBytes } from "node:crypto";
 import { adminClient, getAuthContext } from "../attendance/_lib/helpers";
 import { TEMPLATES } from "@/lib/hrms/checklist-templates";
+import { sendEmail } from "@/lib/brevo/client";
+import { appUrl } from "@/lib/auth/server";
+
+const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // People already on record with the same PAN, email or phone: usually a returning employee who should be revived or rehired instead.
 async function matches(db: ReturnType<typeof adminClient>, ws: string, email: string, a: Record<string, string>) {
@@ -55,7 +59,7 @@ export async function GET(req: Request) {
   }
   const { data, error } = await list()
     .select(
-      "id,state,created_at,expires_at,submitted_at,name:answers->>full_name",
+      "id,state,created_at,expires_at,submitted_at,opened_at,invitee_name,name:answers->>full_name",
     )
     .eq("workspace_id", ctx.workspaceId)
     .in("state", ["submitted", "open"])
@@ -71,16 +75,19 @@ export async function POST(req: Request) {
   if (ctx?.role !== "super_admin") return fail("Access denied", 403);
   if (!req.headers.get("content-type")?.startsWith("application/json"))
     return fail("Expected JSON");
-  const { action, id, job } = await req.json();
+  const { action, id, job, name } = await req.json();
   const db = adminClient();
   const ws = ctx.workspaceId;
   if (action === "issue") {
+    const invitee = String(name ?? "").trim().replace(/\s+/g, " ");
+    if (invitee.length < 2 || invitee.length > 120) return fail("Enter the employee's name");
     const token = randomBytes(32).toString("hex");
     const { data } = await db
       .from("hr_intake")
       .insert({
         workspace_id: ws,
         created_by: ctx.userId,
+        invitee_name: invitee,
         token_hash: createHash("sha256").update(token).digest("hex"),
       })
       .select("id,expires_at")
@@ -197,7 +204,26 @@ export async function POST(req: Request) {
       workspace_id: ws, employee_id: eid, kind: "onboarding", title: t.title, owner: t.owner,
       due_date: new Date(join + t.offsetDays * 86400000).toISOString().slice(0, 10) }));
     const added = rows.length ? await db.from("hr_checklist_items").insert(rows) : { error: null };
-    return result({ id: eid, warning: added.error ? "Employee created. Apply the standard onboarding checklist from their profile." : null });
+    // Welcome email: they are officially added, with the app link to activate their account.
+    let emailed = false;
+    try {
+      const { data: company } = await db.from("workspaces").select("name").eq("id", ws).maybeSingle();
+      const org = company?.name ?? "the company";
+      const link = `${appUrl(req)}/auth/activate?email=${encodeURIComponent(r.email)}`;
+      const when = new Date(fields.date_of_joining + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+      await sendEmail({
+        to: r.email,
+        subject: `Welcome to ${org}: you have been officially added`,
+        htmlContent: `<p>Hi ${esc(r.answers.full_name)},</p>
+<p>You have been officially added to <b>${esc(org)}</b> as <b>${esc(fields.designation)}</b> (employee ID ${esc(fields.employee_code)}), joining on ${esc(when)}.</p>
+<p>Activate your account to sign in to the company app:</p>
+<p><a href="${link}" style="display:inline-block;background:#6d28d9;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">Activate my account</a></p>
+<p>Use this email address. We will send you a code to set your password.</p>
+<p>If the button doesn't work, open ${esc(appUrl(req))} and choose "Activate your account".</p>`,
+      });
+      emailed = true;
+    } catch {}
+    return result({ id: eid, emailed, warning: added.error ? "Employee created. Apply the standard onboarding checklist from their profile." : null });
   }
   // Never remove a login after an ambiguous transport failure.
   if (!response.error?.code || response.status >= 500)

@@ -33,7 +33,11 @@ export async function POST(request: Request) {
       .maybeSingle();
     if (error) return reply("Invitations are unavailable. Try later.", 503);
     if (!r) return reply(closed);
-    if (action === "check") return reply();
+    if (action === "check") {
+      // The CEO sees when the link was first opened.
+      await db.from("hr_intake").update({ opened_at: active() }).eq("id", r.id).is("opened_at", null);
+      return reply();
+    }
     const email = normEmail(form.get("email"));
     if (!isEmail(email) || /[\x00-\x1f,;<>]/.test(email))
       return reply("Enter a valid email address.");
