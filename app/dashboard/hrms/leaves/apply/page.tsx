@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -22,6 +21,7 @@ import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { TellPeople } from "@/components/hrms/tell-people";
+import { LeaveCalendar } from "@/components/hrms/leave-calendar";
 
 interface LeaveType {
   id: string;
@@ -31,6 +31,7 @@ interface LeaveType {
   days_per_year: number;
   requires_approval: boolean;
   applicable_gender: string;
+  accrual_type?: string | null;
 }
 
 interface LeaveBalance {
@@ -59,14 +60,6 @@ interface Department {
   name: string;
 }
 
-type DurationType = "full_day" | "first_half" | "second_half";
-
-const DURATION_OPTIONS: { value: DurationType; label: string }[] = [
-  { value: "full_day",    label: "Full Day" },
-  { value: "first_half",  label: "First Half (Morning)" },
-  { value: "second_half", label: "Second Half (Afternoon)" },
-];
-
 function initials(name: string) {
   return name.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase();
 }
@@ -83,9 +76,7 @@ export default function ApplyLeavePage() {
   const [leaveTypeId, setLeaveTypeId] = useState("");
   const [fromDate, setFromDate]     = useState("");
   const [toDate, setToDate]         = useState("");
-  const [duration, setDuration]     = useState<DurationType>("full_day");
   const [reason, setReason]         = useState("");
-  const [notifyTeam, setNotifyTeam] = useState(false);
   const [tellIds, setTellIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
@@ -113,29 +104,48 @@ export default function ApplyLeavePage() {
   const [myDOJ, setMyDOJ]                   = useState(new Date().toISOString().split("T")[0]);
   const [creatingProfile, setCreatingProfile] = useState(false);
 
-  const isHalfDay = duration !== "full_day";
+  const [gender, setGender] = useState<string | null>(null);
   // The server counts the days (days off, holidays, sandwich rule) and checks the balance.
   const [check, setCheck] = useState<{ days: number; unpaid: number; error: string | null } | null>(null);
   const daysCount = check?.days ?? 0;
   const problem = check?.error ?? null;
   useEffect(() => {
-    if (!selectedEmployeeId || !leaveTypeId || !fromDate || (!isHalfDay && !toDate)) { setCheck(null); return; }
+    if (!selectedEmployeeId || !leaveTypeId || !fromDate || !toDate) { setCheck(null); return; }
     const stop = new AbortController();
     const t = setTimeout(async () => {
       try {
         const res = await fetch("/api/hrms/leaves", {
           method: "POST", headers: { "Content-Type": "application/json" }, signal: stop.signal,
-          body: JSON.stringify({ preview: true, employee_id: selectedEmployeeId, leave_type_id: leaveTypeId, from_date: fromDate, to_date: isHalfDay ? fromDate : toDate, is_half_day: isHalfDay }),
+          body: JSON.stringify({ preview: true, employee_id: selectedEmployeeId, leave_type_id: leaveTypeId, from_date: fromDate, to_date: toDate, is_half_day: false }),
         });
         const json = await res.json();
         setCheck({ days: json.days ?? 0, unpaid: json.unpaid_days ?? 0, error: res.ok ? null : json.error ?? "This leave can't be requested" });
       } catch { /* a newer check replaced this one */ }
     }, 250);
     return () => { clearTimeout(t); stop.abort(); };
-  }, [selectedEmployeeId, leaveTypeId, fromDate, toDate, isHalfDay]);
+  }, [selectedEmployeeId, leaveTypeId, fromDate, toDate]);
 
   const selectedType = leaveTypes.find((lt) => lt.id === leaveTypeId);
   const selectedBalance = balances.find((b) => b.leave_type_id === leaveTypeId);
+
+  // Only the types meant for this person (Menstrual and Maternity are for women).
+  const usableTypes = leaveTypes.filter((lt) => !lt.applicable_gender || lt.applicable_gender === "all" || !gender || lt.applicable_gender.replace("_only", "") === gender.toLowerCase());
+  /** A type with no days left (or none given yet, as in probation) can't be picked. Unpaid and on-request types always can. */
+  function availability(lt: LeaveType): { avail: number; open: boolean; note: string | null } {
+    const bal = balances.find((b) => b.leave_type_id === lt.id);
+    if (bal) { const avail = Math.max(0, bal.available); return { avail, open: avail > 0, note: null }; }
+    if (Number(lt.days_per_year) > 0) return { avail: 0, open: false, note: "(not available yet)" };
+    return { avail: 0, open: true, note: lt.is_paid ? "(on request)" : "(unpaid)" };
+  }
+  // Someone applying for themselves can go back at most 7 days (only Sick and Unpaid Leave allow it; the server checks).
+  const minDate = viewerRole === "super_admin" || viewerRole === "hr" ? undefined
+    : new Date(Date.now() + 330 * 60000 - 7 * 86400000).toISOString().slice(0, 10);
+  // A type that became unavailable (another person or date picked) is cleared.
+  useEffect(() => {
+    const lt = leaveTypes.find((t) => t.id === leaveTypeId);
+    if (lt && (!usableTypes.includes(lt) || !availability(lt).open)) setLeaveTypeId("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [balances, gender]);
 
   // Initial load
   useEffect(() => {
@@ -184,7 +194,7 @@ export default function ApplyLeavePage() {
 
         const typesQuery = supabase
           .from("hr_leave_types")
-          .select("id, name, code, is_paid, days_per_year, requires_approval, applicable_gender")
+          .select("id, name, code, is_paid, days_per_year, requires_approval, applicable_gender, accrual_type")
           .eq("workspace_id", wid)
           .eq("is_active", true)
           .order("name");
@@ -251,6 +261,8 @@ export default function ApplyLeavePage() {
 
     const emp = allEmployees.find((e) => e.id === selectedEmployeeId);
     if (emp) setDepartmentId(emp.department_id);
+    createClient().from("hr_employees").select("gender").eq("id", selectedEmployeeId).maybeSingle()
+      .then(({ data }) => setGender((data?.gender as string | null) ?? null));
   }, [selectedEmployeeId, workspaceId, allEmployees, fromDate]);
 
   // Load team availability when dates change
@@ -298,11 +310,6 @@ export default function ApplyLeavePage() {
 
     loadTeam();
   }, [fromDate, toDate, workspaceId, departmentId, selectedEmployeeId]);
-
-  // Sync: if half-day, to_date = from_date
-  useEffect(() => {
-    if (isHalfDay && fromDate) setToDate(fromDate);
-  }, [isHalfDay, fromDate]);
 
   async function createMyProfile() {
     if (!myEmpCode.trim()) { toast.error("Employee code is required"); return; }
@@ -352,7 +359,7 @@ export default function ApplyLeavePage() {
     }
     if (!leaveTypeId) { toast.error("Please select a leave type"); return; }
     if (!fromDate)    { toast.error("Please select a start date"); return; }
-    if (!toDate && !isHalfDay) { toast.error("Please select an end date"); return; }
+    if (!toDate) { toast.error("Please select an end date"); return; }
     if (problem) { toast.error(problem); return; }
     if (reason.trim().length < 3) { toast.error("Write the reason for the leave"); return; }
 
@@ -366,10 +373,9 @@ export default function ApplyLeavePage() {
         leave_type_id: leaveTypeId,
         from_date: fromDate,
         to_date: toDate || fromDate,
-        is_half_day: isHalfDay,
-        half_day_session: isHalfDay ? duration : null,
+        is_half_day: false,
         reason: reason.trim(),
-        notify_team_members: notifyTeam,
+        // The people they tagged are told; there is no separate "whole team" switch.
         notify_ids: tellIds,
       }),
     });
@@ -450,7 +456,7 @@ export default function ApplyLeavePage() {
   }
 
   return (
-    <div className="max-w-2xl space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6">
       {/* Header */}
       <div className="flex items-center gap-3">
         <Button variant="outline" size="sm" asChild>
@@ -462,6 +468,8 @@ export default function ApplyLeavePage() {
         </div>
       </div>
 
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="space-y-4">
       <div className="bg-card border border-border rounded-xl divide-y divide-border">
 
         {/* Apply For (HR/admin only) */}
@@ -540,18 +548,15 @@ export default function ApplyLeavePage() {
               </SelectTrigger>
               <SelectContent>
                 {leaveTypes.length === 0 && <div className="px-3 py-2 text-sm text-muted-foreground">No leave types yet.</div>}
-                {leaveTypes.map((lt) => {
-                  const bal = balances.find((b) => b.leave_type_id === lt.id);
-                  const avail = bal ? Math.max(0, bal.available) : 0;
+                {usableTypes.map((lt) => {
+                  const { avail, open, note } = availability(lt);
                   return (
-                    <SelectItem key={lt.id} value={lt.id}>
+                    <SelectItem key={lt.id} value={lt.id} disabled={!open}>
                       <span className="flex items-center gap-2">
                         {lt.name}
-                        {bal && (
-                          <span className="text-xs text-muted-foreground ml-1">
-                            ({avail} days available)
-                          </span>
-                        )}
+                        <span className={cn("ml-1 text-xs", open ? "text-muted-foreground" : "text-red-500/80")}>
+                          {note ?? `(${avail} ${avail === 1 ? "day" : "days"} available)`}
+                        </span>
                       </span>
                     </SelectItem>
                   );
@@ -586,47 +591,22 @@ export default function ApplyLeavePage() {
             </p>
           )}
 
-          {/* Duration type */}
-          <div className="space-y-1.5">
-            <Label>Duration</Label>
-            <div className="flex gap-2 flex-wrap">
-              {DURATION_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setDuration(opt.value)}
-                  className={cn(
-                    "px-3 py-1.5 rounded-lg text-sm border transition-colors",
-                    duration === opt.value
-                      ? "bg-indigo-600 text-white border-indigo-600"
-                      : "border-border text-foreground hover:bg-muted/50"
-                  )}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Date range */}
+          {/* Dates: type them, or pick them on the calendar */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label>From Date *</Label>
-              <Input type="date" min={isHROrAdmin ? undefined : today} value={fromDate} onChange={(e) => {
+              <Label>From *</Label>
+              <Input type="date" min={minDate} value={fromDate} onChange={(e) => {
                 setFromDate(e.target.value);
-                if (!isHalfDay && toDate && e.target.value > toDate) setToDate(e.target.value);
+                if (!toDate || e.target.value > toDate) setToDate(e.target.value);
               }} />
             </div>
             <div className="space-y-1.5">
-              <Label>To Date {isHalfDay ? "(same as from)" : "*"}</Label>
-              <Input
-                type="date"
-                min={fromDate || (isHROrAdmin ? undefined : today)}
-                value={isHalfDay ? fromDate : toDate}
-                disabled={isHalfDay}
-                onChange={(e) => setToDate(e.target.value)}
-              />
+              <Label>To *</Label>
+              <Input type="date" min={fromDate || minDate} value={toDate} onChange={(e) => setToDate(e.target.value)} />
             </div>
+          </div>
+          <div className="lg:hidden">
+            <LeaveCalendar from={fromDate} to={toDate} min={minDate} onChange={(f, t) => { setFromDate(f); setToDate(t); }} />
           </div>
 
           {/* Duration summary */}
@@ -659,14 +639,6 @@ export default function ApplyLeavePage() {
             />
           </div>
 
-          <div className="flex items-center justify-between py-1">
-            <div>
-              <p className="text-sm font-medium text-foreground">Notify Team Members</p>
-              <p className="text-xs text-muted-foreground">Send a heads-up to your department</p>
-            </div>
-            <Switch checked={notifyTeam} onCheckedChange={setNotifyTeam} />
-          </div>
-
           <TellPeople value={tellIds} onChange={setTellIds} />
 
           {selectedType && (
@@ -676,15 +648,38 @@ export default function ApplyLeavePage() {
                 {selectedType.requires_approval
                   ? "Your request goes for approval. You will be notified of the decision."
                   : "This leave type is auto-approved upon submission."}
-                {selectedType.is_paid ? " It is a paid leave." : " It is unpaid."}
               </span>
             </div>
           )}
         </div>
 
+      </div>
+
+      {/* Actions */}
+      <div className="flex items-center justify-end gap-3 pb-6">
+        <Button variant="outline" asChild><Link href="/dashboard/hrms/leaves">Cancel</Link></Button>
+        <Button
+          onClick={submit}
+          disabled={submitting || !!problem || !leaveTypeId || !fromDate || daysCount <= 0 || !selectedEmployeeId}
+          className="bg-indigo-600 hover:bg-indigo-700 text-white min-w-[140px]"
+        >
+          {submitting ? (
+            <span className="flex items-center gap-2"><Clock className="h-4 w-4 animate-spin" /> Submitting…</span>
+          ) : (
+            <span className="flex items-center gap-2"><CalendarDays className="h-4 w-4" /> Submit Request</span>
+          )}
+        </Button>
+      </div>
+      </div>
+
+      {/* Right: calendar and who else is away */}
+      <aside className="space-y-4 lg:sticky lg:top-4">
+        <div className="hidden lg:block">
+          <LeaveCalendar from={fromDate} to={toDate} min={minDate} onChange={(f, t) => { setFromDate(f); setToDate(t); }} />
+        </div>
         {/* Team Availability */}
         {fromDate && (
-          <div className="p-5 space-y-3">
+          <div className="bg-card border border-border rounded-xl p-5 space-y-3">
             <div className="flex items-center gap-2">
               <Users className="h-4 w-4 text-muted-foreground" />
               <h2 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Team Availability</h2>
@@ -730,22 +725,7 @@ export default function ApplyLeavePage() {
             )}
           </div>
         )}
-      </div>
-
-      {/* Actions */}
-      <div className="flex items-center justify-end gap-3 pb-6">
-        <Button variant="outline" asChild><Link href="/dashboard/hrms/leaves">Cancel</Link></Button>
-        <Button
-          onClick={submit}
-          disabled={submitting || !!problem || !leaveTypeId || !fromDate || daysCount <= 0 || !selectedEmployeeId}
-          className="bg-indigo-600 hover:bg-indigo-700 text-white min-w-[140px]"
-        >
-          {submitting ? (
-            <span className="flex items-center gap-2"><Clock className="h-4 w-4 animate-spin" /> Submitting…</span>
-          ) : (
-            <span className="flex items-center gap-2"><CalendarDays className="h-4 w-4" /> Submit Request</span>
-          )}
-        </Button>
+      </aside>
       </div>
     </div>
   );
