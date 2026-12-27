@@ -1,6 +1,6 @@
 import {readPages} from "@/app/api/hrms/attendance/_lib/pages";
 import { NOT_FREELANCER, hasNoTimings } from "@/lib/hrms/people";
-import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
+import { AUTO_DEDUCTION, REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getCycleRules, getDefaultShift, isDayOff, noPunchStatus, istToday, type Shift } from "./helpers";
 import { cycleRange, nextDay } from "@/lib/hrms/cycle";
@@ -84,19 +84,27 @@ export async function computeMonthlyReports(
 
   const employeeIds = employees.map((e) => e.id);
 
-  const [attendanceRes, holidaysRes, leavesRes, assignmentsRes, defaultShift] = await Promise.all([
-    readPages(()=>admin.from("hr_attendance").select("employee_id, date, status, work_mode, check_in, check_out, work_minutes, overtime_minutes, late_minutes, is_regularized").eq("workspace_id", workspaceId).gte("date", monthStart).lte("date", monthEnd).in("employee_id", employeeIds)),
+  const [attendanceRes, holidaysRes, leavesRes, assignmentsRes, defaultShift, kekaDeductionsRes] = await Promise.all([
+    readPages(()=>admin.from("hr_attendance").select("employee_id, date, status, work_mode, check_in, check_out, work_minutes, overtime_minutes, late_minutes, is_regularized, source").eq("workspace_id", workspaceId).gte("date", monthStart).lte("date", monthEnd).in("employee_id", employeeIds)),
     readPages(()=>admin.from("hr_holidays").select("date, department_ids").neq("holiday_type", "optional").eq("workspace_id", workspaceId).gte("date", monthStart).lte("date", monthEnd)),
     readPages(()=>admin.from("hr_leave_applications").select("*, hr_leave_types(is_paid)").eq("workspace_id", workspaceId).eq("status", "approved").or(REAL_LEAVE).lte("from_date", monthEnd).gte("to_date", monthStart).in("employee_id", employeeIds)),
     readPages(()=>admin.from("hr_shift_assignments").select("employee_id, effective_from, effective_to, hr_shifts(*)").eq("workspace_id", workspaceId).lte("effective_from", monthEnd).or(`effective_to.is.null,effective_to.gte.${monthStart}`).in("employee_id", employeeIds).order("effective_from", { ascending: true })),
     getDefaultShift(admin, workspaceId),
+    // Keka's own unpaid days (short hours or no attendance) for days Keka was keeping attendance.
+    readPages(()=>admin.from("hr_leave_applications").select("employee_id, from_date, to_date, is_half_day").eq("workspace_id", workspaceId).eq("status", "approved").ilike("reason", `${AUTO_DEDUCTION}%`).lte("from_date", monthEnd).gte("to_date", monthStart).in("employee_id", employeeIds)),
   ]);
+  const kekaDeductions = new Map<string, number>(); // employee|date -> days
+  for (const d of (kekaDeductionsRes.data ?? []) as { employee_id: string; from_date: string; to_date: string; is_half_day: boolean | null }[]) {
+    for (let day = d.from_date; day <= d.to_date; day = new Date(Date.parse(day) + 86400000).toISOString().slice(0, 10)) {
+      kekaDeductions.set(`${d.employee_id}|${day}`, d.is_half_day ? 0.5 : 1);
+    }
+  }
 
 
-  const attendanceByEmployee = new Map<string, Map<string, { status: string; work_mode:string|null; check_in:string|null; check_out:string|null; work_minutes: number; overtime_minutes: number; late_minutes: number; is_regularized: boolean }>>();
+  const attendanceByEmployee = new Map<string, Map<string, { status: string; work_mode:string|null; check_in:string|null; check_out:string|null; work_minutes: number; overtime_minutes: number; late_minutes: number; is_regularized: boolean; source: string | null }>>();
   for (const a of attendanceRes.data ?? []) {
     const map = attendanceByEmployee.get(a.employee_id) ?? new Map();
-    map.set(a.date, { status: a.status, work_mode:a.work_mode, check_in:a.check_in, check_out:a.check_out, work_minutes: a.work_minutes ?? 0, overtime_minutes: a.overtime_minutes ?? 0, late_minutes: a.late_minutes ?? 0, is_regularized: !!a.is_regularized });
+    map.set(a.date, { status: a.status, work_mode:a.work_mode, check_in:a.check_in, check_out:a.check_out, work_minutes: a.work_minutes ?? 0, overtime_minutes: a.overtime_minutes ?? 0, late_minutes: a.late_minutes ?? 0, is_regularized: !!a.is_regularized, source: a.source ?? null });
     attendanceByEmployee.set(a.employee_id, map);
   }
 
@@ -169,7 +177,7 @@ export async function computeMonthlyReports(
       // Preserve the existing holiday/weekend rules. An explicit on_leave row can cover a counted day off.
       const leave = scheduled || raw === "on_leave" ? matches[0] : undefined;
       const leaveDays = !leave ? 0 : leave.half ? 0.5 : 1;
-      const unpaidDays = leave && (!leave.is_paid || leave.unpaid.includes(dateStr)) ? leaveDays : 0;
+      let unpaidDays = leave && (!leave.is_paid || leave.unpaid.includes(dateStr)) ? leaveDays : 0;
       const worked = !!raw && ["present","late","half_day","work_from_home"].includes(raw);
       const punched = !!attendance?.check_in || !!attendance?.check_out || (attendance?.work_minutes ?? 0) > 0;
       const hasWork = worked || punched;
@@ -201,6 +209,12 @@ export async function computeMonthlyReports(
       const remote = raw==="work_from_home" || attendance?.work_mode==="work_from_home";
       const wfhDays = remote && !noTimings && (worked || (raw==="on_leave" && punched && leaveDays===0.5))
         ? Math.min(available,raw==="half_day"?0.5:1) : 0;
+      // A day Keka kept (imported, not corrected here since) keeps Keka's own unpaid deduction,
+      // e.g. "minimum effective hours not logged". Days from our scanner follow our rules instead.
+      // A half-day leave can sit next to Keka's half-day deduction, so only the rest of the day is used.
+      const kekaDays = scheduled && available > 0 && !noTimings && absenceDays === 0 && attendance?.source === "import" && !attendance.is_regularized
+        ? kekaDeductions.get(`${emp.id}|${dateStr}`) ?? 0 : 0;
+      if (kekaDays) unpaidDays += Math.min(available, kekaDays);
       unpaidLeaveDays += unpaidDays;
       lopDays += absenceDays + unpaidDays;
       daily[dateStr] = {scheduled, missing, status, leaveDays, wfhDays,
