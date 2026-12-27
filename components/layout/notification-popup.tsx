@@ -7,6 +7,8 @@ import { faXmark, faPaperPlane, faCheck, faSpinner, faBell, faPaperclip } from "
 import { attachmentLabel, parseNotificationBody } from "@/modules/notifications/body";
 import { toast } from "sonner";
 import type { Notification } from "@/modules/notifications/types";
+import { hrmsLook, HrmsIcon, HrmsHeader, HrmsChips } from "./hrms-notification";
+import { cn } from "@/lib/utils";
 
 /** A short two-note chime, generated in the browser (no audio file to load). */
 export function playNotificationSound() {
@@ -42,6 +44,7 @@ export function NotificationPopup({ n, toastId, onRead, onOpen }: { n: Notificat
   const [sending, setSending] = useState(false);
   const close = () => toast.dismiss(toastId);
   const { text, attachments } = parseNotificationBody(n.body);
+  const look = message ? null : hrmsLook(n);
 
   async function send() {
     if (!reply.trim() || sending) return;
@@ -57,14 +60,18 @@ export function NotificationPopup({ n, toastId, onRead, onOpen }: { n: Notificat
   }
 
   return (
-    <div className="w-[356px] max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-3.5 text-popover-foreground shadow-xl">
+    <div className={cn("relative w-[356px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border bg-popover p-3.5 text-popover-foreground shadow-xl", look && "pl-4")}>
+      {look && <span className={cn("absolute inset-y-0 left-0 w-1", look.tone.bar)} />}
       <div className="flex items-start gap-3">
+        {look ? <HrmsIcon look={look} size="h-9 w-9" /> : (
         <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
           <FontAwesomeIcon icon={message ? faComment : faBell} className="h-3.5 w-3.5" />
         </span>
+        )}
         <button type="button" onClick={() => { onOpen(); close(); }} className="min-w-0 flex-1 text-left">
-          <p className="line-clamp-2 break-words text-[13px] font-semibold leading-snug">{n.title}{n.entity_type === "attendance_half_day" && <span className="ml-1.5 inline-block rounded-full bg-amber-100 px-1.5 py-px align-middle text-[10px] font-semibold text-amber-800">Half Day</span>}</p>
-          {text && <p className="mt-0.5 line-clamp-3 whitespace-pre-wrap break-words text-[13px] text-muted-foreground">{text}</p>}
+          {look && <HrmsHeader look={look} />}
+          <p className="line-clamp-2 break-words text-[13px] font-semibold leading-snug">{n.title}{!look && n.entity_type === "attendance_half_day" && <span className="ml-1.5 inline-block rounded-full bg-amber-100 px-1.5 py-px align-middle text-[10px] font-semibold text-amber-800">Half Day</span>}</p>
+          {look?.chips ? <HrmsChips look={look} /> : text && <p className="mt-0.5 line-clamp-3 whitespace-pre-wrap break-words text-[13px] text-muted-foreground">{text}</p>}
           {attachments && (
             <span className="mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-full border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-foreground">
               <FontAwesomeIcon icon={faPaperclip} className="h-2.5 w-2.5 text-muted-foreground" />
@@ -93,8 +100,8 @@ export function NotificationPopup({ n, toastId, onRead, onOpen }: { n: Notificat
         <button type="button" onClick={() => { onRead(); close(); }} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
           <FontAwesomeIcon icon={faCheck} className="h-3 w-3" />Mark as read
         </button>
-        <button type="button" onClick={() => { onOpen(); close(); }} className="rounded-md px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10">
-          {n.entity_id && n.entity_type?.startsWith("task") ? "Open task" : "Open"}
+        <button type="button" onClick={() => { onOpen(); close(); }} className={cn("rounded-md px-2 py-1 text-xs font-medium", look ? cn(look.tone.fg, "hover:bg-muted") : "text-primary hover:bg-primary/10")}>
+          {look ? look.action : n.entity_id && n.entity_type?.startsWith("task") ? "Open task" : "Open"}
         </button>
       </div>
     </div>

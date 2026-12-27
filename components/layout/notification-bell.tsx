@@ -18,6 +18,7 @@ import { NotificationPopup, isTaskMessage, playNotificationSound } from "./notif
 import { browserAlertAllowed, loadNotificationPrefs } from "@/modules/notifications/preferences";
 import { attachmentLabel, parseNotificationBody } from "@/modules/notifications/body";
 import { faPaperclip } from "@fortawesome/free-solid-svg-icons";
+import { hrmsLook, HrmsIcon, HrmsHeader, HrmsChips } from "./hrms-notification";
 
 const TYPE_CONFIG: Record<NotificationType, { icon: IconDefinition; color: string }> = {
   task_assigned:      { icon: faListCheck,     color: "text-purple-500" },
@@ -153,19 +154,24 @@ export function NotificationBell() {
 function NotificationItem({ notification: n, onOpen }: { notification: Notification; onOpen: () => void }) {
   const cfg = TYPE_CONFIG[n.type] ?? { icon: faBell, color: "text-muted-foreground" };
   const { text, attachments } = parseNotificationBody(n.body);
+  const look = hrmsLook(n);
 
   return (
     <button
       type="button"
-      className={cn("flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40", !n.read && "bg-primary/[0.04]")}
+      className={cn("relative flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40", !n.read && "bg-primary/[0.04]")}
       onClick={onOpen}
     >
+      {look && !n.read && <span className={cn("absolute inset-y-2 left-0 w-[3px] rounded-r-full", look.tone.bar)} />}
+      {look ? <HrmsIcon look={look} /> : (
       <span className={cn("mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted", !n.read && "bg-primary/10")}>
         <FontAwesomeIcon icon={cfg.icon} className={cn("h-3.5 w-3.5", cfg.color)} />
       </span>
+      )}
       <span className="min-w-0 flex-1">
-        <span className={cn("block break-words text-xs font-medium text-foreground", !n.read && "font-semibold")}>{n.title}{n.entity_type === "attendance_half_day" && <span className="ml-1.5 inline-block rounded-full bg-amber-100 px-1.5 py-px align-middle text-[10px] font-semibold text-amber-800">Half Day</span>}</span>
-        {text && <span className="mt-0.5 block break-words text-[11px] leading-snug text-muted-foreground">{text}</span>}
+        {look && <HrmsHeader look={look} />}
+        <span className={cn("block break-words text-xs font-medium text-foreground", !n.read && "font-semibold")}>{n.title}{!look && n.entity_type === "attendance_half_day" && <span className="ml-1.5 inline-block rounded-full bg-amber-100 px-1.5 py-px align-middle text-[10px] font-semibold text-amber-800">Half Day</span>}</span>
+        {look?.chips ? <HrmsChips look={look} /> : text && <span className="mt-0.5 block break-words text-[11px] leading-snug text-muted-foreground">{text}</span>}
         {attachments && (
           <span className="mt-1 inline-flex max-w-full items-center gap-1.5 rounded-full border bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-foreground">
             <FontAwesomeIcon icon={faPaperclip} className="h-2.5 w-2.5 text-muted-foreground" />
