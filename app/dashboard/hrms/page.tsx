@@ -31,7 +31,7 @@ interface HomeData {
   holidays: { name: string; date: string; holiday_type: string }[];
   announcements: { id: string; title: string; body: string; category: string; pinned: boolean; created_at: string }[];
   head?: boolean;
-  leave_balances: { leave_type_id: string; name: string; code: string; total: number; used: number; pending: number; available: number }[];
+  leave_balances: { leave_type_id: string; name: string; code: string; total: number; used: number; pending: number; available: number; period?: "cycle" | "year" }[];
   my_leaves: { id: string; from_date: string; to_date: string; days_count: number; status: string; hr_leave_types: { name: string } | null }[];
   pending_approvals: number;
   stats: null | { headcount: number; present_today: number; on_leave_today: number; new_this_month: number; open_tickets: number | null; pending_expenses: number; pending_exits: number; pending_corrections: number; pending_comp_offs: number };
@@ -412,10 +412,11 @@ export default function HrmsHomePage() {
                       return (
                         <div key={b.leave_type_id} className="rounded-lg bg-muted/40 p-3">
                           <p className="text-xs text-muted-foreground truncate">{/menstrual/i.test(b.name) ? "ML" : b.name}</p>
-                          <p className="text-2xl font-semibold tabular-nums mt-1">{b.available}<span className="text-sm text-muted-foreground font-normal"> / {b.total}</span></p>
+                          <p className="mt-1 flex items-baseline gap-1.5"><span className="text-2xl font-semibold tabular-nums">{b.available}</span><span className="text-sm font-medium text-emerald-700">available</span></p>
                           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
-                            <div className={cn("h-full rounded-full bg-gradient-to-r", bar)} style={{ width: `${b.total ? Math.min(100, (Number(b.available) / Number(b.total)) * 100) : 0}%` }} />
+                            <div className={cn("h-full rounded-full bg-gradient-to-r", bar)} style={{ width: b.available > 0 ? "100%" : "0%" }} />
                           </div>
+                          <p className="text-xs text-muted-foreground mt-1">{b.used} used {b.period === "cycle" ? "this month" : "this year"}</p>
                           {b.pending > 0 && <p className="text-xs text-amber-600 mt-1">{b.pending} pending</p>}
                         </div>
                       );
