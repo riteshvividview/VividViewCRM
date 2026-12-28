@@ -231,7 +231,7 @@ export async function previewRun(
 
   const { data: employees, error } = await admin
     .from("hr_employees")
-    .select("id, employee_code, full_name, status, bank_account_number, salary_ctc, salary_basic, date_of_joining, date_of_exit, employment_type, time_type, wfh_cut_percent")
+    .select("id, employee_code, full_name, status, bank_account_number, salary_ctc, salary_basic, probation_salary_ctc, probation_salary_basic, probation_end_date, date_of_joining, date_of_exit, employment_type, time_type, wfh_cut_percent")
     .eq("workspace_id", workspaceId)
     .order("id");
   if (error) throw new Error(error.message);
@@ -269,6 +269,15 @@ export async function previewRun(
     historyById.set(e.id,previous);
     return true;
   });
+  // Probation pay: days in the cycle up to the probation end use the probation salary, the rest the normal one.
+  for (const e of emps) {
+    const pc = Number(e.probation_salary_ctc ?? 0);
+    if (!(pc > 0) || !e.probation_end_date || e.probation_end_date < cycle.from) continue;
+    const share = e.probation_end_date >= cycle.to ? 1 : daysIn(cycle.from, e.probation_end_date) / daysInMonth;
+    const pb = Number(e.probation_salary_basic ?? 0) > 0 ? Number(e.probation_salary_basic) : pc * Number(e.salary_basic ?? 0) / (Number(e.salary_ctc) || 1);
+    e.salary_ctc = Math.round(pc * share + Number(e.salary_ctc ?? 0) * (1 - share));
+    e.salary_basic = Math.round(pb * share + Number(e.salary_basic ?? 0) * (1 - share));
+  }
   const ids = emps.map((e) => e.id);
   if (ids.length === 0) throw new Error("No eligible employees for this cycle.");
 

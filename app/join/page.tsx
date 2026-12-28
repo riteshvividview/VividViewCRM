@@ -1,15 +1,16 @@
 "use client";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faAddressBook, faBuildingColumns, faCheck, faCircle, faCircleExclamation, faCloudArrowUp, faEnvelopeCircleCheck, faFileImage, faGraduationCap, faLock, faUser } from "@fortawesome/free-solid-svg-icons";
+import { faAddressBook, faAt, faBuildingColumns, faCheck, faCircle, faCircleExclamation, faCloudArrowUp, faEnvelopeCircleCheck, faFileImage, faGraduationCap, faLock, faUser } from "@fortawesome/free-solid-svg-icons";
 import { useEffect, useState } from "react";
-import { groups, validate, readAnswers, DOC_SLOTS, checkDocs } from "@/lib/hrms/intake";
+import { groups, validate, readAnswers, DOC_SLOTS, checkDocs, isWorkEmail, WORK_EMAIL_RULE } from "@/lib/hrms/intake";
 
 export default function Join() {
   const [token, setToken] = useState(""),
     [stage, setStage] = useState("loading"),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [sent, setSent] = useState(false);
+    [sent, setSent] = useState(false),
+    [workEmail, setWorkEmail] = useState("");
   async function post(action: string, key: string, data = new FormData()) {
     data.set("action", action);
     data.set("token", key);
@@ -35,11 +36,10 @@ export default function Join() {
     setError("");
     try {
       const data = new FormData();
+      const email = (form.elements.namedItem("email") as HTMLInputElement).value;
+      if (!isWorkEmail(email)) throw Error(WORK_EMAIL_RULE);
       if (action === "send") {
-        data.set(
-          "email",
-          (form.elements.namedItem("email") as HTMLInputElement).value,
-        );
+        data.set("email", email);
         await post(action, token, data);
         setSent(true);
       } else {
@@ -106,6 +106,27 @@ export default function Join() {
               run("submit", e.currentTarget);
             }}
           >
+            <section className={`${card} border-blue-200`}>
+              <h2 className="mb-2 flex items-center gap-3 text-lg font-semibold">
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-700 text-sm text-white"><FontAwesomeIcon icon={faAt} /></span>
+                <span><span className="mr-2 text-sm font-medium text-slate-400">Step 1</span>Create your work email first</span>
+              </h2>
+              <p className="text-sm leading-relaxed text-slate-600">
+                Your login is a <b>work email</b>, not your personal one. Create a new Google account just for work, with <b>vividview</b> in it, for example <b>rahul.thevividview@gmail.com</b>. If you were given a company address such as <b>rahul@thevividview.in</b>, use that.
+              </p>
+              <a href="https://accounts.google.com/signup" target="_blank" rel="noopener noreferrer"
+                className="mt-3 inline-flex items-center gap-2 rounded-lg border border-blue-700 px-3 py-2 text-sm font-semibold text-blue-700 transition hover:bg-blue-50">
+                Create a Google account
+              </a>
+              <label className="mt-5 grid gap-1.5 text-sm font-medium text-slate-700">
+                <span>Your work email<span className="text-red-600"> *</span></span>
+                <input type="email" name="email" required placeholder="name.thevividview@gmail.com" className={field}
+                  onChange={(e) => { setSent(false); setWorkEmail(e.target.value); }} />
+                {workEmail && !isWorkEmail(workEmail) && (
+                  <span className="text-xs font-normal text-red-600">It must contain &quot;vividview&quot;. Personal emails are not allowed.</span>
+                )}
+              </label>
+            </section>
             {groups.map(([title, fields], i) => (
               <section key={title} className={card}>
                 <h2 className="mb-5 flex items-center gap-3 text-lg font-semibold">
@@ -170,12 +191,11 @@ export default function Join() {
                   <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-sm text-blue-700"><FontAwesomeIcon icon={faEnvelopeCircleCheck} /></span>
                   Verify your email
                 </h2>
-                <p className="mt-2 text-sm text-slate-500">This becomes your Vivid View login. After approval you set your password with Forgot password on the login page.</p>
+                <p className="mt-2 text-sm text-slate-500">We send a code to your work email from step 1. It becomes your Vivid View login.</p>
               </div>
               <label className="grid gap-1.5 text-sm font-medium text-slate-700">
-                <span>Email for your login<span className="text-red-600"> *</span></span>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <input type="email" name="email" required className={field} onChange={() => setSent(false)} />
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <span className="min-w-0 flex-1 break-all rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 font-normal text-slate-600">{workEmail || "Enter your work email in step 1"}</span>
                   <button
                     type="button"
                     disabled={busy}

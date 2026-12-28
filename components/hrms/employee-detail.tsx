@@ -1,4 +1,5 @@
 "use client";
+import { noticeDays } from "@/lib/hrms/notice";
 import { AttendanceFix } from "@/components/hrms/attendance-fix";
 import { DepartureDialog } from "@/components/hrms/departure-dialog";
 
@@ -73,6 +74,7 @@ interface EmployeeDetail {
   current_address: string | null;
   permanent_address: string | null;
   notice_period_days: number | null;
+  probation_notice_days?: number | null;
   manager: { id: string; employee_code: string; profiles: { full_name: string } | null } | null;
   hr_departments: { id: string; name: string } | null;
   profiles: { full_name: string; avatar_url: string | null } | null;
@@ -457,7 +459,7 @@ export function EmployeeDetail({ id }: { id: string }) {
                   ["Work Location", employee.work_location],
                   ["Date of Joining", fmtDate(employee.date_of_joining)],
                   ["Probation End", fmtDate(employee.probation_end_date)],
-                  ["Notice Period", employee.notice_period_days ? `${employee.notice_period_days} days` : "—"],
+                  ["Notice Period", `${noticeDays(employee).days} days${noticeDays(employee).inProbation ? " (in probation)" : ""}`],
                   ["Status", employee.status.replace("_", " ")],
                 ].map(([label, value]) => (
                   <div key={label} className="flex justify-between text-sm">

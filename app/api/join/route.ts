@@ -2,7 +2,7 @@ import { createHash, createHmac, randomInt } from "node:crypto";
 import { adminClient } from "../hrms/attendance/_lib/helpers";
 import { sendEmail } from "@/lib/brevo/client";
 import { isEmail, normEmail } from "@/lib/auth/server";
-import { readAnswers, validate, DOC_SLOTS, checkDocs } from "@/lib/hrms/intake";
+import { readAnswers, validate, DOC_SLOTS, checkDocs, isWorkEmail, WORK_EMAIL_RULE } from "@/lib/hrms/intake";
 import { notifyUsers } from "@/app/api/tasks/_lib/notify";
 
 function reply(error = "", status = 400) {
@@ -41,6 +41,7 @@ export async function POST(request: Request) {
     const email = normEmail(form.get("email"));
     if (!isEmail(email) || /[\x00-\x1f,;<>]/.test(email))
       return reply("Enter a valid email address.");
+    if (!isWorkEmail(email)) return reply(WORK_EMAIL_RULE);
     const digest = (code: string) =>
       createHmac("sha256", process.env.SUPABASE_SERVICE_ROLE_KEY!)
         .update(JSON.stringify([token, email, code]))

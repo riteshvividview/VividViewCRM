@@ -1,6 +1,7 @@
 "use client";
 
 import { IntakeQueue, Review, type Submission } from "@/components/hrms/intake";
+import { DesignationSelect } from "@/components/hrms/designation-select";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -28,6 +29,9 @@ const EMPTY = {
   date_of_joining: new Date().toISOString().split("T")[0],
   salary_ctc: "",
   salary_basic: "",
+  probation_end_date: "",
+  probation_salary_ctc: "",
+  probation_salary_basic: "",
   status: "active",
   reporting_manager_id: "",
   work_location: "office",
@@ -177,7 +181,7 @@ export default function NewEmployeePage() {
             </div>
             <div>
               <Label>Designation *</Label>
-              <Input placeholder="Software Engineer" value={form.designation} onChange={(e) => set("designation", e.target.value)} />
+              <DesignationSelect value={form.designation} onChange={(v) => set("designation", v)} />
             </div>
             <div>
               <Label>Department</Label>
@@ -228,6 +232,11 @@ export default function NewEmployeePage() {
               <Input type="date" value={form.date_of_joining} onChange={(e) => set("date_of_joining", e.target.value)} />
             </div>
             <div>
+              <Label>Probation ends</Label>
+              <Input type="date" value={form.probation_end_date} onChange={(e) => set("probation_end_date", e.target.value)} />
+              <p className="text-xs text-muted-foreground mt-1">Notice period is 7 days until then, 30 days after</p>
+            </div>
+            <div>
               <Label>Status</Label>
               <Select value={form.status} onValueChange={(v) => set("status", v)}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
@@ -253,6 +262,14 @@ export default function NewEmployeePage() {
             <div>
               <Label>Annual Basic (₹)</Label>
               <Input type="number" placeholder="Optional — defaults to 50% of CTC" value={form.salary_basic} onChange={(e) => set("salary_basic", e.target.value)} />
+            </div>
+            <div>
+              <Label>Annual CTC in probation (₹)</Label>
+              <Input type="number" placeholder="Empty = same as above" value={form.probation_salary_ctc} onChange={(e) => set("probation_salary_ctc", e.target.value)} />
+            </div>
+            <div>
+              <Label>Annual Basic in probation (₹)</Label>
+              <Input type="number" placeholder="Optional" value={form.probation_salary_basic} onChange={(e) => set("probation_salary_basic", e.target.value)} />
             </div>
           </div>
         </div>

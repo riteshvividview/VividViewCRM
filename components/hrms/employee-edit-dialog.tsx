@@ -11,22 +11,25 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { useHrOptions, type Option } from "./use-hr-options";
+import { DesignationSelect } from "./designation-select";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Employee = Record<string, any>;
 
-type FieldType = "text" | "number" | "date" | "email" | "tel" | "textarea" | "select" | "department" | "employee";
-interface Field { name: string; label: string; type?: FieldType; options?: Option[]; wide?: boolean }
+type FieldType = "text" | "number" | "date" | "email" | "tel" | "textarea" | "select" | "department" | "employee" | "designation" | "heading";
+interface Field { name: string; label: string; type?: FieldType; options?: Option[]; wide?: boolean; hint?: string }
 
 const opt = (...vals: string[]) => vals.map((v) => ({ value: v, label: v.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()) }));
 
 const SECTIONS: { title: string; fields: Field[] }[] = [
   {
-    title: "Job",
+    // Everything the CEO sets. The other tabs come from the employee's onboarding form.
+    title: "Job & pay",
     fields: [
+      { name: "_job", label: "Role", type: "heading" },
       { name: "employee_code", label: "Employee code" },
       { name: "attendance_number", label: "Scanner ID (on the fingerprint scanner)" },
-      { name: "designation", label: "Designation" },
+      { name: "designation", label: "Designation", type: "designation" },
       { name: "department_id", label: "Department", type: "department" },
       { name: "reporting_manager_id", label: "Reporting manager", type: "employee" },
       { name: "employment_type", label: "Employment type", type: "select", options: opt("full_time", "part_time", "contract", "intern", "freelancer") },
@@ -35,7 +38,16 @@ const SECTIONS: { title: string; fields: Field[] }[] = [
       { name: "location_exempt", label: "Location checks", type: "select", options: [{ value: "false", label: "Checked during working hours (when switched on)" }, { value: "true", label: "Never checked" }] },
       { name: "date_of_joining", label: "Date of joining", type: "date" },
       { name: "probation_end_date", label: "Probation ends", type: "date" },
-      { name: "notice_period_days", label: "Notice period (days)", type: "number" },
+      { name: "_notice", label: "Notice period", type: "heading" },
+      { name: "probation_notice_days", label: "During probation (days)", type: "number", hint: "Usually 7" },
+      { name: "notice_period_days", label: "After probation (days)", type: "number", hint: "Usually 30" },
+      { name: "_pay", label: "Salary after probation (annual ₹)", type: "heading" },
+      { name: "salary_ctc", label: "CTC", type: "number" },
+      { name: "salary_basic", label: "Basic", type: "number" },
+      { name: "_ppay", label: "Salary during probation (annual ₹)", type: "heading" },
+      { name: "probation_salary_ctc", label: "CTC in probation", type: "number", hint: "Leave empty if the same as above" },
+      { name: "probation_salary_basic", label: "Basic in probation", type: "number" },
+      { name: "wfh_cut_percent", label: "Work from home pay cut % (empty = company setting, 0 = no cut)", type: "number", wide: true },
     ],
   },
   {
@@ -49,14 +61,6 @@ const SECTIONS: { title: string; fields: Field[] }[] = [
       { name: "marital_status", label: "Marital status", type: "select", options: opt("single", "married", "divorced", "widowed") },
       { name: "current_address", label: "Current address", type: "textarea", wide: true },
       { name: "permanent_address", label: "Permanent address", type: "textarea", wide: true },
-    ],
-  },
-  {
-    title: "Compensation",
-    fields: [
-      { name: "salary_ctc", label: "CTC (annual ₹)", type: "number" },
-      { name: "salary_basic", label: "Basic (annual ₹)", type: "number" },
-      { name: "wfh_cut_percent", label: "Work from home pay cut % (empty = company setting, 0 = no cut)", type: "number" },
     ],
   },
   {
@@ -80,7 +84,7 @@ const SECTIONS: { title: string; fields: Field[] }[] = [
   },
 ];
 
-const ALL_FIELDS = SECTIONS.flatMap((s) => s.fields);
+const ALL_FIELDS = SECTIONS.flatMap((s) => s.fields).filter((f) => f.type !== "heading");
 const selectClass = "flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring";
 
 interface Props {
@@ -128,6 +132,7 @@ export function EmployeeEditDialog({ employee, open, onOpenChange, onSaved }: Pr
   function input(f: Field) {
     const value = form[f.name] ?? "";
     const set = (v: string) => setForm((s) => ({ ...s, [f.name]: v }));
+    if (f.type === "designation") return <DesignationSelect value={value} onChange={set} />;
     if (f.type === "textarea") return <Textarea rows={2} value={value} onChange={(e) => set(e.target.value)} />;
     if (f.type === "select" || f.type === "department" || f.type === "employee") {
       const options = f.type === "department" ? departments
@@ -141,6 +146,16 @@ export function EmployeeEditDialog({ employee, open, onOpenChange, onSaved }: Pr
       );
     }
     return <Input type={f.type ?? "text"} value={value} onChange={(e) => set(e.target.value)} />;
+  }
+
+  // Which notice period applies today, from the joining and probation dates.
+  function noticeNow() {
+    const end = form.probation_end_date, today = new Date().toISOString().slice(0, 10);
+    const inProbation = !!end && today <= end;
+    const days = inProbation ? form.probation_notice_days || 7 : form.notice_period_days || 30;
+    const nice = end ? new Date(end + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
+    return inProbation ? `Today: ${days} days, in probation until ${nice}. Changes to ${form.notice_period_days || 30} days after that.`
+      : `Today: ${days} days${end ? `, probation ended ${nice}` : ""}.`;
   }
 
   const current = SECTIONS.find((s) => s.title === section)!;
@@ -159,10 +174,16 @@ export function EmployeeEditDialog({ employee, open, onOpenChange, onSaved }: Pr
           ))}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 py-2">
-          {current.fields.map((f) => (
+          {current.fields.map((f) => f.type === "heading" ? (
+            <div key={f.name} className="sm:col-span-2 pt-2 first:pt-0">
+              <p className="text-xs font-semibold uppercase tracking-wide text-foreground">{f.label}</p>
+              {f.name === "_notice" && <p className="text-xs text-muted-foreground mt-0.5">{noticeNow()}</p>}
+            </div>
+          ) : (
             <div key={f.name} className={cn("grid gap-1.5", f.wide && "sm:col-span-2")}>
               <Label className="text-xs text-muted-foreground font-normal">{f.label}</Label>
               {input(f)}
+              {f.hint && <p className="text-[11px] text-muted-foreground">{f.hint}</p>}
             </div>
           ))}
         </div>

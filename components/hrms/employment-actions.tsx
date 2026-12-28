@@ -1,4 +1,5 @@
 "use client";
+import { noticeDays } from "@/lib/hrms/notice";
 import { saveWithPayrollWarning } from "./payroll-warning";
 import { DepartureDialog, type Departure } from "@/components/hrms/departure-dialog";
 import { profileLink } from "./employee-scope";
@@ -25,7 +26,7 @@ interface Summary {
   payouts: { amount: number }[];
   slip?: { net_salary: number; status: string; period_to: string };
 }
-type Employee = { id: string; status: string; date_of_exit: string | null; notice_period_days?: number | null };
+type Employee = { id: string; status: string; date_of_exit: string | null; notice_period_days?: number | null; probation_notice_days?: number | null; probation_end_date?: string | null };
 
 export function EmploymentActions({ employee: e, reload }: { employee: Employee; reload: () => Promise<void> }) {
   const [correction, setCorrection] = useState<Exit>();
@@ -107,7 +108,7 @@ export function EmploymentActions({ employee: e, reload }: { employee: Employee;
       </div>
       <p>
         Login access is managed separately in User Management. Notice period:{" "}
-        {e.notice_period_days ?? "Unspecified"} days.
+        {noticeDays(e).days} days{noticeDays(e).inProbation ? " (in probation)" : ""}.
       </p>
       {left && !open && (
         <p>

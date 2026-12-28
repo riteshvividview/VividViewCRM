@@ -195,6 +195,15 @@ export async function POST(req: Request) {
     job: fields,
   });
   if (response.data) {
+    // Probation end and probation pay are set right after the approval function creates the employee.
+    const pc = Number(job.probation_salary_ctc), pb = Number(job.probation_salary_basic);
+    const extra = {
+      probation_end_date: /^\d{4}-\d\d-\d\d$/.test(job.probation_end_date ?? "") ? job.probation_end_date : null,
+      probation_salary_ctc: pc > 0 ? pc : null,
+      probation_salary_basic: pb > 0 && pb <= (pc || Infinity) ? pb : null,
+    };
+    if (extra.probation_end_date || extra.probation_salary_ctc)
+      await db.from("hr_employees").update(extra).eq("id", response.data as string).eq("workspace_id", ws);
     // The approval function adds two review tasks; add any standard onboarding tasks still missing.
     const eid = response.data as string;
     const { data: have } = await db.from("hr_checklist_items").select("title").eq("employee_id", eid).eq("kind", "onboarding");

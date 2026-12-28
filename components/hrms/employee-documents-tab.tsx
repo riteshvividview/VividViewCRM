@@ -1,6 +1,6 @@
 "use client";
 
-import { IntakeDocuments } from "./intake";
+import { DOC_SLOTS } from "@/lib/hrms/intake";
 import { useEffect, useState, useCallback, useRef } from "react";
 import {
   FileText, Image as ImageIcon, File, Upload, Download, Trash2,
@@ -24,8 +24,10 @@ interface DocumentEntry {
   created_at: string;
 }
 
+/** PAN and Aadhaar, front and back: the same four slots as the onboarding form. */
+const ID_SLOTS: readonly string[] = DOC_SLOTS;
 const DOCUMENT_TYPES = [
-  "Aadhaar Card", "PAN Card", "Passport", "Resume/CV", "Offer Letter",
+  "Passport", "Resume/CV", "Offer Letter",
   "Education Certificate", "Experience Letter", "Bank Proof", "Other",
 ];
 
@@ -67,6 +69,23 @@ export function EmployeeDocumentsTab({
   const [docName, setDocName] = useState("");
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [fromForm, setFromForm] = useState<Record<string, string>>({});
+
+  // Files the person uploaded on the onboarding form (kept with their submission).
+  useEffect(() => {
+    if (viewerRole !== "super_admin") return;
+    let live = true;
+    fetch("/api/hrms/intake?employee=" + employeeId, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : {}) as Promise<{ documents?: Record<string, string> }>)
+      .then((row) => { if (live) setFromForm(row.documents || {}); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [employeeId, viewerRole]);
+
+  async function openFormFile(src: string) {
+    const blob = await (await fetch(src)).blob();
+    window.open(URL.createObjectURL(blob), "_blank", "noopener,noreferrer");
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -86,7 +105,7 @@ export function EmployeeDocumentsTab({
 
   useEffect(() => { load(); }, [load]);
 
-  async function handleFileSelected(file: File) {
+  async function handleFileSelected(file: File, type = docType, name = docName.trim()) {
     if (!ALLOWED_TYPES.includes(file.type)) {
       toast.error("Only PDF, JPEG, PNG, or WEBP files are allowed");
       return;
@@ -108,8 +127,8 @@ export function EmployeeDocumentsTab({
       const { error: insErr } = await supabase.from("hr_employee_documents").insert({
         workspace_id: workspaceId,
         employee_id: employeeId,
-        document_type: docType,
-        document_name: docName.trim() || file.name,
+        document_type: type,
+        document_name: name || file.name,
         file_path: path,
         file_size: file.size,
         uploaded_by: user?.id ?? null,
@@ -147,6 +166,8 @@ export function EmployeeDocumentsTab({
     await load();
   }
 
+  const others = documents.filter((d) => !ID_SLOTS.includes(d.document_type));
+
   if (loading) {
     return (
       <div className="space-y-3">
@@ -159,7 +180,45 @@ export function EmployeeDocumentsTab({
 
   return (
     <div className="space-y-5">
-      {viewerRole === "super_admin" && <IntakeDocuments employee={employeeId} />}
+      {/* ── Identity documents: same slots as the onboarding form ─────── */}
+      <div className="bg-white rounded-xl border border-gray-100 p-5">
+        <h3 className="font-semibold text-gray-900 mb-1 flex items-center gap-2">
+          <FileText className="h-4 w-4 text-indigo-500" />PAN and Aadhaar
+        </h3>
+        <p className="text-xs text-gray-400 mb-4">Front and back, as on the onboarding form. A PDF in the front slot can hold both sides.</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {ID_SLOTS.map((slot) => {
+            const doc = documents.find((d) => d.document_type === slot);
+            const form = fromForm[slot];
+            return (
+              <div key={slot} className="rounded-lg border border-dashed border-gray-200 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-medium text-gray-900">{slot}</p>
+                  {doc ? <span className="text-[11px] text-green-700">Uploaded {fmtDate(doc.created_at)}</span>
+                    : form ? <span className="text-[11px] text-blue-700">From onboarding form</span>
+                    : <span className="text-[11px] text-gray-400">Missing</span>}
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  {doc && (
+                    <>
+                      <Button size="sm" variant="outline" className="h-7" onClick={() => handleView(doc)}><Download className="h-3.5 w-3.5 mr-1" />View</Button>
+                      {isHR && <Button size="icon" variant="ghost" className="h-7 w-7 text-red-500 hover:text-red-600" onClick={() => handleDelete(doc)}><Trash2 className="h-3.5 w-3.5" /></Button>}
+                    </>
+                  )}
+                  {!doc && form && <Button size="sm" variant="outline" className="h-7" onClick={() => openFormFile(form)}><Download className="h-3.5 w-3.5 mr-1" />View</Button>}
+                  {isHR && (
+                    <label className="cursor-pointer text-xs font-medium text-indigo-700 hover:underline">
+                      {doc || form ? "Replace" : "Upload"}
+                      <input type="file" className="hidden" accept="application/pdf,image/jpeg,image/png,image/webp" disabled={uploading}
+                        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) handleFileSelected(f, slot, slot); }} />
+                    </label>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
 
       {/* ── Upload ─────────────────────────────────────────────────────── */}
       {isHR && (
@@ -179,7 +238,7 @@ export function EmployeeDocumentsTab({
             </div>
             <div>
               <Label>Display Name (optional)</Label>
-              <Input placeholder="e.g. Aadhaar - front side" value={docName} onChange={(e) => setDocName(e.target.value)} />
+              <Input placeholder="e.g. Degree certificate" value={docName} onChange={(e) => setDocName(e.target.value)} />
             </div>
           </div>
           <div className="mt-3">
@@ -199,14 +258,14 @@ export function EmployeeDocumentsTab({
       {/* ── Document list ─────────────────────────────────────────────── */}
       <div className="bg-white rounded-xl border border-gray-100 p-5">
         <h3 className="font-semibold text-gray-900 mb-4 flex items-center gap-2">
-          <FileText className="h-4 w-4 text-indigo-500" />Documents
+          <FileText className="h-4 w-4 text-indigo-500" />Other documents
         </h3>
 
-        {documents.length === 0 ? (
+        {others.length === 0 ? (
           <p className="text-sm text-gray-400 text-center py-6">No documents uploaded yet.</p>
         ) : (
           <div className="space-y-2">
-            {documents.map((doc) => (
+            {others.map((doc) => (
               <div key={doc.id} className="flex items-center justify-between gap-3 p-3 rounded-lg border border-gray-100">
                 <div className="flex items-center gap-3 min-w-0">
                   {fileIcon(doc.file_path)}

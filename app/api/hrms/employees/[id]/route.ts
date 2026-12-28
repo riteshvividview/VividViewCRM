@@ -29,7 +29,8 @@ const EMPLOYEE_SELECT =
 
 const EDITABLE_FIELDS = [
   "employee_code", "attendance_number", "designation", "department_id", "reporting_manager_id", "employment_type", "time_type", "location_exempt",
-  "date_of_joining", "probation_end_date", "work_location", "notice_period_days",
+  "date_of_joining", "probation_end_date", "work_location", "notice_period_days", "probation_notice_days",
+  "probation_salary_ctc", "probation_salary_basic",
   "date_of_birth", "gender", "phone", "personal_email", "blood_group", "marital_status",
   "current_address", "permanent_address",
   "salary_ctc", "salary_basic", "wfh_cut_percent", "pan_number", "aadhaar_number", "uan_number",
@@ -44,7 +45,9 @@ const SELF_FILL: Record<string, { label: string; ok: RegExp }> = {
   bank_ifsc: { label: "IFSC code", ok: /^[A-Z]{4}0[A-Z0-9]{6}$/ },
   bank_account_number: { label: "account number", ok: /^\d{8,18}$/ },
 };
-const NUMERIC_FIELDS = new Set(["salary_ctc", "salary_basic", "notice_period_days"]);
+const NUMERIC_FIELDS = new Set(["salary_ctc", "salary_basic", "notice_period_days", "probation_notice_days", "probation_salary_ctc", "probation_salary_basic"]);
+/** Numbers where empty means "not set" rather than 0. */
+const OPTIONAL_NUMBERS = new Set(["probation_notice_days", "probation_salary_ctc", "probation_salary_basic"]);
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -116,7 +119,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   for (const key of EDITABLE_FIELDS) {
     if (!(key in body)) continue;
     const raw = body[key];
-    if (raw === "" || raw === undefined || raw === null) update[key] = NUMERIC_FIELDS.has(key) ? 0 : null;
+    if (raw === "" || raw === undefined || raw === null) update[key] = NUMERIC_FIELDS.has(key) && !OPTIONAL_NUMBERS.has(key) ? 0 : null;
     else update[key] = NUMERIC_FIELDS.has(key) ? Number(raw) : typeof raw === "string" ? raw.trim() : raw;
   }
   if (Object.keys(update).length === 0) return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
@@ -129,17 +132,21 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     return NextResponse.json({ error: "An employee cannot report to themselves" }, { status: 400 });
   }
   for (const key of NUMERIC_FIELDS) {
-    if (key in update && (!Number.isFinite(update[key]) || Number(update[key]) < 0)) {
+    if (key in update && update[key] !== null && (!Number.isFinite(update[key]) || Number(update[key]) < 0)) {
       return NextResponse.json({ error: `Invalid ${key.replace(/_/g, " ")}` }, { status: 400 });
     }
   }
+  if (update.probation_salary_basic != null && update.probation_salary_ctc != null && Number(update.probation_salary_basic) > Number(update.probation_salary_ctc))
+    return NextResponse.json({ error: "Basic in probation can't be more than CTC in probation" }, { status: 400 });
+  if (update.salary_basic != null && update.salary_ctc != null && Number(update.salary_basic) > Number(update.salary_ctc))
+    return NextResponse.json({ error: "Basic can't be more than CTC" }, { status: 400 });
   if (update.employee_code === null) return NextResponse.json({ error: "Employee code is required" }, { status: 400 });
 
   const admin = adminClient();
   const changes:Record<string,{before:number;after:number}>={};
-  const payFields=["salary_ctc","salary_basic"].filter(key=>key in update);
+  const payFields=["salary_ctc","salary_basic","probation_salary_ctc","probation_salary_basic"].filter(key=>key in update);
   if(payFields.length){
-    const {data:prior,error:readError}=await admin.from("hr_employees").select("salary_ctc,salary_basic")
+    const {data:prior,error:readError}=await admin.from("hr_employees").select("salary_ctc,salary_basic,probation_salary_ctc,probation_salary_basic")
       .eq("id",id).eq("workspace_id",ctx.workspaceId).maybeSingle();
     if(readError || !prior) return NextResponse.json({error:"Could not verify previous salary"},{status:409});
     for(const key of payFields){

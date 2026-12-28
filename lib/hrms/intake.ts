@@ -116,3 +116,7 @@ export function checkDocs(kinds: Record<string, string>): string {
   }
   return "";
 }
+
+/** Work email only: "vividview" must appear in it, e.g. rahul@thevividview.in or rahul.thevividview@gmail.com. */
+export const isWorkEmail = (email: string) => /vivid[._-]?view/i.test(email.trim());
+export const WORK_EMAIL_RULE = 'Use your Vivid View work email. It must contain "vividview", for example rahul@thevividview.in or rahul.thevividview@gmail.com.';
