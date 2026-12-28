@@ -2,7 +2,8 @@
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faAddressBook, faAt, faBuildingColumns, faCheck, faCircle, faCircleExclamation, faCloudArrowUp, faEnvelopeCircleCheck, faFileImage, faGraduationCap, faLock, faUser } from "@fortawesome/free-solid-svg-icons";
 import { useEffect, useState } from "react";
-import { groups, validate, readAnswers, DOC_SLOTS, checkDocs, isWorkEmail, WORK_EMAIL_RULE } from "@/lib/hrms/intake";
+import { groups, validate, readAnswers, DOC_SLOTS, checkDocs, isWorkEmail, WORK_EMAIL_RULE, DOC_TYPES, DOC_MAX_BYTES } from "@/lib/hrms/intake";
+import { createClient } from "@/lib/supabase/client";
 
 const HINTS: Record<string, string> = {
   full_name: "As printed on your PAN card", phone: "98765 43210", current_address: "House no, street, area, city, PIN",
@@ -13,6 +14,9 @@ const HINTS: Record<string, string> = {
 const AUTOFILL: Record<string, string> = { full_name: "name", phone: "tel", date_of_birth: "bday", current_address: "street-address" };
 const UPPER = new Set(["pan_number", "bank_ifsc"]);
 const today = new Date().toISOString().slice(0, 10);
+type Doc = { name: string; type: string; status: "uploading" | "done" | "error"; path?: string; note?: string };
+// Some phones leave the file type empty: work it out from the name.
+const TYPE_BY_EXT: Record<string, string> = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heic: "image/heic", heif: "image/heif" };
 
 export default function Join() {
   const [token, setToken] = useState(""),
@@ -22,7 +26,28 @@ export default function Join() {
     [sent, setSent] = useState(false),
     [workEmail, setWorkEmail] = useState(""),
     [wait, setWait] = useState(0),
-    [files, setFiles] = useState<Record<string, string>>({});
+    [files, setFiles] = useState<Record<string, Doc>>({});
+  const uploading = Object.values(files).some((d) => d.status === "uploading");
+  // Each document uploads as soon as it is chosen, straight to private storage.
+  async function upload(slot: string, f: File) {
+    const type = f.type || TYPE_BY_EXT[f.name.split(".").pop()?.toLowerCase() ?? ""] || "";
+    const set = (d: Doc) => setFiles((m) => ({ ...m, [slot]: d }));
+    if (!DOC_TYPES[type]) { set({ name: f.name, type, status: "error", note: "Upload a PDF or a photo (JPEG, PNG, WEBP or HEIC)." }); return; }
+    if (f.size > DOC_MAX_BYTES) { set({ name: f.name, type, status: "error", note: "This file is over 25 MB. Please choose a smaller one." }); return; }
+    set({ name: f.name, type, status: "uploading" });
+    try {
+      const data = new FormData();
+      data.set("action", "upload"); data.set("token", token); data.set("slot", slot); data.set("type", type); data.set("size", String(f.size));
+      const res = await fetch("/api/join", { method: "POST", body: data, credentials: "omit" });
+      const json = await res.json();
+      if (!res.ok) throw Error(json.error);
+      const { error: e } = await createClient().storage.from("hr-documents").uploadToSignedUrl(json.path, json.token, f, { contentType: type, upsert: true });
+      if (e) throw Error("The upload did not finish. Please choose the file again.");
+      set({ name: f.name, type, status: "done", path: json.path });
+    } catch (err) {
+      set({ name: f.name, type, status: "error", note: (err as Error).message || "The upload did not finish. Please choose the file again." });
+    }
+  }
   // A new code can be sent once a minute: count down, then allow Resend.
   useEffect(() => {
     if (wait <= 0) return;
@@ -63,10 +88,11 @@ export default function Join() {
         setWait(60);
       } else {
         const all = new FormData(form);
+        if (uploading) throw Error("Wait for your documents to finish uploading.");
         const kinds: Record<string, string> = {};
         for (const k of DOC_SLOTS) {
-          const f = all.get(k);
-          if (f instanceof File && f.size) kinds[k] = f.type;
+          const d = files[k];
+          if (d?.status === "done" && d.path) { kinds[k] = d.type; all.set("doc:" + k, d.path); }
         }
         const issue = validate(readAnswers(all)) || checkDocs(kinds);
         if (issue) throw Error(issue);
@@ -176,7 +202,7 @@ export default function Join() {
                           maxLength={k === "aadhaar_number" ? 14 : k === "pan_number" ? 10 : k === "bank_ifsc" ? 11 : k.includes("address") ? 500 : 120}
                           placeholder={HINTS[k]}
                           autoComplete={AUTOFILL[k] ?? "off"}
-                          max={type === "date" ? today : undefined}
+                          max={type === "date" && k !== "end_date" ? today : undefined}
                           onInput={UPPER.has(k) ? (e) => { const t = e.currentTarget; t.value = t.value.toUpperCase(); } : undefined}
                           className={`${field} ${UPPER.has(k) ? "uppercase tracking-wide" : ""}`}
                         />
@@ -198,23 +224,28 @@ export default function Join() {
                 Supporting documents
               </h2>
               <p className="mb-5 text-sm text-slate-500">
-                Upload your PAN card and full Aadhaar card. Images (PNG or JPEG) need both front and back. A PDF can hold both sides in one file, so the back slot is then optional. Up to 1 MB per file.
+                Upload your PAN card and full Aadhaar card. Photos (JPEG, PNG or iPhone photos) need both front and back. A PDF can hold both sides in one file, so the back slot is then optional. Any size up to 25 MB.
               </p>
               <div className="grid gap-4 sm:grid-cols-2">
-                {DOC_SLOTS.map((k) => (
-                  <label key={k} className={`grid cursor-pointer gap-2 rounded-xl border-2 border-dashed p-4 text-sm font-medium text-slate-700 transition hover:border-blue-400 hover:bg-blue-50/50 ${files[k] ? "border-green-400 bg-green-50/60" : "border-slate-300 bg-slate-50"}`}>
-                    <span className="flex items-center gap-2">
-                      <FontAwesomeIcon icon={files[k] ? faCheck : faCloudArrowUp} className={files[k] ? "text-green-600" : "text-blue-600"} />{k}
-                    </span>
-                    <input type="file" name={k} accept="application/pdf,image/jpeg,image/png"
-                      onChange={(e) => {
-                        const f = e.currentTarget.files?.[0];
-                        if (f && f.size > 1000000) { setError(`${k}: the file is over 1 MB. Use a smaller photo or PDF.`); e.currentTarget.value = ""; }
-                        setFiles((m) => ({ ...m, [k]: f && f.size <= 1000000 ? f.name : "" }));
-                      }}
-                      className="w-full min-w-0 text-xs text-slate-500 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-blue-700 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white" />
-                  </label>
-                ))}
+                {DOC_SLOTS.map((k) => {
+                  const d = files[k];
+                  const tone = d?.status === "done" ? "border-green-400 bg-green-50/60" : d?.status === "error" ? "border-red-300 bg-red-50/60" : "border-slate-300 bg-slate-50";
+                  return (
+                    <label key={k} className={`grid cursor-pointer gap-2 rounded-xl border-2 border-dashed p-4 text-sm font-medium text-slate-700 transition hover:border-blue-400 hover:bg-blue-50/50 ${tone}`}>
+                      <span className="flex items-center gap-2">
+                        <FontAwesomeIcon icon={d?.status === "done" ? faCheck : d?.status === "error" ? faCircleExclamation : faCloudArrowUp}
+                          className={d?.status === "done" ? "text-green-600" : d?.status === "error" ? "text-red-600" : "text-blue-600"} />{k}
+                        <span className={`ml-auto text-xs font-normal ${d?.status === "error" ? "text-red-600" : d?.status === "done" ? "text-green-700" : "text-slate-500"}`}>
+                          {d?.status === "uploading" ? "Uploading…" : d?.status === "done" ? "Uploaded" : d?.status === "error" ? "Not uploaded" : ""}
+                        </span>
+                      </span>
+                      <input type="file" accept="application/pdf,image/*" disabled={busy}
+                        onChange={(e) => { const f = e.currentTarget.files?.[0]; if (f) upload(k, f); }}
+                        className="w-full min-w-0 text-xs text-slate-500 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-blue-700 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white" />
+                      {d?.note && <span className="text-xs font-normal text-red-600">{d.note}</span>}
+                    </label>
+                  );
+                })}
               </div>
             </section>
             <section className={`${card} space-y-5`}>
@@ -256,7 +287,7 @@ export default function Join() {
               )}
               <button
                 className="w-full rounded-xl bg-blue-700 p-3.5 font-semibold text-white shadow-md transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={!sent || busy}
+                disabled={!sent || busy || uploading}
               >
                 {busy ? "Please wait…" : "Submit for review"}
               </button>

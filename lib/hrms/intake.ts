@@ -50,7 +50,7 @@ export const groups: [string, Field[]][] = [
       ["company_name", "Most recent employer (if any)", "text", true],
       ["previous_role", "Previous designation", "text", true],
       ["start_date", "Employment start", "date", true],
-      ["end_date", "Employment end", "date", true],
+      ["end_date", "Last working day (can be in the next few weeks)", "date", true],
     ],
   ],
 ];
@@ -71,7 +71,8 @@ export function validate(a: Answers) {
           isNaN(Date.parse(v)) ||
           new Date(v).toISOString().slice(0, 10) !== v ||
           v < "1900-01-01" ||
-          Date.parse(v) > Date.now())
+          // The last working day at a previous job can still be ahead (serving notice), up to a year.
+          Date.parse(v) > Date.now() + (k === "end_date" ? 366 * 86400000 : 0))
       )
         return "Check " + label;
     }
@@ -119,3 +120,21 @@ export function checkDocs(kinds: Record<string, string>): string {
 /** Work email only: "vividview" must appear in it, e.g. rahul@thevividview.in or rahul.thevividview@gmail.com. */
 export const isWorkEmail = (email: string) => /vivid[._-]?view/i.test(email.trim());
 export const WORK_EMAIL_RULE = 'Use your Vivid View work email. It must contain "vividview", for example rahul@thevividview.in or rahul.thevividview@gmail.com.';
+
+/** File types accepted for identity documents, and the most a file can be (it goes straight to storage). */
+export const DOC_TYPES: Record<string, string> = {
+  "application/pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "image/heif": "heif",
+};
+export const DOC_MAX_BYTES = 25 * 1024 * 1024;
+/** File type from its first bytes, so a renamed file can't pass as another type. */
+export function sniffType(b: Uint8Array): string | null {
+  const ascii = (from: number, to: number) => String.fromCharCode(...b.subarray(from, to));
+  if (b[0] === 0x89 && ascii(1, 4) === "PNG") return "image/png";
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (ascii(0, 5) === "%PDF-") return "application/pdf";
+  if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "image/webp";
+  if (ascii(4, 8) === "ftyp") { const brand = ascii(8, 12); if (/^(heic|heix|hevc|heim|heis)$/.test(brand)) return "image/heic"; if (/^(mif1|msf1|heif)$/.test(brand)) return "image/heif"; }
+  return null;
+}
+/** Slot name as a file name: "PAN front" -> "pan-front". */
+export const slotFile = (slot: string) => slot.toLowerCase().replace(/\s+/g, "-");

@@ -83,6 +83,7 @@ export function EmployeeDocumentsTab({
   }, [employeeId, viewerRole]);
 
   async function openFormFile(src: string) {
+    if (!src.startsWith("data:")) { window.open(src, "_blank", "noopener,noreferrer"); return; }
     const blob = await (await fetch(src)).blob();
     window.open(URL.createObjectURL(blob), "_blank", "noopener,noreferrer");
   }

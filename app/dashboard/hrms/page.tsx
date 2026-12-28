@@ -34,7 +34,7 @@ interface HomeData {
   leave_balances: { leave_type_id: string; name: string; code: string; total: number; used: number; pending: number; available: number; period?: "cycle" | "year" }[];
   my_leaves: { id: string; from_date: string; to_date: string; days_count: number; status: string; hr_leave_types: { name: string } | null }[];
   pending_approvals: number;
-  stats: null | { headcount: number; present_today: number; on_leave_today: number; new_this_month: number; open_tickets: number | null; pending_expenses: number; pending_exits: number; pending_corrections: number; pending_comp_offs: number };
+  stats: null | { headcount: number; present_today: number; on_leave_today: number; new_this_month: number; open_tickets: number | null; pending_expenses: number; pending_exits: number; pending_corrections: number; pending_comp_offs: number; pending_joiners?: number };
   setup: null | { label: string; desc: string; href: string; done: boolean }[];
 }
 interface Punch {
@@ -290,6 +290,7 @@ export default function HrmsHomePage() {
 
   const firstName = data.me?.name.split(" ")[0] ?? "there";
   const waiting: [string, number, string][] = data.stats ? ([
+    ["New joiners to review", data.stats.pending_joiners ?? 0, "/dashboard/hrms/employees/new"],
     ["Leave requests", data.pending_approvals, "/dashboard/hrms/leaves"],
     ["Attendance corrections", data.stats.pending_corrections, "/dashboard/hrms/attendance?tab=corrections"],
     ["Expense claims", data.stats.pending_expenses, "/dashboard/hrms/expenses"],

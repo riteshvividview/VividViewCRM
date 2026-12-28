@@ -125,7 +125,7 @@ export async function GET() {
   let setup = null;
   if (hr) {
     const count = (table: string) => admin.from(table).select("id", { count: "exact", head: true }).eq("workspace_id", ws);
-    const [present, tickets, expenses, exits, corrections, compOffs, types, shifts, departments, holidayCount, noSalary, features] = await Promise.all([
+    const [present, tickets, expenses, exits, corrections, compOffs, types, shifts, departments, holidayCount, noSalary, features, joiners] = await Promise.all([
       admin.from("hr_attendance").select("id", { count: "exact", head: true }).eq("workspace_id", ws).eq("date", today).in("status", ["present", "late", "half_day", "work_from_home"]),
       admin.from("hr_tickets").select("id", { count: "exact", head: true }).eq("workspace_id", ws).in("status", ["open", "in_progress"]),
       admin.from("hr_expense_claims").select("id", { count: "exact", head: true }).eq("workspace_id", ws).eq("status", "pending"),
@@ -135,6 +135,8 @@ export async function GET() {
       count("hr_leave_types"), count("hr_shifts"), count("hr_departments"), count("hr_holidays"),
       count("hr_employees").eq("status", "active").or("salary_ctc.is.null,salary_ctc.eq.0"),
       getHrmsFeatures(admin, ws),
+      // Joining forms filled in and waiting for the CEO (super admins approve them).
+      ctx.role === "super_admin" ? count("hr_intake").eq("state", "submitted") : Promise.resolve({ count: 0 }),
     ]);
     // First-time set-up, in the order it makes sense. The home page hides it once everything is done.
     setup = [
@@ -154,6 +156,7 @@ export async function GET() {
       pending_exits: exits.count ?? 0,
       pending_corrections: corrections.count ?? 0,
       pending_comp_offs: compOffs.count ?? 0,
+      pending_joiners: joiners.count ?? 0,
     };
   }
 

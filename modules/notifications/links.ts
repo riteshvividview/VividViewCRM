@@ -3,6 +3,7 @@ import type { Notification } from "./types";
 /** Page that shows an HRMS notification's subject (null when it isn't an HRMS one). */
 const HRMS_PAGES: Record<string, string> = {
   hrms_expenses: "/dashboard/hrms/expenses",
+  hrms_onboarding: "/dashboard/hrms/employees/new",
   hrms_loans: "/dashboard/hrms/loans",
   hrms_tickets: "/dashboard/hrms/helpdesk",
   hrms_exits: "/dashboard/hrms/exits",

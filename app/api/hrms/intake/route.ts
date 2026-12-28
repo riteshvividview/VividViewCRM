@@ -22,6 +22,22 @@ async function nextCode(db: ReturnType<typeof adminClient>, ws: string) {
   return nextEmployeeCode((data ?? []).map((r) => r.employee_code));
 }
 
+// Stored documents ("storage:<path>") become short-lived private links; older ones are already data URLs.
+async function viewable(db: ReturnType<typeof adminClient>, docs: Record<string, string> | null) {
+  const out: Record<string, string> = {};
+  for (const [slot, v] of Object.entries(docs ?? {})) {
+    if (!v.startsWith("storage:")) { out[slot] = v; continue; }
+    const { data } = await db.storage.from("hr-documents").createSignedUrl(v.slice(8), 900);
+    if (data?.signedUrl) out[slot] = data.signedUrl;
+  }
+  return out;
+}
+// Files of a discarded submission are removed with it.
+async function dropFiles(db: ReturnType<typeof adminClient>, id: string) {
+  const { data } = await db.storage.from("hr-documents").list("intake/" + id);
+  if (data?.length) await db.storage.from("hr-documents").remove(data.map((f) => `intake/${id}/${f.name}`));
+}
+
 function result(body: unknown, status = 200) {
   return Response.json(body, {
     status,
@@ -44,7 +60,7 @@ export async function GET(req: Request) {
       .maybeSingle();
     return error
       ? fail("Cannot load onboarding documents")
-      : result(data ?? {});
+      : result({ documents: await viewable(db, data?.documents ?? null) });
   }
   if (q.has("id")) {
     const { data } = await list()
@@ -55,7 +71,7 @@ export async function GET(req: Request) {
       .maybeSingle();
     if (!data) return fail("Submission unavailable. Refresh the queue.");
     const [found, code] = await Promise.all([matches(db, ctx.workspaceId, data.email, data.answers ?? {}), nextCode(db, ctx.workspaceId)]);
-    return result({ ...data, matches: found, suggested_code: code });
+    return result({ ...data, documents: await viewable(db, data.documents), matches: found, suggested_code: code });
   }
   const { data, error } = await list()
     .select(
@@ -115,6 +131,7 @@ export async function POST(req: Request) {
       .eq("state", "open")
       .select("id")
       .maybeSingle();
+    if (data) await dropFiles(db, id);
     return data
       ? result(data)
       : fail("Already submitted or revoked. Refresh the queue.");
@@ -135,6 +152,7 @@ export async function POST(req: Request) {
       .eq("state", "submitted")
       .select("id")
       .maybeSingle();
+    if (data) await dropFiles(db, id);
     return data ? result(data) : fail("Submission unavailable.");
   }
   if (action !== "approve" || !job) return fail("Invalid request");

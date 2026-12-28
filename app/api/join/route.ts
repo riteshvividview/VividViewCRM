@@ -2,7 +2,7 @@ import { createHash, createHmac, randomInt } from "node:crypto";
 import { adminClient } from "../hrms/attendance/_lib/helpers";
 import { sendEmail } from "@/lib/brevo/client";
 import { isEmail, normEmail } from "@/lib/auth/server";
-import { readAnswers, validate, DOC_SLOTS, checkDocs, isWorkEmail, WORK_EMAIL_RULE } from "@/lib/hrms/intake";
+import { readAnswers, validate, DOC_SLOTS, checkDocs, isWorkEmail, WORK_EMAIL_RULE, DOC_TYPES, DOC_MAX_BYTES, sniffType, slotFile } from "@/lib/hrms/intake";
 import { notifyUsers } from "@/app/api/tasks/_lib/notify";
 
 function reply(error = "", status = 400) {
@@ -14,7 +14,7 @@ function reply(error = "", status = 400) {
 export async function POST(request: Request) {
   try {
     if (Number(request.headers.get("content-length")) > 4300000)
-      return reply("Files are too large. Keep each under 1 MB.");
+      return reply("The form is too large. Please refresh the page and try again.");
     const form = await request.formData();
     const token = String(form.get("token"));
     const action = form.get("action");
@@ -37,6 +37,17 @@ export async function POST(request: Request) {
       // The CEO sees when the link was first opened.
       await db.from("hr_intake").update({ opened_at: active() }).eq("id", r.id).is("opened_at", null);
       return reply();
+    }
+    // Documents go straight to private storage through a one-time link, so their size doesn't matter.
+    if (action === "upload") {
+      const slot = String(form.get("slot") ?? ""), type = String(form.get("type") ?? ""), size = Number(form.get("size"));
+      if (!(DOC_SLOTS as readonly string[]).includes(slot)) return reply("Choose a document slot.");
+      if (!DOC_TYPES[type]) return reply("Upload a PDF or a photo (JPEG, PNG, WEBP or HEIC).");
+      if (!(size > 0) || size > DOC_MAX_BYTES) return reply("This file is over 25 MB. Please upload a smaller photo or PDF.");
+      const path = `intake/${r.id}/${slotFile(slot)}.${DOC_TYPES[type]}`;
+      const { data, error: e } = await db.storage.from("hr-documents").createSignedUploadUrl(path, { upsert: true });
+      if (e || !data) return reply("Uploads are unavailable right now. Please try again.", 503);
+      return Response.json({ path, token: data.token }, { headers: { "Cache-Control": "no-store" } });
     }
     const email = normEmail(form.get("email"));
     if (!isEmail(email) || /[\x00-\x1f,;<>]/.test(email))
@@ -109,21 +120,15 @@ export async function POST(request: Request) {
     const documents: Record<string, string> = {};
     const kinds: Record<string, string> = {};
     for (const key of DOC_SLOTS) {
-      const file = form.get(key);
-      if (!(file instanceof File) || !file.size) continue;
-      if (file.size > 1000000) return reply("Maximum 1 MB per file.");
-      const buf = Buffer.from(await file.arrayBuffer());
-      const mime =
-        buf.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
-          ? "image/png"
-          : buf[0] === 255 && buf[1] === 216 && buf[2] === 255
-            ? "image/jpeg"
-            : buf.subarray(0, 5).toString("latin1") === "%PDF-"
-              ? "application/pdf"
-              : null;
-      if (!mime) return reply("Upload PDF, PNG or JPEG files only.");
+      const path = String(form.get("doc:" + key) ?? "");
+      if (!path) continue;
+      if (!path.startsWith(`intake/${r.id}/${slotFile(key)}.`)) return reply("Upload your documents again.");
+      const { data: file } = await db.storage.from("hr-documents").download(path);
+      if (!file) return reply(`${key} did not upload. Choose the file again.`);
+      const mime = sniffType(new Uint8Array(await file.slice(0, 16).arrayBuffer()));
+      if (!mime) return reply(`${key}: upload a PDF or a photo (JPEG, PNG, WEBP or HEIC).`);
       kinds[key] = mime;
-      documents[key] = "data:" + mime + ";base64," + buf.toString("base64");
+      documents[key] = "storage:" + path;
     }
     const docIssue = checkDocs(kinds);
     if (docIssue) return reply(docIssue);
@@ -143,7 +148,8 @@ export async function POST(request: Request) {
       const { data: admins } = await db.from("profiles").select("user_id").eq("workspace_id", r.workspace_id).eq("role", "super_admin").not("disabled", "is", true);
       await notifyUsers(db, r.workspace_id, (admins ?? []).map((a) => a.user_id), {
         type: "hr_request", title: "New employee details to review",
-        body: answers.full_name + " submitted their onboarding details. Open HRMS, Employees, Add Employee to review.",
+        body: answers.full_name + " filled in the joining form. Open it to check their details and add their role and salary.",
+        entity_type: "hrms_onboarding", entity_id: r.id,
       });
     } catch {}
     return reply();
