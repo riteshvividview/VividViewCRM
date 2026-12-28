@@ -205,7 +205,6 @@ export default function Join() {
                   <label key={k} className={`grid cursor-pointer gap-2 rounded-xl border-2 border-dashed p-4 text-sm font-medium text-slate-700 transition hover:border-blue-400 hover:bg-blue-50/50 ${files[k] ? "border-green-400 bg-green-50/60" : "border-slate-300 bg-slate-50"}`}>
                     <span className="flex items-center gap-2">
                       <FontAwesomeIcon icon={files[k] ? faCheck : faCloudArrowUp} className={files[k] ? "text-green-600" : "text-blue-600"} />{k}
-                      {files[k] && <span className="ml-auto truncate text-xs font-normal text-green-700">{files[k]}</span>}
                     </span>
                     <input type="file" name={k} accept="application/pdf,image/jpeg,image/png"
                       onChange={(e) => {
