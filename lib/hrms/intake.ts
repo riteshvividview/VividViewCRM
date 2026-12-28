@@ -7,13 +7,12 @@ export const groups: [string, Field[]][] = [
       ["full_name", "Full name as on PAN"],
       ["phone", "Mobile number", "tel"],
       ["date_of_birth", "Date of birth", "date"],
-      ["gender", "Gender", "male|female|other", true],
-      ["blood_group", "Blood group", "A+|A-|B+|B-|AB+|AB-|O+|O-", true],
+      ["gender", "Gender", "male|female|other"],
+      ["blood_group", "Blood group", "A+|A-|B+|B-|AB+|AB-|O+|O-"],
       [
         "marital_status",
         "Marital status",
         "single|married|divorced|widowed",
-        true,
       ],
       ["current_address", "Current address"],
       [
@@ -44,11 +43,11 @@ export const groups: [string, Field[]][] = [
     ],
   ],
   [
-    "Education & experience",
+    "Education & experience (leave the job fields empty if this is your first job)",
     [
-      ["qualification", "Highest qualification", "text", true],
-      ["institution", "Institution", "text", true],
-      ["company_name", "Most recent employer", "text", true],
+      ["qualification", "Highest qualification"],
+      ["institution", "College or institution"],
+      ["company_name", "Most recent employer (if any)", "text", true],
       ["previous_role", "Previous designation", "text", true],
       ["start_date", "Employment start", "date", true],
       ["end_date", "Employment end", "date", true],

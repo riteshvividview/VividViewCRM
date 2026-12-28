@@ -4,13 +4,31 @@ import { faAddressBook, faAt, faBuildingColumns, faCheck, faCircle, faCircleExcl
 import { useEffect, useState } from "react";
 import { groups, validate, readAnswers, DOC_SLOTS, checkDocs, isWorkEmail, WORK_EMAIL_RULE } from "@/lib/hrms/intake";
 
+const HINTS: Record<string, string> = {
+  full_name: "As printed on your PAN card", phone: "98765 43210", current_address: "House no, street, area, city, PIN",
+  emergency_contact_phone: "98765 43210", emergency_contact_relation: "Father, mother, spouse…",
+  pan_number: "ABCDE1234F", aadhaar_number: "1234 5678 9012", uan_number: "12 digits", bank_account_number: "Digits only",
+  bank_ifsc: "HDFC0001234", qualification: "B.Tech, BFA, Diploma…", institution: "College name",
+};
+const AUTOFILL: Record<string, string> = { full_name: "name", phone: "tel", date_of_birth: "bday", current_address: "street-address" };
+const UPPER = new Set(["pan_number", "bank_ifsc"]);
+const today = new Date().toISOString().slice(0, 10);
+
 export default function Join() {
   const [token, setToken] = useState(""),
     [stage, setStage] = useState("loading"),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [sent, setSent] = useState(false),
-    [workEmail, setWorkEmail] = useState("");
+    [workEmail, setWorkEmail] = useState(""),
+    [wait, setWait] = useState(0),
+    [files, setFiles] = useState<Record<string, string>>({});
+  // A new code can be sent once a minute: count down, then allow Resend.
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
   async function post(action: string, key: string, data = new FormData()) {
     data.set("action", action);
     data.set("token", key);
@@ -42,6 +60,7 @@ export default function Join() {
         data.set("email", email);
         await post(action, token, data);
         setSent(true);
+        setWait(60);
       } else {
         const all = new FormData(form);
         const kinds: Record<string, string> = {};
@@ -57,7 +76,9 @@ export default function Join() {
         setToken("");
       }
     } catch (e) {
-      setError((e as Error).message);
+      const msg = (e as Error).message;
+      if (/wait a minute/i.test(msg)) { setWait(60); setSent(true); setError(""); return; }
+      setError(msg);
     } finally {
       setBusy(false);
     }
@@ -140,8 +161,8 @@ export default function Join() {
                     <label key={k} className={`grid min-w-0 gap-1.5 text-sm font-medium text-slate-700 ${k.includes("address") ? "sm:col-span-2" : ""}`}>
                       <span>{label}{optional ? <span className="ml-1 font-normal text-slate-400">(optional)</span> : <span className="text-red-600"> *</span>}</span>
                       {type?.includes("|") ? (
-                        <select name={k} className={field}>
-                          <option value="">Choose if applicable</option>
+                        <select name={k} className={field} required={!optional}>
+                          <option value="">Choose</option>
                           {type.split("|").map((v) => (
                             <option key={v}>{v}</option>
                           ))}
@@ -149,11 +170,15 @@ export default function Join() {
                       ) : (
                         <input
                           name={k}
-                          className={field}
                           type={type || "text"}
                           required={!optional}
                           inputMode={["aadhaar_number", "uan_number", "bank_account_number"].includes(k) ? "numeric" : undefined}
-                          maxLength={k === "aadhaar_number" ? 14 : k.includes("address") ? 500 : 120}
+                          maxLength={k === "aadhaar_number" ? 14 : k === "pan_number" ? 10 : k === "bank_ifsc" ? 11 : k.includes("address") ? 500 : 120}
+                          placeholder={HINTS[k]}
+                          autoComplete={AUTOFILL[k] ?? "off"}
+                          max={type === "date" ? today : undefined}
+                          onInput={UPPER.has(k) ? (e) => { const t = e.currentTarget; t.value = t.value.toUpperCase(); } : undefined}
+                          className={`${field} ${UPPER.has(k) ? "uppercase tracking-wide" : ""}`}
                         />
                       )}
                     </label>
@@ -177,9 +202,17 @@ export default function Join() {
               </p>
               <div className="grid gap-4 sm:grid-cols-2">
                 {DOC_SLOTS.map((k) => (
-                  <label key={k} className="grid cursor-pointer gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-4 text-sm font-medium text-slate-700 transition hover:border-blue-400 hover:bg-blue-50/50">
-                    <span className="flex items-center gap-2"><FontAwesomeIcon icon={faCloudArrowUp} className="text-blue-600" />{k}</span>
+                  <label key={k} className={`grid cursor-pointer gap-2 rounded-xl border-2 border-dashed p-4 text-sm font-medium text-slate-700 transition hover:border-blue-400 hover:bg-blue-50/50 ${files[k] ? "border-green-400 bg-green-50/60" : "border-slate-300 bg-slate-50"}`}>
+                    <span className="flex items-center gap-2">
+                      <FontAwesomeIcon icon={files[k] ? faCheck : faCloudArrowUp} className={files[k] ? "text-green-600" : "text-blue-600"} />{k}
+                      {files[k] && <span className="ml-auto truncate text-xs font-normal text-green-700">{files[k]}</span>}
+                    </span>
                     <input type="file" name={k} accept="application/pdf,image/jpeg,image/png"
+                      onChange={(e) => {
+                        const f = e.currentTarget.files?.[0];
+                        if (f && f.size > 1000000) { setError(`${k}: the file is over 1 MB. Use a smaller photo or PDF.`); e.currentTarget.value = ""; }
+                        setFiles((m) => ({ ...m, [k]: f && f.size <= 1000000 ? f.name : "" }));
+                      }}
                       className="w-full min-w-0 text-xs text-slate-500 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-blue-700 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white" />
                   </label>
                 ))}
@@ -198,11 +231,11 @@ export default function Join() {
                   <span className="min-w-0 flex-1 break-all rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 font-normal text-slate-600">{workEmail || "Enter your work email in step 1"}</span>
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || wait > 0}
                     className="shrink-0 rounded-lg border border-blue-700 px-4 py-2.5 text-sm font-semibold text-blue-700 transition hover:bg-blue-50 disabled:opacity-50"
                     onClick={(e) => run("send", e.currentTarget.form!)}
                   >
-                    {sent ? "Resend code" : "Send code"}
+                    {wait > 0 ? `Resend in 0:${String(wait).padStart(2, "0")}` : sent ? "Resend code" : "Send code"}
                   </button>
                 </div>
               </label>
