@@ -20,6 +20,7 @@ import { punchSource, sourceLabel } from "@/lib/hrms/punch-source";
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Person { id: string; name: string; avatar_url: string | null; designation: string | null; department: string | null }
 interface HomeData {
+  probation_due?: { id: string; name: string; end: string; designation: string | null }[];
   today: string;
   is_hr: boolean;
   me: (Person & { employee_code: string; manager: Person | null }) | null;
@@ -305,6 +306,17 @@ export default function HrmsHomePage() {
     <div className="max-w-6xl mx-auto space-y-6">
       {data.me && !data.head && <ClockCard />}
       {data.stats && <ScannerAlert />}
+      {!!data.probation_due?.length && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-2">
+          <p className="text-sm font-semibold text-amber-900">Probation has ended: make them permanent?</p>
+          {data.probation_due.map((p) => (
+            <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 text-sm text-amber-900">
+              <span>{p.name}{p.designation ? ` · ${p.designation}` : ""} · ended {new Date(p.end + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</span>
+              <Link href={`/dashboard/hrms/employees/${p.id}?status=1`} className="rounded-md bg-amber-600 px-3 py-1 text-xs font-medium text-white hover:bg-amber-700">Decide</Link>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">

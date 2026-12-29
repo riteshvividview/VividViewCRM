@@ -1,6 +1,7 @@
 "use client";
 
 import { IntakeQueue, Review, type Submission } from "@/components/hrms/intake";
+import { STAGES, probationEnd, stageInfo } from "@/lib/hrms/stages";
 import { DesignationSelect } from "@/components/hrms/designation-select";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
@@ -26,6 +27,7 @@ const EMPTY = {
   designation: "",
   department_id: "",
   employment_type: "full_time",
+  stage: "probation_full",
   date_of_joining: new Date().toISOString().split("T")[0],
   salary_ctc: "",
   salary_basic: "",
@@ -111,7 +113,26 @@ export default function NewEmployeePage() {
     }
   }
 
-  if (!row && !manual) return <IntakeQueue manual={() => setManual(true)} review={(r) => { setRow(r); if (r.suggested_code) setForm((f) => (f.employee_code ? f : { ...f, employee_code: r.suggested_code! })); }} />;
+  if (!row && !manual) return <IntakeQueue manual={() => setManual(true)} review={(r) => {
+    setRow(r);
+    // What the CEO entered on the invitation comes back filled in.
+    const p = r.plan ?? {};
+    const num = (v: unknown) => (Number(v) > 0 ? String(v) : "");
+    setForm((f) => {
+      const stage = stageInfo(p.stage) ? String(p.stage) : f.stage;
+      const join = p.date_of_joining || f.date_of_joining;
+      return {
+        ...f,
+        employee_code: f.employee_code || r.suggested_code || "",
+        designation: p.designation || f.designation,
+        date_of_joining: join,
+        stage, employment_type: stageInfo(stage)?.employment_type ?? f.employment_type,
+        probation_end_date: stageInfo(stage)?.in_probation ? (p.probation_end_date || probationEnd(join)) : "",
+        salary_ctc: num(p.salary_ctc) || f.salary_ctc, salary_basic: num(p.salary_basic) || f.salary_basic,
+        probation_salary_ctc: num(p.probation_salary_ctc) || f.probation_salary_ctc, probation_salary_basic: num(p.probation_salary_basic) || f.probation_salary_basic,
+      };
+    });
+  }} />;
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -194,17 +215,18 @@ export default function NewEmployeePage() {
               </Select>
             </div>
             <div>
-              <Label>Employment Type</Label>
-              <Select value={form.employment_type} onValueChange={(v) => set("employment_type", v)}>
+              <Label>Status</Label>
+              <Select value={form.stage} onValueChange={(v) => setForm((f) => {
+                const st = stageInfo(v);
+                return { ...f, stage: v, employment_type: st?.employment_type ?? f.employment_type,
+                  probation_end_date: st?.in_probation ? (f.probation_end_date || (f.date_of_joining ? probationEnd(f.date_of_joining) : "")) : "" };
+              })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="full_time">Full-time</SelectItem>
-                  <SelectItem value="part_time">Part-time</SelectItem>
-                  <SelectItem value="contract">Contract</SelectItem>
-                  <SelectItem value="intern">Intern</SelectItem>
-                  <SelectItem value="freelancer">Freelancer</SelectItem>
+                  {STAGES.map((st) => <SelectItem key={st.value} value={st.value}>{st.label}</SelectItem>)}
                 </SelectContent>
               </Select>
+              <p className="text-xs text-muted-foreground mt-1">Change it later from their profile with Change status</p>
             </div>
             <div>
               <Label>Reporting Manager</Label>
@@ -231,22 +253,11 @@ export default function NewEmployeePage() {
               <Label>Date of Joining *</Label>
               <Input type="date" value={form.date_of_joining} onChange={(e) => set("date_of_joining", e.target.value)} />
             </div>
-            <div>
+            {stageInfo(form.stage)?.in_probation && <div>
               <Label>Probation ends</Label>
               <Input type="date" value={form.probation_end_date} onChange={(e) => set("probation_end_date", e.target.value)} />
               <p className="text-xs text-muted-foreground mt-1">Notice period is 7 days until then, 30 days after</p>
-            </div>
-            <div>
-              <Label>Status</Label>
-              <Select value={form.status} onValueChange={(v) => set("status", v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="active">Active</SelectItem>
-                  <SelectItem value="on_notice">On Notice</SelectItem>
-                  <SelectItem value="inactive">Inactive</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            </div>}
           </div>
         </div>
 

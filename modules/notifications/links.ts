@@ -24,6 +24,7 @@ const HRMS_PAGES: Record<string, string> = {
 };
 
 export function hrmsNotificationHref(n: Pick<Notification, "type" | "entity_type" | "entity_id">): string | null {
+  if (n.entity_type === "hr_employee_status" && n.entity_id) return `/dashboard/hrms/employees/${n.entity_id}?status=1`;
   if (n.entity_type === "leave_application") return `/dashboard/hrms/leaves${n.entity_id ? `?request=${n.entity_id}` : ""}`;
   return HRMS_PAGES[n.entity_type ?? ""] ?? (n.type.startsWith("leave") ? "/dashboard/hrms/leaves" : null);
 }

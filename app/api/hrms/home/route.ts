@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { adminClient, getAuthContext, isHR, istToday } from "../attendance/_lib/helpers";
 import { ensureYearBalances, readBalances } from "../leaves/_lib";
 import { getHrmsFeatures } from "@/lib/hrms/settings";
+import { notifyUsers } from "../attendance/_lib/notifications";
 
 const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 
@@ -163,6 +164,30 @@ export async function GET() {
     };
   }
 
+  // Probation that has ended and is waiting for the CEO to confirm (or extend) it.
+  let probationDue: { id: string; name: string; end: string; designation: string | null }[] = [];
+  if (ctx.role === "super_admin") {
+    const { data: due } = await admin.from("hr_employees").select("id, full_name, designation, probation_end_date, probation_alerted_at, time_type, profiles(full_name)")
+      .eq("workspace_id", ws).eq("in_probation", true).eq("status", "active").lt("probation_end_date", today).order("probation_end_date");
+    const dueList = (due ?? []).filter((e) => e.time_type !== "no_timings"); // never the CEOs themselves
+    probationDue = dueList.map((e) => {
+      const p = (Array.isArray(e.profiles) ? e.profiles[0] : e.profiles) as { full_name?: string } | null;
+      return { id: e.id, name: p?.full_name ?? e.full_name ?? "Someone", end: e.probation_end_date, designation: e.designation };
+    });
+    // Tell every super admin once per person (the claim stops two open tabs from sending it twice).
+    for (const e of dueList.filter((x) => !x.probation_alerted_at)) {
+      const { data: won } = await admin.from("hr_employees").update({ probation_alerted_at: new Date().toISOString() }).eq("id", e.id).is("probation_alerted_at", null).select("id").maybeSingle();
+      if (!won) continue;
+      const { data: heads } = await admin.from("profiles").select("user_id").eq("workspace_id", ws).eq("role", "super_admin");
+      const name = probationDue.find((x) => x.id === e.id)?.name ?? "Someone";
+      await notifyUsers(admin, ws, (heads ?? []).map((h) => h.user_id), {
+        type: "hr_request", title: `${name}'s probation has ended`,
+        body: `Probation ended on ${e.probation_end_date}. Do you want to make ${name.split(" ")[0]} permanent? Open their profile to confirm or extend it.`,
+        entity_type: "hr_employee_status", entity_id: e.id,
+      }).catch(() => {});
+    }
+  }
+
   return NextResponse.json({
     head: ctx.isHead,
     today,
@@ -184,5 +209,6 @@ export async function GET() {
     pending_approvals: pendingApprovals,
     stats,
     setup,
+    probation_due: probationDue,
   });
 }

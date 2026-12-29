@@ -85,6 +85,16 @@ export function genderFits(applicable: string | null | undefined, gender: string
   return applicable.replace("_only", "") === (gender ?? "").toLowerCase();
 }
 
+/**
+ * Floaters in the year someone joins go by the joining quarter (HR rules): 3 for January to March,
+ * 2 for April to June, 1 for July to September, none for October to December. The full 3 from next year.
+ */
+export function floaterQuota(typeName: string, quota: number, joined: string | null | undefined, year: number): number {
+  if (!/float/i.test(typeName) || !joined || Number(joined.slice(0, 4)) !== year) return quota;
+  const quarter = Math.floor((Number(joined.slice(5, 7)) - 1) / 3);
+  return Math.max(0, quota - quarter);
+}
+
 /** Comp-off is earned by working extra, never given as a yearly quota. */
 export const COMP_OFF_CODE = "CO";
 
@@ -143,7 +153,8 @@ export async function ensureYearBalances(admin: SupabaseClient, workspaceId: str
     const year = leaveYear(t.accrual_type, onDate, rules);
     const policy = policyOf.get(e.id);
     const rule = ruleOf(e.id, t.id);
-    const quota = t.code === COMP_OFF_CODE ? 0 : policy ? Number(rule?.annual_quota ?? 0) : Number(t.days_per_year ?? 0);
+    const full = t.code === COMP_OFF_CODE ? 0 : policy ? Number(rule?.annual_quota ?? 0) : Number(t.days_per_year ?? 0);
+    const quota = floaterQuota(t.name, full, e.date_of_joining, year);
     const prev = byKey.get(key(e.id, t.id, year - 1));
     const limit = Number((policy ? rule?.carry_forward_limit : t.carry_forward_limit) ?? 0);
     const left = prev ? leftAtYearEnd(prev, t.accrual_type, leaveStart(t, e), rules) - Number(prev.pending_days ?? 0) : 0;

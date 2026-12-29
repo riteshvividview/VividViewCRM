@@ -4,6 +4,27 @@ import { adminClient, getAuthContext } from "../attendance/_lib/helpers";
 import { TEMPLATES } from "@/lib/hrms/checklist-templates";
 import { sendEmail } from "@/lib/brevo/client";
 import { appUrl } from "@/lib/auth/server";
+import { clock, recipients, sendHrEmail, todayIST } from "@/lib/hrms/hr-email-send";
+import { probationEnd, stageInfo } from "@/lib/hrms/stages";
+
+const DAY = /^\d{4}-\d\d-\d\d$/;
+/** What the CEO decides when inviting someone: kept on the invitation and filled in on approval. */
+function readPlan(p: Record<string, unknown> | undefined) {
+  const n = (v: unknown) => (Number(v) > 0 ? Math.round(Number(v)) : null);
+  const joining = DAY.test(String(p?.date_of_joining ?? "")) ? String(p!.date_of_joining) : null;
+  const stage = stageInfo(p?.stage)?.value ?? "probation_full";
+  const plan = {
+    designation: String(p?.designation ?? "").trim().slice(0, 120) || null,
+    report_to: String(p?.report_to ?? "").trim().slice(0, 120) || "Mr. Ritesh Poshetwar",
+    date_of_joining: joining,
+    stage,
+    salary_ctc: n(p?.salary_ctc), salary_basic: n(p?.salary_basic),
+    probation_salary_ctc: n(p?.probation_salary_ctc), probation_salary_basic: n(p?.probation_salary_basic),
+    probation_end_date: DAY.test(String(p?.probation_end_date ?? "")) ? String(p!.probation_end_date)
+      : joining && stageInfo(stage)?.in_probation ? probationEnd(joining) : null,
+  };
+  return plan;
+}
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -64,7 +85,7 @@ export async function GET(req: Request) {
   }
   if (q.has("id")) {
     const { data } = await list()
-      .select("id,email,answers,documents")
+      .select("id,email,personal_email,plan,answers,documents")
       .eq("workspace_id", ctx.workspaceId)
       .eq("state", "submitted")
       .eq("id", q.get("id"))
@@ -75,28 +96,40 @@ export async function GET(req: Request) {
   }
   const { data, error } = await list()
     .select(
-      "id,state,created_at,expires_at,submitted_at,opened_at,invitee_name,name:answers->>full_name",
+      "id,state,created_at,expires_at,submitted_at,opened_at,invitee_name,personal_email,plan,name:answers->>full_name",
     )
     .eq("workspace_id", ctx.workspaceId)
     .in("state", ["submitted", "open"])
     .or("state.eq.submitted,expires_at.gt." + new Date().toISOString())
     .order("submitted_at", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false });
-  return error
-    ? fail("Invitations unavailable. Check SQL 79 and refresh.", 503)
-    : result({ items: data });
+  if (error) return fail("Invitations unavailable. Check SQL 93 and refresh.", 503);
+  // The latest welcome email of each invitation, so the CEO sees whether it went.
+  const ids = (data ?? []).map((r) => r.id);
+  const { data: mails } = ids.length
+    ? await db.from("hr_emails").select("id,intake_id,status,error,sent_at,created_at").eq("workspace_id", ctx.workspaceId).eq("kind", "welcome").in("intake_id", ids).order("created_at", { ascending: false })
+    : { data: [] };
+  const last = new Map<string, unknown>();
+  for (const m of mails ?? []) if (!last.has(m.intake_id)) last.set(m.intake_id, { id: m.id, status: m.status, error: m.error, sent_at: m.sent_at });
+  return result({ items: (data ?? []).map((r) => ({ ...r, welcome: last.get(r.id) ?? null })) });
 }
 export async function POST(req: Request) {
   const ctx = await getAuthContext();
   if (ctx?.role !== "super_admin") return fail("Access denied", 403);
   if (!req.headers.get("content-type")?.startsWith("application/json"))
     return fail("Expected JSON");
-  const { action, id, job, name } = await req.json();
+  const body = await req.json();
+  const { action, id, job, name } = body;
   const db = adminClient();
   const ws = ctx.workspaceId;
   if (action === "issue") {
     const invitee = String(name ?? "").trim().replace(/\s+/g, " ");
     if (invitee.length < 2 || invitee.length > 120) return fail("Enter the employee's name");
+    const personal = recipients(body.personal_email)[0] ?? null;
+    if (!personal) return fail("Enter their personal email: the welcome email and onboarding form go there");
+    const plan = readPlan(body.plan);
+    if (!plan.date_of_joining) return fail("Enter the joining date");
+    if (plan.salary_basic && plan.salary_ctc && plan.salary_basic > plan.salary_ctc) return fail("Basic can't be more than the CTC");
     const token = randomBytes(32).toString("hex");
     const { data } = await db
       .from("hr_intake")
@@ -104,13 +137,20 @@ export async function POST(req: Request) {
         workspace_id: ws,
         created_by: ctx.userId,
         invitee_name: invitee,
+        personal_email: personal,
+        plan,
         token_hash: createHash("sha256").update(token).digest("hex"),
       })
       .select("id,expires_at")
       .single();
-    return data
-      ? result({ ...data, token })
-      : fail("Cannot generate a link. Check SQL 79.");
+    if (!data) return fail("Cannot generate a link. Check SQL 93.");
+    const { data: shift } = await db.from("hr_shifts").select("start_time").eq("workspace_id", ws).eq("is_default", true).eq("status", "active").limit(1).maybeSingle();
+    const sent = body.send_email === false ? null : await sendHrEmail(db, {
+      ws, kind: "welcome", to: [personal], actor: ctx.userId, req, intakeId: data.id,
+      data: { date: todayIST(), name: invitee, designation: plan.designation ?? "", joining_date: plan.date_of_joining, report_to: plan.report_to, reporting_time: clock(shift?.start_time),
+        onboarding_link: `${appUrl(req)}/join#${token}` },
+    });
+    return result({ ...data, token, emailed: sent?.status === "sent", email_error: sent?.error ?? null });
   }
   if (!id || typeof id !== "string") return fail("Select an invitation");
   if (action === "revoke") {
@@ -120,6 +160,7 @@ export async function POST(req: Request) {
         state: "revoked",
         token_hash: null,
         code_hash: null,
+        personal_email: null,
         answers: null,
         email: null,
         documents: null,
@@ -141,6 +182,7 @@ export async function POST(req: Request) {
       .from("hr_intake")
       .update({
         state: "revoked",
+        personal_email: null,
         answers: null,
         email: null,
         documents: null,
@@ -156,9 +198,12 @@ export async function POST(req: Request) {
     return data ? result(data) : fail("Submission unavailable.");
   }
   if (action !== "approve" || !job) return fail("Invalid request");
+  // The status the CEO picked (for example "Probation - Full time") decides the employment type.
+  const stage = stageInfo(job.stage);
+  if (stage) { job.employment_type = stage.employment_type; job.status = job.status || "active"; }
   const { data: r } = await db
     .from("hr_intake")
-    .select("email,answers")
+    .select("email,personal_email,answers")
     .eq("workspace_id", ws)
     .eq("id", id)
     .eq("state", "submitted")
@@ -215,13 +260,19 @@ export async function POST(req: Request) {
   if (response.data) {
     // Probation end and probation pay are set right after the approval function creates the employee.
     const pc = Number(job.probation_salary_ctc), pb = Number(job.probation_salary_basic);
+    const inProbation = stage ? stage.in_probation : !!job.probation_end_date;
     const extra = {
-      probation_end_date: /^\d{4}-\d\d-\d\d$/.test(job.probation_end_date ?? "") ? job.probation_end_date : null,
+      probation_end_date: DAY.test(job.probation_end_date ?? "") ? job.probation_end_date
+        : inProbation ? probationEnd(fields.date_of_joining) : null,
       probation_salary_ctc: pc > 0 ? pc : null,
       probation_salary_basic: pb > 0 && pb <= (pc || Infinity) ? pb : null,
+      in_probation: inProbation,
+      // Emails go to both: the personal one the CEO entered and the work one they signed up with.
+      ...(r.personal_email ? { personal_email: r.personal_email } : {}),
+      work_email: r.email,
     };
-    if (extra.probation_end_date || extra.probation_salary_ctc)
-      await db.from("hr_employees").update(extra).eq("id", response.data as string).eq("workspace_id", ws);
+    await db.from("hr_employees").update(extra).eq("id", response.data as string).eq("workspace_id", ws);
+    await db.from("hr_emails").update({ employee_id: response.data as string }).eq("workspace_id", ws).eq("intake_id", id);
     // The approval function adds two review tasks; add any standard onboarding tasks still missing.
     const eid = response.data as string;
     const { data: have } = await db.from("hr_checklist_items").select("title").eq("employee_id", eid).eq("kind", "onboarding");

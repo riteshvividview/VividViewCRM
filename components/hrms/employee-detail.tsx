@@ -11,6 +11,8 @@ import { profileLink } from "./employee-scope";
 import { LeavePayouts } from "./leave-payouts";
 import { PayslipView } from "./payslip-view";
 import { EmploymentActions } from "./employment-actions";
+import { StatusChange, EmployeeEmails } from "./status-change";
+import { stageInfo, stageOf } from "@/lib/hrms/stages";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -45,6 +47,8 @@ interface EmployeeDetail {
   employee_code: string;
   designation: string;
   employment_type: string;
+  in_probation?: boolean | null;
+  work_email?: string | null;
   time_type?: string | null;
   status: string;
   date_of_joining: string;
@@ -189,6 +193,13 @@ export function EmployeeDetail({ id }: { id: string }) {
   const [editOpen, setEditOpen] = useState(false);
   const [canEdit, setCanEdit] = useState(false);
   const [canFill, setCanFill] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(false);
+  const [mailKey, setMailKey] = useState(0);
+  const askStatus = useSearchParams().get("status");
+  // From the "probation has ended" notification: open the decision straight away.
+  useEffect(() => {
+    if (askStatus && canEdit && viewerRole === "super_admin" && employee && ["active", "on_notice"].includes(employee.status)) setStatusOpen(true);
+  }, [askStatus, canEdit, viewerRole, employee?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function load() {
     setLoading(true);
@@ -289,7 +300,8 @@ export function EmployeeDetail({ id }: { id: string }) {
     );
   }
 
-  const validTabs=["attendance","leaves","payroll","policy","background","documents",...(canEdit?["records","exit","history"]:[])];
+  const isCeo = canEdit && viewerRole === "super_admin";
+  const validTabs=["attendance","leaves","payroll","policy","background","documents",...(canEdit?["records","exit","history"]:[]),...(isCeo?["emails"]:[])];
   const currentTab=openTab && validTabs.includes(openTab) ? openTab : "overview";
   const fullName = employee.profiles?.full_name ?? employee.full_name ?? "Unknown";
 
@@ -323,7 +335,7 @@ export function EmployeeDetail({ id }: { id: string }) {
                     {employee.status.replace("_", " ")}
                   </span>
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700">
-                    {TYPE_LABELS[employee.employment_type] ?? employee.employment_type}
+                    {stageInfo(stageOf(employee))?.label ?? TYPE_LABELS[employee.employment_type] ?? employee.employment_type}
                   </span>
                   <span className="text-xs text-gray-400 font-mono">{employee.employee_code}</span>
                 </div>
@@ -333,6 +345,9 @@ export function EmployeeDetail({ id }: { id: string }) {
                   <Button size="sm" className="bg-purple-700 hover:bg-purple-800 text-white" onClick={() => setLoginOpen(true)}>
                     <KeyRound className="h-3.5 w-3.5 mr-1.5" />Create Login
                   </Button>
+                )}
+                {isCeo && ["active","on_notice"].includes(employee.status) && (
+                  <Button size="sm" onClick={() => setStatusOpen(true)}>Change status</Button>
                 )}
                 {canEdit && <>
                 <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
@@ -381,6 +396,14 @@ export function EmployeeDetail({ id }: { id: string }) {
         </div>
       </div>
 
+      {isCeo && <StatusChange employee={employee} open={statusOpen} onOpenChange={setStatusOpen} onDone={() => { void load(); setMailKey((k) => k + 1); }} />}
+      {isCeo && employee.in_probation && employee.status === "active" && employee.probation_end_date && employee.probation_end_date < new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <span><b>Probation ended on {fmtDate(employee.probation_end_date)}.</b> Do you want to make {fullName.split(" ")[0]} permanent?</span>
+          <Button size="sm" onClick={() => setStatusOpen(true)}>Decide now</Button>
+        </div>
+      )}
+
       {canFill && <FillMyDetails id={id} employee={employee as unknown as Record<string, unknown>} onSaved={load} />}
 
       {/* Tabs */}
@@ -402,9 +425,11 @@ export function EmployeeDetail({ id }: { id: string }) {
           {canEdit && <TabsTrigger value="records">Records</TabsTrigger>}
           {canEdit && <TabsTrigger value="history">Activity</TabsTrigger>}
           {canEdit && <TabsTrigger value="exit">Employment &amp; exit</TabsTrigger>}
+          {isCeo && <TabsTrigger value="emails">Emails</TabsTrigger>}
         </TabsList>
         {canEdit && <TabsContent value="records" className="mt-4"><EmployeeRecords id={id} name={fullName} refreshBalances={refreshBalances}/></TabsContent>}
         {canEdit && <TabsContent value="history" className="mt-4"><EmployeeActivity id={id}/></TabsContent>}
+        {isCeo && <TabsContent value="emails" className="mt-4"><EmployeeEmails employeeId={id} refreshKey={mailKey} /></TabsContent>}
         {canEdit && <TabsContent value="exit"><EmploymentActions employee={employee} reload={load} /></TabsContent>}
 
         {/* ── OVERVIEW ──────────────────────────────────────────────────────── */}

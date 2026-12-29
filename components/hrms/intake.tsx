@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import { groups, type Answers } from "@/lib/hrms/intake";
 import { Button } from "@/components/ui/button";
+import { DesignationSelect } from "@/components/hrms/designation-select";
+import { STAGES, probationEnd, stageInfo } from "@/lib/hrms/stages";
 import Link from "next/link";
 import { toast } from "sonner";
 
@@ -14,11 +16,27 @@ type Item = {
   invitee_name?: string | null;
   opened_at?: string | null;
   submitted_at?: string | null;
+  personal_email?: string | null;
+  welcome?: { id: string; status: string; error: string | null; sent_at: string | null } | null;
 };
+export type Plan = {
+  designation?: string | null; report_to?: string | null; date_of_joining?: string | null; stage?: string | null; probation_end_date?: string | null;
+  salary_ctc?: number | null; salary_basic?: number | null; probation_salary_ctc?: number | null; probation_salary_basic?: number | null;
+};
+const todayIST = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+const NEW_INVITE = { name: "", personal_email: "", designation: "", report_to: "Mr. Ritesh Poshetwar", date_of_joining: todayIST(), stage: "probation_full", probation_end_date: "", probation_salary_ctc: "", salary_ctc: "" };
+/** Opens an HR email as it will look, with the values typed so far. */
+export function previewEmail(kind: string, data: object, employeeId?: string) {
+  const q = new URLSearchParams({ preview: kind, data: JSON.stringify(data) });
+  if (employeeId) q.set("employee_id", employeeId);
+  window.open("/api/hrms/emails?" + q.toString(), "_blank", "noopener");
+}
 const when = (d: string) => new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 export type Submission = {
   id: string;
   email: string;
+  personal_email?: string | null;
+  plan?: Plan | null;
   answers: Answers;
   documents: Answers;
   matches?: { id: string; name: string; code: string; status: string }[];
@@ -174,8 +192,17 @@ export function IntakeQueue({
   const { items, error, refresh } = useQueue();
   const [link, setLink] = useState(""),
     [busy, setBusy] = useState(false),
-    [name, setName] = useState(""),
+    [inv, setInv] = useState(NEW_INVITE),
+    [sentTo, setSentTo] = useState<{ ok: boolean; error: string | null } | null>(null),
     [linkFor, setLinkFor] = useState("");
+  const setI = (k: keyof typeof NEW_INVITE, v: string) => setInv((f) => ({ ...f, [k]: v }));
+  const probation = !!stageInfo(inv.stage)?.in_probation;
+  const planOf = () => ({
+    designation: inv.designation, report_to: inv.report_to, date_of_joining: inv.date_of_joining, stage: inv.stage,
+    probation_end_date: probation ? inv.probation_end_date || (inv.date_of_joining ? probationEnd(inv.date_of_joining) : "") : "",
+    salary_ctc: inv.salary_ctc, probation_salary_ctc: probation ? inv.probation_salary_ctc : "",
+  });
+  const inviteReady = inv.name.trim().length >= 2 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inv.personal_email.trim()) && !!inv.date_of_joining;
   async function act(action: string, id?: string) {
     if (action === "revoke" && !confirm("Disable this invitation?")) return;
     if (
@@ -191,10 +218,22 @@ export function IntakeQueue({
         review(await request("?id=" + id));
         return;
       }
-      if (action === "issue" && name.trim().length < 2) { toast.error("Enter the employee's name first"); return; }
-      const data = await request("", { action, id, ...(action === "issue" ? { name: name.trim() } : {}) });
-      if (action === "issue") { setLink(location.origin + "/join#" + data.token); setLinkFor(name.trim()); setName(""); }
-      else setLink("");
+      if (action === "resend") {
+        await fetch("/api/hrms/emails", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "resend", id }) })
+          .then(async (r) => { const d = await r.json(); if (!r.ok) throw Error(d.error); });
+        toast.success("Welcome email sent again with a new link. The old link no longer works.");
+        await refresh();
+        return;
+      }
+      if (action === "issue" && !inviteReady) { toast.error("Enter the name, personal email and joining date"); return; }
+      const data = await request("", { action, id, ...(action === "issue" ? { name: inv.name.trim(), personal_email: inv.personal_email.trim(), plan: planOf() } : {}) });
+      if (action === "issue") {
+        setLink(location.origin + "/join#" + data.token); setLinkFor(inv.name.trim());
+        setSentTo({ ok: !!data.emailed, error: data.email_error });
+        if (data.emailed) toast.success(`Welcome email sent to ${inv.personal_email.trim()}`);
+        else toast.error("The welcome email could not be sent. Copy the link below or send it again from the list.");
+        setInv(NEW_INVITE);
+      } else setLink("");
       await refresh();
     } catch (e) {
       toast.error((e as Error).message);
@@ -211,15 +250,15 @@ export function IntakeQueue({
       <section className="space-y-4 rounded-xl border border-blue-100 bg-white p-6">
         <h2 className="text-lg font-semibold">Invite an employee</h2>
         <p className="text-sm text-slate-600">
-          Send a private link for one person to fill in their details. You’ll
-          review them and set their role, shift and pay. Links expire in seven
-          days.
+          They get the welcome email at their personal email, with the HR Rules attached and a private link to the
+          onboarding form. You review what they send, then they are added. Links expire in seven days.
         </p>
         {link ? (
           <div className="space-y-3 rounded-lg bg-blue-50 p-4">
             <p className="text-sm">
-              {linkFor ? <><b>Link for {linkFor}.</b>{" "}</> : null}Copy now and share privately. The link won’t be shown again after
-              you leave.
+              {sentTo?.ok
+                ? <><b>Welcome email sent to {linkFor}.</b> The onboarding link is in it. A copy is below if they can&apos;t find the email.</>
+                : <><b>The welcome email to {linkFor} was not sent</b>{sentTo?.error ? ` (${sentTo.error})` : ""}. Copy the link and share it privately, or send the email again from the list below.</>}
             </p>
             <input
               aria-label="Private onboarding link"
@@ -238,26 +277,74 @@ export function IntakeQueue({
             >
               Copy link
             </Button>
-            <Button variant="ghost" onClick={() => setLink("")}>
+            <Button variant="ghost" onClick={() => { setLink(""); setSentTo(null); }}>
               Done
             </Button>
           </div>
         ) : (
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="min-w-[220px] flex-1 space-y-1 text-sm">
-              <span className="font-medium">Employee name</span>
-              <input
-                className="w-full rounded-md border px-3 py-2 text-sm"
-                placeholder="Who is this link for?"
-                maxLength={120}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && act("issue")}
-              />
-            </label>
-            <Button disabled={busy || !!error || name.trim().length < 2} onClick={() => act("issue")}>
-              Generate onboarding link
-            </Button>
+          <div className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-sm">
+                <span className="font-medium">Name *</span>
+                <input className="w-full rounded-md border px-3 py-2 text-sm" placeholder="Full name" maxLength={120}
+                  value={inv.name} onChange={(e) => setI("name", e.target.value)} />
+              </label>
+              <label className="space-y-1 text-sm">
+                <span className="font-medium">Personal email *</span>
+                <input type="email" className="w-full rounded-md border px-3 py-2 text-sm" placeholder="name@gmail.com"
+                  value={inv.personal_email} onChange={(e) => setI("personal_email", e.target.value)} />
+              </label>
+              <div className="space-y-1 text-sm">
+                <span className="font-medium">Designation</span>
+                <DesignationSelect value={inv.designation} onChange={(v) => setI("designation", v)} />
+              </div>
+              <label className="space-y-1 text-sm">
+                <span className="font-medium">Report to (first day)</span>
+                <input className="w-full rounded-md border px-3 py-2 text-sm" maxLength={120}
+                  value={inv.report_to} onChange={(e) => setI("report_to", e.target.value)} />
+              </label>
+              <label className="space-y-1 text-sm">
+                <span className="font-medium">Joining date *</span>
+                <input type="date" className="w-full rounded-md border px-3 py-2 text-sm"
+                  value={inv.date_of_joining} onChange={(e) => setI("date_of_joining", e.target.value)} />
+              </label>
+              <label className="space-y-1 text-sm">
+                <span className="font-medium">Joins as</span>
+                <select className="w-full rounded-md border px-3 py-2 text-sm" value={inv.stage} onChange={(e) => setI("stage", e.target.value)}>
+                  {STAGES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                </select>
+              </label>
+              {probation && (
+                <label className="space-y-1 text-sm">
+                  <span className="font-medium">Probation ends</span>
+                  <input type="date" className="w-full rounded-md border px-3 py-2 text-sm"
+                    value={inv.probation_end_date || (inv.date_of_joining ? probationEnd(inv.date_of_joining) : "")}
+                    onChange={(e) => setI("probation_end_date", e.target.value)} />
+                  <span className="block text-xs text-slate-500">3 months from joining unless you change it</span>
+                </label>
+              )}
+              {probation && (
+                <label className="space-y-1 text-sm">
+                  <span className="font-medium">Annual CTC in probation (&#8377;)</span>
+                  <input inputMode="numeric" className="w-full rounded-md border px-3 py-2 text-sm" placeholder="e.g. 240000"
+                    value={inv.probation_salary_ctc} onChange={(e) => setI("probation_salary_ctc", e.target.value.replace(/[^\d]/g, ""))} />
+                </label>
+              )}
+              <label className="space-y-1 text-sm">
+                <span className="font-medium">{probation ? "Annual CTC after probation (\u20b9)" : "Annual CTC (\u20b9)"}</span>
+                <input inputMode="numeric" className="w-full rounded-md border px-3 py-2 text-sm" placeholder="e.g. 300000"
+                  value={inv.salary_ctc} onChange={(e) => setI("salary_ctc", e.target.value.replace(/[^\d]/g, ""))} />
+                <span className="block text-xs text-slate-500">Basic is 50% of CTC unless you change it when you review</span>
+              </label>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button disabled={busy || !!error || !inviteReady} onClick={() => act("issue")}>
+                Send welcome email
+              </Button>
+              <Button variant="outline" disabled={!inv.name.trim()} onClick={() => previewEmail("welcome", { name: inv.name.trim(), designation: inv.designation, report_to: inv.report_to, joining_date: inv.date_of_joining, onboarding_link: location.origin + "/join" })}>
+                Preview email
+              </Button>
+            </div>
           </div>
         )}
         <button className="block text-sm text-blue-700" onClick={manual}>
@@ -293,8 +380,18 @@ export function IntakeQueue({
                   <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">Not opened yet</span>
                 )}
               </div>
+              {i.welcome ? (
+                <p className={"text-xs " + (i.welcome.status === "sent" ? "text-green-700" : "text-red-700")}>
+                  {i.welcome.status === "sent"
+                    ? `Welcome email sent${i.personal_email ? " to " + i.personal_email : ""}${i.welcome.sent_at ? " · " + when(i.welcome.sent_at) : ""}`
+                    : `Welcome email not sent${i.welcome.error ? ": " + i.welcome.error : ""}`}
+                  {" "}
+                  <button className="text-blue-700 underline" onClick={() => window.open("/api/hrms/emails?preview=welcome&id=" + i.welcome!.id, "_blank", "noopener")}>Preview</button>
+                  {i.state === "open" && <> · <button className="text-blue-700 underline" disabled={busy} onClick={() => act("resend", i.welcome!.id)}>Send again</button></>}
+                </p>
+              ) : null}
               <p className="text-xs text-slate-500">
-                Sent {when(i.created_at)}
+                Created {when(i.created_at)}
                 {i.opened_at ? ` · Opened ${when(i.opened_at)}` : ""}
                 {i.state === "submitted"
                   ? ` · Submitted ${i.submitted_at ? when(i.submitted_at) : ""}`

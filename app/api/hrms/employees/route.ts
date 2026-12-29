@@ -1,3 +1,4 @@
+import { stageInfo } from "@/lib/hrms/stages";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
@@ -92,7 +93,8 @@ export async function POST(request: NextRequest) {
       employee_code,
       designation,
       department_id: body.department_id || null,
-      employment_type: body.employment_type || "full_time",
+      employment_type: stageInfo(body.stage)?.employment_type ?? (body.employment_type || "full_time"),
+      in_probation: stageInfo(body.stage)?.in_probation ?? !!body.probation_end_date,
       date_of_joining,
       salary_ctc: body.salary_ctc ? Number(body.salary_ctc) : 0,
       salary_basic: body.salary_basic ? Number(body.salary_basic) : 0,
