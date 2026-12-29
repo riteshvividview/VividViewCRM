@@ -316,7 +316,7 @@ export default function HrmsHomePage() {
           {data.probation_due.map((p) => (
             <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 text-sm text-amber-900">
               <span>{p.name}{p.designation ? ` · ${p.designation}` : ""} · ended {new Date(p.end + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</span>
-              <Link href={`/dashboard/hrms/employees/${p.id}?status=1`} className="rounded-md bg-amber-600 px-3 py-1 text-xs font-medium text-white hover:bg-amber-700">Decide</Link>
+              <Link href={`/dashboard/hrms/employees/${p.id}?status=1`} className="inline-flex h-7 shrink-0 items-center justify-center rounded-md bg-amber-600 px-3 text-xs leading-none font-medium text-white hover:bg-amber-700">Decide</Link>
             </div>
           ))}
         </div>
