@@ -75,7 +75,8 @@ export async function POST(req: Request) {
       const facts = await employeeFacts(db, ws, row.employee_id);
       if (facts?.to.length) to = facts.to;
     }
-    const data = { ...(row.data as HrEmailData) };
+    // Sent again today: the date at the top is today's.
+    const data = { ...(row.data as HrEmailData), date: todayIST() };
     // A welcome email carries the onboarding form: a new link while the form is still open, none after it is filled in.
     if (row.kind === "welcome") {
       delete data.onboarding_link;

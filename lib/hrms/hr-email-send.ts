@@ -7,7 +7,18 @@ import { renderHrEmail, noticeWords, type HrEmailData, type HrEmailKind } from "
 export const HR_RULES_PATH = "templates/hr-rules-and-regulations.pdf";
 export const HR_RULES_NAME = "Vivid View HR Rules and Regulations.pdf";
 
-export const logoUrl = (req?: Request) => `${appUrl(req)}/email-logo.png`;
+/** The logo must load from the internet, so a test run on localhost still uses the live site's copy. */
+export const logoUrl = (req?: Request) => {
+  const base = appUrl(req);
+  return `${/localhost|127\.0\.0\.1/.test(base) ? "https://vivid-crm.vercel.app" : base}/email-logo.png`;
+};
+/** A plain-text copy of the email, for mail apps that don't show HTML (and for spam filters). */
+export function plainText(html: string): string {
+  return html.replace(/<head[\s\S]*?<\/head>/i, "").replace(/<div style="display:none[\s\S]*?<\/div>/i, "")
+    .replace(/<(br|\/p|\/tr|\/div|\/li)\s*\/?>/gi, "\n").replace(/<a [^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, "$2 ($1)")
+    .replace(/<[^>]+>/g, "").replace(/&#8377;/g, "Rs ").replace(/&#8217;/g, "'").replace(/&amp;/g, "&").replace(/&nbsp;/g, " ")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/[ \t]+/g, " ").replace(/\n\s*\n\s*/g, "\n\n").trim();
+}
 export const todayIST = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const isEmail = (s: unknown): s is string => typeof s === "string" && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(s.trim());
 
@@ -44,8 +55,9 @@ export async function employeeFacts(db: SupabaseClient, ws: string, id: string) 
     const mp = (Array.isArray(m?.profiles) ? m?.profiles[0] : m?.profiles) as { full_name?: string } | null;
     manager = mp?.full_name ?? m?.full_name ?? null;
   }
-  const work = e.work_email || (await loginEmail(db, e.user_id));
-  return { ...e, name: prof?.full_name ?? e.full_name ?? "", manager, to: recipients(e.personal_email, work) };
+  // Personal, work (from Keka or the joining form) and the login they sign in with; repeats are dropped.
+  const login = await loginEmail(db, e.user_id);
+  return { ...e, name: prof?.full_name ?? e.full_name ?? "", manager, to: recipients(e.personal_email, e.work_email, login) };
 }
 export type EmployeeFacts = NonNullable<Awaited<ReturnType<typeof employeeFacts>>>;
 
@@ -92,7 +104,7 @@ export async function sendHrEmail(db: SupabaseClient, opts: {
   try {
     if (!opts.to.length) throw new Error("No email address on their profile");
     const attachments = opts.kind === "welcome" ? [await rulesPdf(db)] : undefined;
-    await sendEmail({ to: opts.to, subject, htmlContent: html, attachments, replyTo: "contact@thevividview.in" });
+    await sendEmail({ to: opts.to, subject, htmlContent: html, textContent: plainText(html), attachments, replyTo: "contact@thevividview.in" });
   } catch (e) {
     err = (e as Error).message?.slice(0, 300) || "Could not send";
   }

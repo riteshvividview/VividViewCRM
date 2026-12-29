@@ -56,10 +56,11 @@ export async function POST(req: Request, { params }: Params) {
     } else if (e.in_probation) {
       // Confirmed: probation ends the day before, so payroll pays the full salary from the effective date.
       patch.probation_end_date = addDays(effective, -1);
-      if (to.value.startsWith("permanent")) {
-        kind = "confirmation";
-        extra = { effective_date: effective, annual_ctc: Number(patch.salary_ctc ?? e.salary_ctc ?? 0), notice_label: noticeWords(e.notice_period_days) };
-      }
+    }
+    // Out of probation or an internship into a permanent role: the confirmation email.
+    if (to.value.startsWith("permanent") && (e.in_probation || from === "intern")) {
+      kind = "confirmation";
+      extra = { effective_date: effective, annual_ctc: Number(patch.salary_ctc ?? e.salary_ctc ?? 0), notice_label: noticeWords(e.notice_period_days) };
     }
     summary = `Status changed to ${to.label} from ${effective}`;
   } else if (body.action === "promotion") {
@@ -88,7 +89,7 @@ export async function POST(req: Request, { params }: Params) {
       manager = mp?.full_name ?? m?.full_name ?? null;
     }
     kind = "promotion";
-    extra = { designation: e.designation ?? "", new_designation: title || e.designation || "", effective_date: effective,
+    extra = { designation: e.designation ?? "", new_designation: title || e.designation || "", effective_date: effective, salary_changed: !!ctc && ctc !== Number(e.salary_ctc ?? 0),
       annual_ctc: Number(patch.salary_ctc ?? e.salary_ctc ?? 0), reporting_to: manager ?? "Mr. Ritesh Poshetwar", payroll_from: day(body.payroll_from) ?? effective };
     summary = [title && title !== e.designation ? `Designation ${e.designation ?? "-"} -> ${title}` : "", ctc ? `CTC ${e.salary_ctc ?? 0} -> ${ctc}` : ""].filter(Boolean).join(", ") + ` from ${effective}`;
   } else if (body.action === "notice") {

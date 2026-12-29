@@ -4,12 +4,13 @@ interface SendEmailOptions {
   to: string | string[];
   subject: string;
   htmlContent: string;
+  textContent?: string;
   /** Files sent with the email: base64 content and the file name the person sees. */
   attachments?: { name: string; content: string }[];
   replyTo?: string;
 }
 
-export async function sendEmail({ to: recipients, subject, htmlContent, attachments, replyTo }: SendEmailOptions): Promise<void> {
+export async function sendEmail({ to: recipients, subject, htmlContent, textContent, attachments, replyTo }: SendEmailOptions): Promise<void> {
   const all = [...new Set((Array.isArray(recipients) ? recipients : [recipients]).map((x) => x.trim()).filter(Boolean))];
   if (!all.length) throw new Error("No email address");
   const real = all.filter((x) => !/\.(test|invalid|example|localhost)$/i.test(x.split("@")[1] ?? ""));
@@ -42,6 +43,7 @@ export async function sendEmail({ to: recipients, subject, htmlContent, attachme
       to: real.map((email) => ({ email })),
       subject,
       htmlContent,
+      ...(textContent ? { textContent } : {}),
       ...(attachments?.length ? { attachment: attachments } : {}),
       ...(replyTo ? { replyTo: { email: replyTo } } : {}),
     }),
