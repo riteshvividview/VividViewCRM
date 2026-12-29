@@ -11,7 +11,6 @@ import { HRMS_FEATURES } from "@/lib/hrms/features";
 import { useShellProfile } from "@/lib/supabase/profile-context";
 import { toast } from "sonner";
 import { CycleSettings } from "@/components/hrms/cycle-settings";
-import { KekaImport } from "@/components/hrms/keka-import";
 import { LocationSettings } from "@/components/hrms/location-settings";
 
 const SETUP = [
@@ -95,11 +94,6 @@ export default function HrmsSettingsPage() {
         </div>
       </section>
 
-      <section>
-        <h2 className="text-sm font-semibold">Import from Keka</h2>
-        <p className="mt-0.5 text-xs text-muted-foreground">Copies records from Keka. Keka is only read, never changed. Days already in HRMS are kept.</p>
-        <div className="mt-3"><KekaImport /></div>
-      </section>
     </div>
   );
 }

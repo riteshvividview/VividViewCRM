@@ -98,35 +98,6 @@ async function act(id: string, action: "seen" | "excuse" | "unexcuse") {
   if (!res.ok) throw new Error(json.error ?? "Could not update");
 }
 
-/** "Sync from Keka": temporary while some people still clock in on Keka. */
-export function KekaSyncButton({ onDone }: { onDone?: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [last, setLast] = useState<string | null>(null);
-  useEffect(() => {
-    fetch("/api/hrms/keka/sync").then((r) => (r.ok ? r.json() : null)).then((j) => setLast(j?.last?.finished_at ?? null)).catch(() => {});
-  }, []);
-  async function sync() {
-    setBusy(true);
-    const t = toast.loading("Syncing attendance, places and leave from Keka… this can take a minute");
-    try {
-      const res = await fetch("/api/hrms/keka/sync", { method: "POST" });
-      const j = await res.json();
-      if (!res.ok) throw new Error(j.error ?? "Sync failed");
-      const n = (k: string) => (j.counts?.[k]?.added ?? 0) + (j.counts?.[k]?.updated ?? 0);
-      toast.success(`Synced from Keka: ${n("attendance")} attendance days, ${n("leaves")} leave requests, ${n("balances")} leave balances`, { id: t });
-      if (j.problems?.length) toast.warning(`${j.problems.length} item(s) need a look: ${j.problems[0]}`);
-      setLast(new Date().toISOString());
-      onDone?.();
-    } catch (e) { toast.error((e as Error).message, { id: t }); }
-    finally { setBusy(false); }
-  }
-  return (
-    <Button variant="outline" size="sm" className="gap-2" onClick={sync} disabled={busy} title={last ? `Last synced ${new Date(last).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : "Not synced yet"}>
-      {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}Sync from Keka
-    </Button>
-  );
-}
-
 /** Reasons staff gave for a late or half day that the CEO hasn't looked at. */
 function ReasonsWaiting({ onChange }: { onChange: () => void }) {
   const [items, setItems] = useState<{ id: string; date: string; status: string; check_in: string | null; staff_reason: string; excused_at: string | null; hr_employees: TeamRow["hr_employees"] }[]>([]);
@@ -309,7 +280,7 @@ export function AttendanceLocations() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
         <input type="date" value={date} max={istToday()} onChange={(e) => e.target.value && setDate(e.target.value)} className="rounded-lg border border-gray-200 px-3 py-1.5 text-sm" />
-        <span className="text-xs text-muted-foreground">Places from the app and from Keka. Use Sync from Keka to bring in today&apos;s Keka punches.</span>
+        <span className="text-xs text-muted-foreground">Places from the app and from Keka.</span>
       </div>
       <div className="overflow-hidden rounded-xl border bg-card">
         <div className="flex items-center justify-between border-b px-4 py-3">

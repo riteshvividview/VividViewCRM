@@ -1,3 +1,4 @@
+import { aadhaarOk, panOk } from "@/lib/hrms/id-checks";
 export type Answers = Record<string, string>;
 type Field = [string, string, string?, boolean?];
 export const groups: [string, Field[]][] = [
@@ -76,8 +77,8 @@ export function validate(a: Answers) {
       )
         return "Check " + label;
     }
-  if (!/^[A-Z]{5}\d{4}[A-Z]$/.test(a.pan_number)) return "Check your PAN";
-  if (!/^[2-9]\d{11}$/.test(a.aadhaar_number))
+  if (!panOk(a.pan_number)) return "Check your PAN: it should look like ABCPE1234F (the 4th letter is P for a person)";
+  if (!aadhaarOk(a.aadhaar_number))
     return "Enter your full 12-digit Aadhaar number";
   if (a.uan_number && !/^\d{12}$/.test(a.uan_number)) return "Check your UAN";
   if (!/^\d{6,20}$/.test(a.bank_account_number))

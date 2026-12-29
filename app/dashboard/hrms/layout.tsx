@@ -8,6 +8,7 @@ import { useShellProfile } from "@/lib/supabase/profile-context";
 import { hrmsFeatureForPath, hrmsFeatureKey } from "@/lib/hrms/features";
 import type { UserRole } from "@/types";
 import { LocationGate } from "@/components/hrms/location-checks";
+import { HrmsWelcomeConfetti } from "@/components/hrms/hrms-welcome-confetti";
 
 /** HRMS is open only to some roles for now (openTo in lib/rbac/modules.ts): everyone else sees this notice on every HRMS page. */
 export default function HrmsLayout({ children }: { children: React.ReactNode }) {
@@ -15,7 +16,7 @@ export default function HrmsLayout({ children }: { children: React.ReactNode }) 
   const role = (profile?.role ?? "employee") as UserRole;
   const off = hrmsFeatureForPath(usePathname());
   if (!isComingSoonApp("hrms", role, profile?.user_id)) {
-    if (!off || profile?.features?.includes(hrmsFeatureKey(off.key))) return <LocationGate>{children}</LocationGate>;
+    if (!off || profile?.features?.includes(hrmsFeatureKey(off.key))) return <LocationGate><div className="relative"><HrmsWelcomeConfetti userId={profile?.user_id} />{children}</div></LocationGate>;
     return (
       <div className="flex min-h-[60vh] items-center justify-center px-4 text-center">
         <div className="max-w-md">

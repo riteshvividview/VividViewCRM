@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { aadhaarOk, panOk } from "@/lib/hrms/id-checks";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, isHR, writeAuditLog } from "../../attendance/_lib/helpers";
 import { notifyUsers } from "../../attendance/_lib/notifications";
@@ -39,7 +40,7 @@ const EDITABLE_FIELDS = [
 ];
 /** Salary details people add themselves, once. After that only HR can change them. */
 const SELF_FILL: Record<string, { label: string; ok: RegExp }> = {
-  pan_number: { label: "PAN", ok: /^[A-Z]{5}\d{4}[A-Z]$/ },
+  pan_number: { label: "PAN", ok: /^[A-Z]{3}P[A-Z]\d{4}[A-Z]$/ },
   uan_number: { label: "UAN", ok: /^\d{12}$/ },
   bank_name: { label: "bank name", ok: /^.{2,80}$/ },
   bank_ifsc: { label: "IFSC code", ok: /^[A-Z]{4}0[A-Z0-9]{6}$/ },
@@ -127,6 +128,18 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   if ("location_exempt" in update) update.location_exempt = update.location_exempt === true || update.location_exempt === "true";
   if (update.wfh_cut_percent != null && !(Number(update.wfh_cut_percent) >= 0 && Number(update.wfh_cut_percent) <= 100)) {
     return NextResponse.json({ error: "The work from home pay cut must be between 0 and 100%, or empty for the company setting" }, { status: 400 });
+  }
+  const ids = typeof update.pan_number === "string" || typeof update.aadhaar_number === "string"
+    ? (await adminClient().from("hr_employees").select("pan_number,aadhaar_number").eq("id", id).eq("workspace_id", ctx.workspaceId).maybeSingle()).data
+    : null;
+  // Only new or changed numbers are checked, so older records can still be saved.
+  if (typeof update.pan_number === "string" && update.pan_number.replace(/\s/g, "").toUpperCase() !== (ids?.pan_number ?? "")) {
+    update.pan_number = update.pan_number.replace(/\s/g, "").toUpperCase();
+    if (!panOk(update.pan_number as string)) return NextResponse.json({ error: "Check the PAN: it should look like ABCPE1234F (the 4th letter is P for a person)" }, { status: 400 });
+  }
+  if (typeof update.aadhaar_number === "string" && update.aadhaar_number.replace(/\s/g, "") !== (ids?.aadhaar_number ?? "").replace(/\s/g, "")) {
+    update.aadhaar_number = update.aadhaar_number.replace(/\s/g, "");
+    if (!aadhaarOk(update.aadhaar_number as string)) return NextResponse.json({ error: "Check the Aadhaar number: it is not a valid 12-digit Aadhaar" }, { status: 400 });
   }
   if (update.reporting_manager_id === id) {
     return NextResponse.json({ error: "An employee cannot report to themselves" }, { status: 400 });

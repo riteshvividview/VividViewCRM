@@ -25,6 +25,12 @@ const gps = (l: Loc) => typeof l?.latitude === "number" && typeof l?.longitude =
 const coords = (lat: number, lng: number) => `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
 const ERR: Record<string, string> = { denied: "Location blocked by them", unavailable: "Location off on the device", timeout: "Location not found in time" };
 const FLAG: Record<string, string> = { low_accuracy: "rough location", too_fast: "jumped too far too fast" };
+/** The street address Keka sent, without its place name in front. Null when Keka recorded no location (a web clock-in). */
+const streetOf = (l: Loc) => {
+  if (!l?.address || l.request || gps(l)) return null;
+  const a = l.place && l.address.startsWith(l.place + " · ") ? l.address.slice(l.place.length + 3) : l.address;
+  return a && a !== l.place ? a : null;
+};
 const mapsLink = (q: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
 
 /** The map icon. Opens the day: punches, every location check and gaps, on a map. */
@@ -126,13 +132,20 @@ export function DayMapDialog({ employeeId, date, onClose }: { employeeId: string
               </Section>
             </div>
             <div className="relative min-h-[360px]">
-              {points.length ? <DayTrailMap points={points} offices={data.offices} focus={focus} /> : (
+              {points.length ? <DayTrailMap points={points} offices={data.offices} focus={focus} /> : (streetOf(d?.check_in_location ?? null) || streetOf(d?.check_out_location ?? null)) ? (
+                <iframe
+                  title="Punch address on the map"
+                  className="absolute inset-0 h-full w-full border-0"
+                  loading="lazy" referrerPolicy="no-referrer"
+                  src={`https://maps.google.com/maps?q=${encodeURIComponent((streetOf(d?.check_in_location ?? null) || streetOf(d?.check_out_location ?? null))!)}&z=16&output=embed`}
+                />
+              ) : (
                 <div className="flex h-full min-h-[360px] flex-col items-center justify-center gap-2 bg-gray-50 p-6 text-center">
                   <MapPin className="h-6 w-6 text-gray-300" />
                   <p className="text-sm font-medium text-gray-700">No map points for this day</p>
                   <p className="max-w-sm text-xs text-muted-foreground">
-                    {d?.check_in_location?.address || d?.check_out_location?.address
-                      ? "Keka shares only the address, not the exact point. Use Open in Google Maps next to the address on the left."
+                    {d?.check_in_source === "keka" || d?.check_out_source === "keka"
+                      ? "Keka did not record a location for this punch (a web clock-in has none). Clock-ins in our app always show on the map."
                       : "Map points come from clock-ins and location checks in our app."}
                   </p>
                 </div>
@@ -161,8 +174,8 @@ function Punch({ label, at, src, l, letter, onFocus, tone }: { label: string; at
         {place && <p className="mt-0.5 text-[11px] text-gray-500">{place}{typeof l?.distance_meters === "number" ? ` · ${Math.round(l.distance_meters)} m from office` : ""}</p>}
         {gps(l) ? (
           <button type="button" onClick={() => onFocus([l!.latitude!, l!.longitude!])} className="text-[11px] text-indigo-600 hover:underline">{coords(l!.latitude!, l!.longitude!)}</button>
-        ) : l?.address && !l.request ? (
-          <a href={mapsLink(l.place && l.address.startsWith(l.place + " · ") ? l.address.slice(l.place.length + 3) : l.address)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] text-indigo-600 hover:underline">Open in Google Maps<ExternalLink className="h-2.5 w-2.5" /></a>
+        ) : streetOf(l) ? (
+          <a href={mapsLink(streetOf(l)!)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] text-indigo-600 hover:underline">Open in Google Maps<ExternalLink className="h-2.5 w-2.5" /></a>
         ) : null}
       </div>
     </div>

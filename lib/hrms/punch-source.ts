@@ -1,7 +1,7 @@
 /** Where a clock-in or clock-out came from, for screens. Older days only have the day's `source`. */
 export type PunchSource = "scanner" | "web" | "mobile" | "keka" | "manual" | "system";
 
-const LABELS: Record<PunchSource, string> = { scanner: "Scanner", web: "App", mobile: "Phone app", keka: "Keka", manual: "Set by HR", system: "System" };
+const LABELS: Record<PunchSource, string> = { scanner: "Scanner", web: "ViVi", mobile: "ViVi phone", keka: "Keka", manual: "Set by HR", system: "System" };
 const OLD: Record<string, PunchSource> = { biometric: "scanner", web: "web", mobile: "mobile", import: "keka", system: "system", manual: "manual" };
 
 export function punchSource(row: { check_in_source?: string | null; check_out_source?: string | null; source?: string | null } | null | undefined, which: "in" | "out"): PunchSource | null {

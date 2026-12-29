@@ -20,9 +20,6 @@ export interface ModuleNavItem {
   roles?: UserRole[];
 }
 
-/** HRMS is open to these accounts before release, so the developer can see the staff view. Remove when HRMS opens to everyone. */
-export const HRMS_PREVIEW_USERS = ["28933a85-eb55-422b-80d8-305a058a8c1e"];
-
 export type AppId = "hrms" | "tasks" | "crm" | "finance" | "admin";
 
 export interface AppDef {
@@ -44,7 +41,7 @@ export interface AppDef {
 // Top-level apps shown on the launcher. Each module belongs to exactly one app,
 // and the sidebar only shows the modules of the app the user is currently in.
 export const APPS: AppDef[] = [
-  { id: "hrms",    label: "HRMS",            description: "Employees, attendance, leave, payroll, performance & hiring", icon: "Users",       accent: "from-purple-600 to-violet-700", comingSoon: true, openTo: ["super_admin"], openToUsers: HRMS_PREVIEW_USERS },
+  { id: "hrms",    label: "HRMS",            description: "Employees, attendance, leave, payroll, performance & hiring", icon: "Users",       accent: "from-purple-600 to-violet-700" },
   { id: "tasks",   label: "Task Management", description: "Brands, boards, files, chat and team planning",               icon: "CircleCheck", accent: "from-blue-600 to-indigo-700" },
   { id: "crm",     label: "CRM",             description: "Leads, deals, contacts, campaigns and sales teams",            icon: "Handshake",   accent: "from-emerald-600 to-teal-700", hidden: true },
   { id: "finance", label: "Invoices",        description: "Invoices, payments and billing settings",                      icon: "Receipt",     accent: "from-amber-500 to-orange-600", hidden: true },

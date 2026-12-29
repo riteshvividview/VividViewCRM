@@ -2,7 +2,7 @@
 import { SortSelect } from "@/components/shared/sort-select";
 import { sortPeople, type SortKey } from "@/lib/sort-people";
 import { AttendanceFix } from "@/components/hrms/attendance-fix";
-import { TeamAttendance, AttendanceLocations, KekaSyncButton } from "@/components/hrms/attendance-team";
+import { TeamAttendance, AttendanceLocations } from "@/components/hrms/attendance-team";
 import { LateReasons } from "@/components/hrms/late-reasons";
 
 import { useCallback, useEffect, useState } from "react";
@@ -86,7 +86,7 @@ interface BreakRecord {
   break_type: string;
 }
 
-/** Small label under a time: Scanner, App, Phone app, Keka or Set by HR. */
+/** Small label under a time: Scanner, ViVi, ViVi phone, Keka or Set by HR. */
 function SourceTag({ s }: { s: PunchSource | null }) {
   if (!s) return null;
   const tone = s === "scanner" ? "bg-violet-50 text-violet-700" : s === "web" || s === "mobile" ? "bg-sky-50 text-sky-700" : s === "manual" ? "bg-amber-50 text-amber-700" : "bg-gray-100 text-gray-600";
@@ -351,7 +351,6 @@ export default function AttendancePage() {
   const [employeeId, setEmployeeId] = useState<string | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
   // Bumped after a Keka sync so the Team and Locations tabs reload.
-  const [syncs, setSyncs] = useState(0);
 
   const isHRLevel = role === "super_admin" || role === "hr";
   const isTeamLead = role === "team_lead";
@@ -395,7 +394,6 @@ export default function AttendancePage() {
         subtitle="Punches, shifts, calendar and team attendance"
         actions={isHRLevel && (
           <div className="flex flex-wrap gap-2">
-            {isBoss && <KekaSyncButton onDone={() => setSyncs((n) => n + 1)} />}
             <Link href="/dashboard/hrms/attendance/shifts">
               <Button variant="outline" size="sm" className="gap-2"><Settings className="h-4 w-4" />Manage Shifts</Button>
             </Link>
@@ -440,7 +438,7 @@ export default function AttendancePage() {
 
         {(isHRLevel || isTeamLead) && (
           <TabsContent value="team">
-            <TeamAttendance key={syncs} isTeamLead={isTeamLead} />
+            <TeamAttendance isTeamLead={isTeamLead} />
             {isTeamLead && <div className="mt-6"><TeamMonthlySummary /></div>}
           </TabsContent>
         )}
@@ -453,7 +451,7 @@ export default function AttendancePage() {
 
         {isHRLevel && (
           <TabsContent value="locations">
-            <AttendanceLocations key={syncs} />
+            <AttendanceLocations />
           </TabsContent>
         )}
 
