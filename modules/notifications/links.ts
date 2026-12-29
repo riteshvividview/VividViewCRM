@@ -4,6 +4,7 @@ import type { Notification } from "./types";
 const HRMS_PAGES: Record<string, string> = {
   hrms_expenses: "/dashboard/hrms/expenses",
   hrms_onboarding: "/dashboard/hrms/employees/new",
+  attendance_reason: "/dashboard/hrms/attendance?tab=team",
   hrms_loans: "/dashboard/hrms/loans",
   hrms_tickets: "/dashboard/hrms/helpdesk",
   hrms_exits: "/dashboard/hrms/exits",

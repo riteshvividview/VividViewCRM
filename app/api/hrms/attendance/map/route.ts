@@ -29,7 +29,8 @@ export async function GET(request: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
   const punches = (records ?? [])
-    .filter((r) => r.check_in_location || r.check_out_location)
+    // Only punches with a map position (Keka gives a place name, not a position).
+    .filter((r) => (typeof (r.check_in_location as { latitude?: unknown } | null)?.latitude === "number") || (typeof (r.check_out_location as { latitude?: unknown } | null)?.latitude === "number"))
     .map((r) => ({
       attendance_id: r.id,
       employee_id: r.employee_id,
@@ -38,8 +39,8 @@ export async function GET(request: NextRequest) {
       work_mode: r.work_mode,
       check_in: r.check_in,
       check_out: r.check_out,
-      check_in_location: r.check_in_location,
-      check_out_location: r.check_out_location,
+      check_in_location: typeof (r.check_in_location as { latitude?: unknown } | null)?.latitude === "number" ? r.check_in_location : null,
+      check_out_location: typeof (r.check_out_location as { latitude?: unknown } | null)?.latitude === "number" ? r.check_out_location : null,
     }));
 
   return NextResponse.json({ date, offices, punches });

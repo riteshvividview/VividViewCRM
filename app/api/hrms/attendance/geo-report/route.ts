@@ -80,8 +80,10 @@ export async function GET(request: NextRequest) {
   const remoteRecords: any[] = [];
 
   for (const a of attendance ?? []) {
-    const checkInLoc = a.check_in_location as PunchLocation | null;
-    const checkOutLoc = a.check_out_location as PunchLocation | null;
+    // Only punches with a map position count here (Keka gives a place name, not a position).
+    const pos = (l: unknown) => (typeof (l as PunchLocation | null)?.latitude === "number" ? (l as PunchLocation) : null);
+    const checkInLoc = pos(a.check_in_location);
+    const checkOutLoc = pos(a.check_out_location);
     if (!checkInLoc && !checkOutLoc) continue;
 
     const zone = checkInLoc?.zone ?? checkOutLoc?.zone ?? null;

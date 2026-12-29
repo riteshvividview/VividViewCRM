@@ -1,0 +1,88 @@
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
+import { adminClient, getAuthContext, isHR, isMonthClosed, isValidDateString, istToday, writeAuditLog } from "../_lib/helpers";
+import { notifyHR } from "../_lib/notifications";
+import { payrollLock } from "../_lib/payroll-lock";
+
+const REASON_DAYS = ["late", "half_day"];
+const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
+
+/** GET (HR): reasons the CEO hasn't looked at yet, newest first. */
+export async function GET() {
+  const ctx = await getAuthContext();
+  if (!ctx) return fail("Unauthorized", 401);
+  if (!isHR(ctx.role)) return fail("Forbidden", 403);
+  const { data, error } = await adminClient().from("hr_attendance")
+    .select("id, date, status, check_in, staff_reason, staff_reason_at, excused_at, hr_employees(employee_code, full_name, profiles(full_name))")
+    .eq("workspace_id", ctx.workspaceId).not("staff_reason", "is", null).is("reason_seen_at", null)
+    .order("staff_reason_at", { ascending: false }).limit(100);
+  if (error) return fail(error.code === "42703" ? "Reasons need setup 92." : error.message, 503);
+  return NextResponse.json({ items: data ?? [] }, { headers: { "Cache-Control": "private, no-store" } });
+}
+
+/** POST { date, reason } (staff): tell the CEO why they were late or on a half day. */
+export async function POST(request: NextRequest) {
+  const ctx = await getAuthContext();
+  if (!ctx) return fail("Unauthorized", 401);
+  if (!ctx.employeeId) return fail("No employee record linked to this account", 404);
+  const body = await request.json().catch(() => ({}));
+  const date = String(body.date ?? ""), reason = String(body.reason ?? "").trim();
+  if (!isValidDateString(date) || date > istToday()) return fail("Pick a valid day");
+  if (reason.length < 3 || reason.length > 500) return fail("Write the reason (up to 500 letters)");
+  const db = adminClient();
+  const { data: row } = await db.from("hr_attendance").select("id, status, excused_at").eq("workspace_id", ctx.workspaceId)
+    .eq("employee_id", ctx.employeeId).eq("date", date).maybeSingle();
+  if (!row || (!REASON_DAYS.includes(row.status) && !row.excused_at)) return fail("A reason can only be given for a late or half day.");
+  const { error } = await db.from("hr_attendance").update({ staff_reason: reason, staff_reason_at: new Date().toISOString(), reason_seen_at: null }).eq("id", row.id);
+  if (error) return fail(error.code === "42703" ? "Reasons need setup 92." : "Could not save the reason", 500);
+  const { data: me } = await db.from("hr_employees").select("employee_code, full_name, profiles(full_name)").eq("id", ctx.employeeId).maybeSingle();
+  const name = (me?.profiles as unknown as { full_name?: string } | null)?.full_name || me?.full_name || me?.employee_code || "An employee";
+  const nice = new Date(date + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  await notifyHR(db, ctx.workspaceId, {
+    type: "hr_request",
+    title: `${name}: reason for ${row.status === "late" ? "coming late" : "the half day"} on ${nice}`,
+    body: reason.length > 160 ? reason.slice(0, 157) + "…" : reason,
+    entity_type: "attendance_reason", entity_id: row.id,
+  }, [ctx.userId]).catch(() => {});
+  return NextResponse.json({ ok: true });
+}
+
+/**
+ * PATCH { id, action } (HR): "seen" marks a reason read; "excuse" turns a late or half day into present;
+ * "unexcuse" puts it back. The employee is not told about any of these.
+ */
+export async function PATCH(request: NextRequest) {
+  const ctx = await getAuthContext();
+  if (!ctx) return fail("Unauthorized", 401);
+  if (!isHR(ctx.role)) return fail("Forbidden", 403);
+  const body = await request.json().catch(() => ({}));
+  const db = adminClient();
+  const { data: row } = await db.from("hr_attendance").select("id, employee_id, date, status, late_minutes, excused_at, excused_from")
+    .eq("workspace_id", ctx.workspaceId).eq("id", String(body.id ?? "")).maybeSingle();
+  if (!row) return fail("Attendance day not found", 404);
+  const now = new Date().toISOString();
+  if (body.action === "seen") {
+    await db.from("hr_attendance").update({ reason_seen_at: now }).eq("id", row.id);
+    return NextResponse.json({ ok: true });
+  }
+  if (body.action !== "excuse" && body.action !== "unexcuse") return fail("Choose an action");
+  if (await isMonthClosed(db, ctx.workspaceId, row.date)) return fail("This month is closed for payroll. Reopen it first.", 409);
+  const locked = await payrollLock(db, ctx.workspaceId, row.employee_id, row.date);
+  if (locked) return locked;
+  let patch: Record<string, unknown>;
+  if (body.action === "excuse") {
+    if (row.excused_at) return NextResponse.json({ ok: true });
+    if (!REASON_DAYS.includes(row.status)) return fail("Only a late or half day can be excused.");
+    patch = { status: "present", late_minutes: 0, excused_at: now, excused_by: ctx.userId, excused_from: row.status, reason_seen_at: now, is_regularized: true };
+  } else {
+    if (!row.excused_at) return NextResponse.json({ ok: true });
+    patch = { status: row.excused_from ?? "late", excused_at: null, excused_by: null, excused_from: null };
+  }
+  const { error } = await db.from("hr_attendance").update(patch).eq("id", row.id);
+  if (error) return fail("Could not update the day", 500);
+  await writeAuditLog(db, ctx.workspaceId, {
+    entity_type: "attendance", entity_id: row.id, action: body.action,
+    description: `${body.action === "excuse" ? "Excused" : "Undid excuse for"} ${row.status} on ${row.date}`, performed_by: ctx.userId,
+  }).catch(() => {});
+  return NextResponse.json({ ok: true });
+}

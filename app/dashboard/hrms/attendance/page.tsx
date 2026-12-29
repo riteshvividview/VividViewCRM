@@ -2,6 +2,8 @@
 import { SortSelect } from "@/components/shared/sort-select";
 import { sortPeople, type SortKey } from "@/lib/sort-people";
 import { AttendanceFix } from "@/components/hrms/attendance-fix";
+import { TeamAttendance, AttendanceLocations, KekaSyncButton } from "@/components/hrms/attendance-team";
+import { LateReasons } from "@/components/hrms/late-reasons";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -348,6 +350,8 @@ export default function AttendancePage() {
   const [role, setRole] = useState<UserRole>("employee");
   const [employeeId, setEmployeeId] = useState<string | null>(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
+  // Bumped after a Keka sync so the Team and Locations tabs reload.
+  const [syncs, setSyncs] = useState(0);
 
   const isHRLevel = role === "super_admin" || role === "hr";
   const isTeamLead = role === "team_lead";
@@ -380,8 +384,9 @@ export default function AttendancePage() {
   }
 
   // ?tab= opens one tab directly (links from notifications and the home page).
-  const tabs = [...(isBoss ? [] : ["my"]), ...(isBoss && !requested ? [] : ["calendar"]), ...(isHRLevel ? ["dashboard", "reports"] : []), ...(isHRLevel || isTeamLead ? ["team", "corrections"] : [])];
-  const tab = asked && tabs.includes(asked) ? asked : isHRLevel ? "dashboard" : "my";
+  const tabs = [...(isBoss ? [] : ["my"]), ...(isBoss && !requested ? [] : ["calendar"]), ...(isHRLevel ? ["dashboard", "reports", "locations"] : []), ...(isHRLevel || isTeamLead ? ["team", "corrections"] : [])];
+  // HR and the CEO land on Team: who is in today, then the dashboard.
+  const tab = asked && tabs.includes(asked) ? asked : isHRLevel ? "team" : "my";
 
   return (
     <div className="space-y-6">
@@ -390,6 +395,7 @@ export default function AttendancePage() {
         subtitle="Punches, shifts, calendar and team attendance"
         actions={isHRLevel && (
           <div className="flex flex-wrap gap-2">
+            {isBoss && <KekaSyncButton onDone={() => setSyncs((n) => n + 1)} />}
             <Link href="/dashboard/hrms/attendance/shifts">
               <Button variant="outline" size="sm" className="gap-2"><Settings className="h-4 w-4" />Manage Shifts</Button>
             </Link>
@@ -410,13 +416,15 @@ export default function AttendancePage() {
         <TabsList className="flex-wrap h-auto gap-1">
           {!isBoss && <TabsTrigger value="my">My Attendance</TabsTrigger>}
           {(!isBoss || requested) && <TabsTrigger value="calendar">Calendar</TabsTrigger>}
-          {isHRLevel && <TabsTrigger value="dashboard">Dashboard</TabsTrigger>}
           {(isHRLevel || isTeamLead) && <TabsTrigger value="team">{isTeamLead ? "Team Attendance" : "Team"}</TabsTrigger>}
+          {isHRLevel && <TabsTrigger value="dashboard">Dashboard</TabsTrigger>}
           {(isHRLevel || isTeamLead) && <TabsTrigger value="corrections">Corrections</TabsTrigger>}
+          {isHRLevel && <TabsTrigger value="locations">Locations</TabsTrigger>}
           {isHRLevel && <TabsTrigger value="reports">Reports</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="my">
+          {employeeId && <LateReasons employeeId={employeeId} />}
           <MyAttendanceTab employeeId={employeeId} />
         </TabsContent>
 
@@ -432,13 +440,20 @@ export default function AttendancePage() {
 
         {(isHRLevel || isTeamLead) && (
           <TabsContent value="team">
-            <TeamTab isTeamLead={isTeamLead} />
+            <TeamAttendance key={syncs} isTeamLead={isTeamLead} />
+            {isTeamLead && <div className="mt-6"><TeamMonthlySummary /></div>}
           </TabsContent>
         )}
 
         {(isHRLevel || isTeamLead) && (
           <TabsContent value="corrections">
             <CorrectionsTab key={requested} target={isHRLevel?requested:null} isHRLevel={isHRLevel} />
+          </TabsContent>
+        )}
+
+        {isHRLevel && (
+          <TabsContent value="locations">
+            <AttendanceLocations key={syncs} />
           </TabsContent>
         )}
 
@@ -1196,147 +1211,6 @@ function DashboardTab() {
 }
 
 // ── Team Tab ────────────────────────────────────────────────────────────────
-
-function TeamTab({ isTeamLead }: { isTeamLead: boolean }) {
-  const [records, setRecords] = useState<TeamRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [selectedDate, setSelectedDate] = useState(istToday());
-  const [sort, setSort] = useState<SortKey>("id_asc");
-
-  useEffect(() => {
-    (async () => {
-      setLoading(true);
-      const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) { setLoading(false); return; }
-      const { data: profile } = await supabase.from("profiles").select("workspace_id").eq("user_id", user.id).single();
-      if (!profile?.workspace_id) { setLoading(false); return; }
-
-      const { data } = await supabase
-        .from("hr_attendance")
-        .select("id, employee_id, status, check_in, check_out, source, check_in_source, check_out_source, work_minutes, late_minutes, early_leave_reason, work_mode, hr_shifts(code), hr_employees(employee_code, designation, full_name, profiles(full_name, avatar_url))")
-        .eq("workspace_id", profile.workspace_id)
-        .eq("date", selectedDate)
-        .order("check_in", { ascending: true });
-
-      setRecords((data ?? []) as unknown as TeamRecord[]);
-      setLoading(false);
-    })();
-  }, [selectedDate]);
-
-  function shiftDate(d: number) {
-    const date = new Date(`${selectedDate}T00:00:00Z`);
-    date.setUTCDate(date.getUTCDate() + d);
-    setSelectedDate(date.toISOString().split("T")[0]);
-  }
-
-  const summary: Record<string, number> = {};
-  for (const r of records) summary[r.status] = (summary[r.status] ?? 0) + 1;
-
-  const cards = [
-    { key: "present", label: "Present", color: "text-green-700 bg-green-50" },
-    { key: "absent", label: "Absent", color: "text-red-700 bg-red-50" },
-    { key: "late", label: "Late", color: "text-yellow-700 bg-yellow-50" },
-    { key: "on_leave", label: "On Leave", color: "text-blue-700 bg-blue-50" },
-    { key: "half_day", label: "Half Day", color: "text-orange-700 bg-orange-50" },
-    { key: "work_from_home", label: "WFH", color: "text-purple-700 bg-purple-50" },
-  ];
-
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center gap-3">
-        <Button variant="outline" size="icon" onClick={() => shiftDate(-1)}><ChevronLeft className="h-4 w-4" /></Button>
-        <input
-          type="date"
-          value={selectedDate}
-          onChange={(e) => setSelectedDate(e.target.value)}
-          className="border border-gray-200 rounded-lg px-3 py-1.5 text-sm"
-        />
-        <Button variant="outline" size="icon" onClick={() => shiftDate(1)} disabled={selectedDate >= istToday()}>
-          <ChevronRight className="h-4 w-4" />
-        </Button>
-        {selectedDate === istToday() && <span className="text-xs font-medium text-indigo-600 bg-indigo-50 px-2 py-1 rounded-full">Today</span>}
-        <div className="ml-auto"><SortSelect value={sort} onChange={setSort} keys={["id_asc", "id_desc", "name_asc", "name_desc"]} className="w-[170px] h-9" /></div>
-      </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-        {cards.map((s) => (
-          <div key={s.key} className={cn("rounded-xl p-4", s.color)}>
-            <p className="text-xs font-medium opacity-80">{s.label}</p>
-            <p className="text-2xl font-bold mt-1">{loading ? "—" : (summary[s.key] ?? 0)}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="bg-white rounded-xl border border-gray-100 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-gray-100 bg-gray-50">
-                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wide">Employee</th>
-                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wide hidden sm:table-cell">Shift</th>
-                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wide hidden sm:table-cell">Check In</th>
-                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wide hidden sm:table-cell">Check Out</th>
-                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wide hidden md:table-cell">Hours</th>
-                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wide">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                [...Array(8)].map((_, i) => (
-                  <tr key={i} className="border-b border-gray-50">
-                    {[...Array(6)].map((_, j) => <td key={j} className="px-4 py-3"><div className="h-4 bg-gray-100 rounded animate-pulse" /></td>)}
-                  </tr>
-                ))
-              ) : records.length === 0 ? (
-                <tr><td colSpan={6} className="text-center py-12 text-gray-400">No attendance records for this date</td></tr>
-              ) : (
-                sortPeople(records, sort, { code: (r) => r.hr_employees?.employee_code, name: (r) => r.hr_employees?.profiles?.full_name ?? r.hr_employees?.full_name }).map((r) => {
-                  const sc = STATUS_CONFIG[r.status] ?? STATUS_CONFIG.absent;
-                  return (
-                    <tr key={r.id} className="border-b border-gray-50 hover:bg-gray-50">
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-3">
-                          <Avatar className="h-8 w-8">
-                            <AvatarImage src={r.hr_employees?.profiles?.avatar_url ?? undefined} />
-                            <AvatarFallback className="text-xs bg-indigo-100 text-indigo-700">
-                              {initials((r.hr_employees?.profiles?.full_name ?? r.hr_employees?.full_name) ?? "?")}
-                            </AvatarFallback>
-                          </Avatar>
-                          <div>
-                            <p className="font-medium text-gray-900">{(r.hr_employees?.profiles?.full_name ?? r.hr_employees?.full_name) ?? "—"}</p>
-                            <p className="text-xs text-gray-400">{r.hr_employees?.designation}</p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 hidden sm:table-cell text-gray-700">{r.hr_shifts?.code ?? "—"}</td>
-                      <td className="px-4 py-3 hidden sm:table-cell text-gray-700">{fmtTime(r.check_in)}{r.check_in && <SourceTag s={punchSource(r, "in")} />}</td>
-                      <td className="px-4 py-3 hidden sm:table-cell text-gray-700">{fmtTime(r.check_out)}{r.check_out && <SourceTag s={punchSource(r, "out")} />}</td>
-                      <td className="px-4 py-3 hidden md:table-cell text-gray-600">{fmtMinutes(r.work_minutes)}</td>
-                      <td className="px-4 py-3">
-                        <span className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium", sc.color)}>
-                          {sc.icon}{sc.label}
-                        </span>
-                        {r.status === "late" && r.late_minutes ? (
-                          <span className="text-[10px] text-gray-400 ml-1">+{r.late_minutes}m</span>
-                        ) : null}
-                        {r.early_leave_reason ? (
-                          <p className="mt-1 max-w-[220px] text-[11px] text-amber-700" title={r.early_leave_reason}>Left early: {r.early_leave_reason}</p>
-                        ) : null}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {isTeamLead && <TeamMonthlySummary />}
-    </div>
-  );
-}
 
 // ── Team Monthly Summary (Team Attendance Dashboard for team_lead) ──────────
 

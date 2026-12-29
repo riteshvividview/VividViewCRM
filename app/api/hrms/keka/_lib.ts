@@ -114,6 +114,18 @@ export interface ImportOptions {
   includeFormer: boolean;
   from: string;
   to: string;
+  /** Sync: also refresh days that came from Keka (or have no punch yet), never days punched in this app. */
+  refresh?: boolean;
+}
+
+/** Where a Keka punch was made: the place name and, for app punches, the address. Keka gives no map position. */
+function kekaPlace(p: Row | null | undefined): Row | null {
+  if (!p?.timestamp) return null;
+  const a = p.locationAddress ?? {};
+  const address = [a.addressLine1, a.addressLine2, a.city, a.state, a.zip].filter((x: unknown) => typeof x === "string" && x.trim()).join(", ");
+  const place = typeof p.premiseName === "string" && p.premiseName.trim() ? p.premiseName.trim() : null;
+  if (!place && !address) return null;
+  return { latitude: null, longitude: null, accuracy: null, address: [place, address].filter(Boolean).join(" · "), place, captured_at: p.timestamp, distance_meters: null, zone: null, source: "keka" };
 }
 
 type Counts = Record<string, { added: number; updated: number; skipped: number }>;
@@ -457,14 +469,41 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
         rows.push({
           workspace_id: workspaceId, keka_id: d.id ?? `${d.employeeIdentifier}:${date}`, employee_id: emp, date,
           check_in: inAt, check_out: outAt, status, source: "import", is_auto_generated: false,
+          check_in_source: inAt ? "keka" : null, check_out_source: outAt ? "keka" : null,
+          check_in_location: kekaPlace(d.firstInOfTheDay), check_out_location: outAt ? kekaPlace(d.lastOutOfTheDay) : null,
           work_minutes: d.totalEffectiveHours ? Math.round(Number(d.totalEffectiveHours) * 60) : null,
           overtime_minutes: d.totalEffectiveOvertimeDuration ? Math.round(Number(d.totalEffectiveOvertimeDuration) * 60) : null,
         });
       }
     }
     const locked=await approvedDates(admin,workspaceId,"1900-01-01","9999-12-31");
-    const allowed=rows.filter(r=>!locked(String(r.employee_id),String(r.date)));
+    let allowed=rows.filter(r=>!locked(String(r.employee_id),String(r.date)));
     c("attendance").skipped+=rows.length-allowed.length;
+    if (opts.refresh && allowed.length) {
+      // Days already here: refresh the ones Keka made or that have no punch yet. Days punched in this app, or fixed by the CEO, stay as they are.
+      const have = new Map<string, Row>();
+      for (let i = 0; ; i += 1000) {
+        const { data } = await admin.from("hr_attendance").select("id, employee_id, date, source, check_in, check_out, is_regularized, excused_at")
+          .eq("workspace_id", workspaceId).gte("date", aFrom).lte("date", opts.to).order("id").range(i, i + 999);
+        for (const r of data ?? []) have.set(`${r.employee_id}:${r.date}`, r);
+        if ((data?.length ?? 0) < 1000) break;
+      }
+      const fresh: Row[] = [];
+      for (const r of allowed) {
+        const h = have.get(`${r.employee_id}:${r.date}`);
+        if (!h) { fresh.push(r); continue; }
+        const kekaDay = h.source === "import" || (!h.check_in && !h.check_out);
+        if (!kekaDay || h.is_regularized || h.excused_at) { c("attendance").skipped++; continue; }
+        const same = h.check_in === r.check_in && h.check_out === r.check_out && h.source === "import";
+        if (same && !r.check_in_location) { c("attendance").skipped++; continue; }
+        // keka_id stays as it was: it is unique and Keka can return a new id for the same day.
+        const { keka_id: _k, workspace_id: _w, employee_id: _e, date: _d, ...patch } = r;
+        void _k; void _w; void _e; void _d;
+        const { error } = await admin.from("hr_attendance").update(patch).eq("id", h.id);
+        if (error) problems.push(`attendance ${r.date}: ${error.message}`); else c("attendance").updated++;
+      }
+      allowed = fresh;
+    }
     for (let i = 0; i < allowed.length; i += 300) {
       const { data, error } = await admin.from("hr_attendance").upsert(allowed.slice(i, i + 300), { onConflict: "employee_id,date", ignoreDuplicates: true }).select("id");
       if (error) { problems.push(`attendance: ${error.message}`); continue; }

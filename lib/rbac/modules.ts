@@ -197,7 +197,6 @@ export const MODULES: Module[] = [
     nav: { groupId: "hrms_time", groupLabel: "Time & Pay", items: [
       { id: "attendance", href: "/dashboard/hrms/attendance", icon: "Clock", label: "Attendance",
         roleLabels: { employee: "My Attendance", team_lead: "Team Attendance" } },
-      { id: "location-checks", href: "/dashboard/hrms/attendance/location-checks", icon: "MapPin", label: "Location checks", roles: ["super_admin", "hr"] },
     ]},
   },
   {

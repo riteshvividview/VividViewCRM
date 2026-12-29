@@ -38,7 +38,7 @@ export function LocationSettings() {
       <h2 className="text-sm font-semibold">Location checks</h2>
       <p className="mt-0.5 text-xs text-muted-foreground">
         On days someone clocks in from the app, their location is recorded at clock-in, at clock-out and at regular times in between, while the app is open.
-        Missed checks are shown in <Link href="/dashboard/hrms/attendance/location-checks" className="underline">Location checks</Link>. Scanner days are not checked: the scanner already shows they are in the office.
+        Missed checks are shown in <Link href="/dashboard/hrms/attendance?tab=locations" className="underline">Attendance, Locations</Link>. Scanner days are not checked: the scanner already shows they are in the office.
         People on No timings, freelancers, and anyone set to "Never checked" on their profile are not checked.
       </p>
       <div className="mt-3 divide-y rounded-xl border bg-card">

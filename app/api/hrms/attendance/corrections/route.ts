@@ -93,6 +93,15 @@ export async function POST(request: NextRequest) {
     .eq("date", date)
     .maybeSingle();
 
+  // One correction a month: counted by the month it was asked in (IST). A rejected one still counts; a cancelled one does not.
+  const month = istToday().slice(0, 7);
+  const monthStart = new Date(`${month}-01T00:00:00+05:30`).toISOString();
+  const { data: used } = await admin.from("hr_attendance_corrections").select("date, created_at")
+    .eq("employee_id", ctx.employeeId).neq("status", "cancelled").gte("created_at", monthStart).limit(1);
+  if (used?.length) {
+    return NextResponse.json({ error: `You can ask for one correction a month. This month's was for ${new Date(used[0].date + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}. You can tell the CEO the reason for a late or half day instead.` }, { status: 409 });
+  }
+
   const { data: dup } = await admin
     .from("hr_attendance_corrections")
     .select("id")
