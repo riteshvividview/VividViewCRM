@@ -98,6 +98,7 @@ export function Topbar({ profile, onMenuOpen }: TopbarProps) {
         size="icon"
         className="md:hidden h-8 w-8 shrink-0"
         onClick={onMenuOpen}
+        aria-label="Open menu"
       >
         <Menu className="h-4 w-4" />
       </Button>

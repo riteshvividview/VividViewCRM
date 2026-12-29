@@ -1,5 +1,7 @@
 "use client";
 
+import { useLocationChecks } from "@/components/hrms/location-checks";
+
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -73,9 +75,9 @@ function Section({ title, icon: Icon, action, children, className, tone = "viole
   title: string; icon: React.ElementType; action?: React.ReactNode; children: React.ReactNode; className?: string; tone?: Tone;
 }) {
   return (
-    <section className={cn("rounded-xl border bg-card shadow-sm", className)}>
-      <header className="flex items-center justify-between px-4 h-12 border-b">
-        <h2 className="flex items-center gap-2.5 text-sm font-semibold"><span className={cn("flex h-7 w-7 items-center justify-center rounded-lg", TONES[tone])}><Icon className="h-3.5 w-3.5" /></span>{title}</h2>
+    <section className={cn("min-w-0 rounded-xl border bg-card shadow-sm", className)}>
+      <header className="flex h-11 items-center justify-between gap-2 border-b px-3 sm:h-12 sm:px-4">
+        <h2 className="flex min-w-0 items-center gap-2 text-[13px] font-semibold sm:gap-2.5 sm:text-sm"><span className={cn("flex h-6 w-6 shrink-0 items-center justify-center rounded-lg sm:h-7 sm:w-7", TONES[tone])}><Icon className="h-3 w-3 sm:h-3.5 sm:w-3.5" /></span><span className="truncate">{title}</span></h2>
         {action}
       </header>
       <div className="p-2">{children}</div>
@@ -85,18 +87,18 @@ function Section({ title, icon: Icon, action, children, className, tone = "viole
 
 function PersonRow({ p, meta, right }: { p: Person; meta?: React.ReactNode; right?: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-muted/60">
+    <div className="flex items-center gap-2 rounded-md px-1.5 py-1.5 hover:bg-muted/60 sm:gap-3 sm:px-2">
       <Avatar p={p} />
       <div className="min-w-0 flex-1">
-        <p className="text-sm truncate">{p.name}</p>
+        <p className="truncate text-[13px] sm:text-sm">{p.name}</p>
         <p className="text-xs text-muted-foreground truncate">{meta ?? [p.designation, p.department].filter(Boolean).join(" · ")}</p>
       </div>
-      {right && <span className="text-xs text-muted-foreground shrink-0">{right}</span>}
+      {right && <span className="shrink-0 text-[11px] text-muted-foreground sm:text-xs">{right}</span>}
     </div>
   );
 }
 
-const Empty = ({ children }: { children: React.ReactNode }) => <p className="px-2 py-6 text-center text-sm text-muted-foreground">{children}</p>;
+const Empty = ({ children }: { children: React.ReactNode }) => <p className="px-2 py-5 text-center text-xs text-muted-foreground sm:py-6 sm:text-sm">{children}</p>;
 
 const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 const fmtWeekday = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
@@ -126,6 +128,7 @@ function getLocation(): Promise<{ latitude: number; longitude: number; accuracy:
 }
 
 function ClockCard() {
+  const locChecks = useLocationChecks();
   const [punch, setPunch] = useState<Punch | null>(null);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState<Date | null>(null);
@@ -147,7 +150,8 @@ function ClockCard() {
     setBusy(true);
     const phone = isPhone();
     const location = await getLocation();
-    if (typeof location === "string" && phone) { setBusy(false); toast.error(location); return; }
+    // Location is required to clock in or out (unless the CEO made this person exempt).
+    if (typeof location === "string" && (phone || locChecks.applies)) { setBusy(false); toast.error(location); return; }
     const res = await fetch("/api/hrms/attendance/punch", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action, location: typeof location === "string" ? null : location, source: phone ? "mobile" : "web", early_reason: earlyReason || undefined }),
@@ -201,16 +205,16 @@ function ClockCard() {
 
       <div className="mt-4 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         {/* The two times that matter */}
-        <div className="flex items-start gap-4 sm:gap-6">
-          <div>
+        <div className="flex min-w-0 items-start gap-3 sm:gap-6">
+          <div className="min-w-0">
             <p className="text-xs font-medium text-muted-foreground">Clocked in</p>
-            <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight sm:text-[2.5rem]">{inAt ? fmtTime(a!.check_in) : "--:--"}</p>
+            <p className="mt-1 whitespace-nowrap text-[1.7rem] font-semibold tabular-nums tracking-tight sm:text-[2.5rem]">{inAt ? fmtTime(a!.check_in) : "--:--"}</p>
             {inAt && <p className="mt-1 text-xs text-muted-foreground">via {sourceLabel(punchSource(a, "in"))}</p>}
           </div>
           <ArrowRight className="mt-8 sm:mt-9 h-4 w-4 shrink-0 text-slate-300" />
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-medium text-muted-foreground">Clocked out</p>
-            <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight sm:text-[2.5rem]">
+            <p className="mt-1 whitespace-nowrap text-[1.7rem] font-semibold tabular-nums tracking-tight sm:text-[2.5rem]">
               {done ? fmtTime(a!.check_out) : "--:--"}
             </p>
             {done && <p className="mt-1 text-xs text-muted-foreground">via {sourceLabel(punchSource(a, "out"))}</p>}
@@ -322,7 +326,7 @@ export default function HrmsHomePage() {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <p className="text-sm text-muted-foreground">{fmtWeekday(data.today)}</p>
-          <h1 className="text-2xl font-semibold tracking-tight mt-0.5" suppressHydrationWarning>{greeting()}, {firstName}</h1>
+          <h1 className="mt-0.5 text-xl font-semibold tracking-tight sm:text-2xl" suppressHydrationWarning>{greeting()}, {firstName}</h1>
           {data.me && (
             <p className="text-sm text-muted-foreground mt-1">
               {[data.me.designation, data.me.department].filter(Boolean).join(" · ")}
@@ -331,7 +335,7 @@ export default function HrmsHomePage() {
           )}
         </div>
         {/* The CEOs don't apply or claim: they decide other people's requests. */}
-        {!data.head && <div className="flex flex-wrap gap-2">
+        {!data.head && <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           <Button size="sm" asChild><Link href="/dashboard/hrms/leaves/apply"><CalendarPlus className="h-4 w-4 mr-1.5" />Apply leave</Link></Button>
           <Button size="sm" variant="outline" asChild><Link href="/dashboard/hrms/expenses"><Receipt className="h-4 w-4 mr-1.5" />Claim expense</Link></Button>
           {helpdesk && <Button size="sm" variant="outline" asChild><Link href="/dashboard/hrms/helpdesk"><LifeBuoy className="h-4 w-4 mr-1.5" />Raise ticket</Link></Button>}
@@ -357,11 +361,11 @@ export default function HrmsHomePage() {
               <div className="h-full rounded-full bg-indigo-400" style={{ width: `${(data.setup.filter((x) => x.done).length / data.setup.length) * 100}%` }} />
             </div>
           </header>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid grid-cols-2 lg:grid-cols-5">
             {data.setup.map((x) => (
-              <Link key={x.label} href={x.href} className="flex items-start gap-2.5 p-4 transition-colors hover:bg-muted/50">
+              <Link key={x.label} href={x.href} className="flex min-w-0 items-start gap-2.5 p-3 transition-colors hover:bg-muted/50 sm:p-4">
                 {x.done ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" /> : <ArrowRight className="mt-0.5 h-4 w-4 shrink-0 text-indigo-500" />}
-                <span><span className={cn("block text-sm font-medium", x.done && "text-muted-foreground")}>{x.label}</span><span className="block text-xs text-muted-foreground">{x.done ? "Done" : x.desc}</span></span>
+                <span className="min-w-0"><span className={cn("block text-[13px] font-medium leading-snug sm:text-sm", x.done && "text-muted-foreground")}>{x.label}</span><span className="block text-[11px] leading-snug text-muted-foreground sm:text-xs">{x.done ? "Done" : x.desc}</span></span>
               </Link>
             ))}
           </div>
@@ -391,9 +395,9 @@ export default function HrmsHomePage() {
               ["On leave today", data.stats.on_leave_today, "/dashboard/hrms/leaves", Plane, "amber"],
               ["Joined this month", data.stats.new_this_month, "/dashboard/hrms/employees", UserPlus, "sky"],
             ] as [string, number, string, React.ElementType, Tone][]).map(([label, value, href, Icon, tone]) => (
-              <Link key={label} href={href} className="flex items-center gap-3 rounded-xl border bg-card p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
-                <span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl", TONES[tone])}><Icon className="h-4 w-4" /></span>
-                <span><span className="block text-xs text-muted-foreground">{label}</span><span className="block text-2xl font-semibold tabular-nums leading-tight">{value}</span></span>
+              <Link key={label} href={href} className="flex min-w-0 items-center gap-2.5 rounded-xl border bg-card p-3 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:gap-3 sm:p-4">
+                <span className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-xl sm:h-10 sm:w-10", TONES[tone])}><Icon className="h-4 w-4" /></span>
+                <span className="min-w-0"><span className="block text-[11px] leading-tight text-muted-foreground sm:text-xs">{label}</span><span className="block text-xl font-semibold tabular-nums leading-tight sm:text-2xl">{value}</span></span>
               </Link>
             ))}
           </div>
@@ -420,17 +424,17 @@ export default function HrmsHomePage() {
                 {homeLeaves(data.leave_balances).length === 0 ? (
                   <Empty>No leave allocated yet.</Empty>
                 ) : (
-                  <div className={cn("grid grid-cols-2 gap-3 p-3", homeLeaves(data.leave_balances).length > 3 ? "sm:grid-cols-4" : "sm:grid-cols-3")}>
+                  <div className={cn("grid grid-cols-2 gap-2 p-2 sm:gap-3 sm:p-3", homeLeaves(data.leave_balances).length > 3 ? "sm:grid-cols-4" : "sm:grid-cols-3")}>
                     {homeLeaves(data.leave_balances).map((b, i) => {
                       const bar = ["from-emerald-400 to-emerald-500", "from-indigo-300 to-indigo-400", "from-amber-300 to-amber-400", "from-pink-300 to-pink-400"][i % 4];
                       return (
-                        <div key={b.leave_type_id} className="rounded-lg bg-muted/40 p-3">
+                        <div key={b.leave_type_id} className="min-w-0 rounded-lg bg-muted/40 p-2.5 sm:p-3">
                           <p className="text-xs text-muted-foreground truncate">{/menstrual/i.test(b.name) ? "ML" : b.name}</p>
-                          <p className="mt-1 flex items-baseline gap-1.5"><span className="text-2xl font-semibold tabular-nums">{b.available}</span><span className="text-sm font-medium text-emerald-700">available</span></p>
+                          <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5"><span className="text-xl font-semibold tabular-nums sm:text-2xl">{b.available}</span><span className="text-xs font-medium text-emerald-700 sm:text-sm dark:text-emerald-400">available</span></p>
                           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
                             <div className={cn("h-full rounded-full bg-gradient-to-r", bar)} style={{ width: b.available > 0 ? "100%" : "0%" }} />
                           </div>
-                          <p className="text-xs text-muted-foreground mt-1">{b.used} used {b.period === "cycle" ? "this month" : "this year"}</p>
+                          <p className="mt-1 truncate text-[11px] text-muted-foreground sm:text-xs">{b.used} used {b.period === "cycle" ? "this month" : "this year"}</p>
                           {b.pending > 0 && <p className="text-xs text-amber-600 mt-1">{b.pending} pending</p>}
                         </div>
                       );
@@ -452,7 +456,7 @@ export default function HrmsHomePage() {
             ))}
           </Section>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4">
             <Section title={`Off today · ${data.on_leave_today.length}`} icon={Plane} tone="amber">
               {data.on_leave_today.length === 0 ? <Empty>Everyone&apos;s in today.</Empty> : data.on_leave_today.map((p) => (
                 <PersonRow key={p.id} p={p}

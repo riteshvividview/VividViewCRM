@@ -14,9 +14,9 @@ import { formatDay, formatTime } from "@/lib/user-prefs";
 
 function Card({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <section className="border-b pb-7 last:border-0">
-      <h3 className="text-base font-semibold">{title}</h3>
-      {hint && <p className="mt-1 text-sm text-muted-foreground">{hint}</p>}
+    <section className="border-b pb-6 last:border-0 sm:pb-7">
+      <h3 className="text-[15px] font-semibold sm:text-base">{title}</h3>
+      {hint && <p className="mt-1 text-xs text-muted-foreground sm:text-sm">{hint}</p>}
       <div className="mt-4">{children}</div>
     </section>
   );
@@ -221,12 +221,14 @@ function TwoFactorCard() {
   const on = !!factorId;
   return (
     <Card title="Two-factor authentication (2FA)" hint="A second step when signing in, on top of your password.">
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border p-4">
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border p-3 sm:p-4">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"><FontAwesomeIcon icon={faMobileScreen} className="h-4 w-4" /></span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-40">
           <p className="text-sm font-medium">Authenticator app</p>
           <p className="text-xs text-muted-foreground">Google Authenticator, Microsoft Authenticator, 1Password and others</p>
         </div>
+        {/* On phones the status and button go on their own line under the text. */}
+        <div className="flex w-full items-center justify-between gap-3 sm:w-auto">
         <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
           <FontAwesomeIcon icon={faCircle} className={on ? "h-2 w-2 text-emerald-500" : "h-2 w-2 text-muted-foreground/50"} />
           {factorId === undefined ? "Checking" : on ? "Enabled" : "Disabled"}
@@ -234,11 +236,12 @@ function TwoFactorCard() {
         {factorId !== undefined && (on
           ? <Button variant="outline" size="sm" disabled={busy} onClick={disable}>Disable</Button>
           : <Button variant="outline" size="sm" disabled={busy} onClick={start}>{busy && <FontAwesomeIcon icon={faSpinner} spin className="mr-2 h-3 w-3" />}Enable</Button>)}
+        </div>
       </div>
       {on && (
-        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border p-4">
+        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border p-3 sm:p-4">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"><FontAwesomeIcon icon={faKey} className="h-4 w-4" /></span>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 basis-40">
             <p className="text-sm font-medium">Backup codes</p>
             <p className="text-xs text-muted-foreground">{left === null ? "Checking" : left > 0 ? `${left} of 10 left. Use one if you lose your phone.` : "None yet. Make some in case you lose your phone."}</p>
           </div>
@@ -332,7 +335,28 @@ function SessionsCard() {
       {rows === null && <FontAwesomeIcon icon={faSpinner} spin className="text-muted-foreground" />}
       {rows === "unavailable" && <p className="mb-3 text-xs text-muted-foreground">Only this device can be shown right now. Your other devices can still be signed out below.</p>}
       {list.length > 0 && (
-        <div className="mb-4 overflow-x-auto">
+        <>
+        {/* Phones: one small card per device. */}
+        <div className="mb-4 space-y-2 sm:hidden">
+          {list.map((s) => (
+            <div key={s.id} className="rounded-xl border p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
+                  <FontAwesomeIcon icon={/Android|iPhone|iPad/.test(s.user_agent ?? "") ? faMobileScreen : faDesktop} className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <span className="truncate">{describeAgent(s.user_agent)}</span>
+                </span>
+                {s.is_current ? <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">This device</span>
+                  : <Button variant="outline" size="sm" className="h-7 shrink-0" disabled={busy} onClick={() => end(s.id)}>Sign out</Button>}
+              </div>
+              <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+                <div className="min-w-0"><dt className="text-muted-foreground">Last active</dt><dd className="truncate">{when(s.last_active)}</dd></div>
+                <div className="min-w-0"><dt className="text-muted-foreground">Signed in</dt><dd className="truncate">{when(s.created_at)}</dd></div>
+                <div className="col-span-2 min-w-0"><dt className="text-muted-foreground">IP address</dt><dd className="truncate">{s.ip ?? "—"}</dd></div>
+              </dl>
+            </div>
+          ))}
+        </div>
+        <div className="mb-4 hidden overflow-x-auto sm:block">
           <table className="w-full min-w-[520px] text-sm">
             <thead>
               <tr className="border-b text-left text-xs text-muted-foreground">
@@ -352,10 +376,11 @@ function SessionsCard() {
             </tbody>
           </table>
         </div>
+        </>
       )}
-      <div className="flex flex-wrap gap-2">
-        <Button variant="outline" disabled={busy} onClick={() => signOut("others")}>Sign out other devices</Button>
-        <Button disabled={busy} onClick={() => signOut("global")}>Sign out everywhere</Button>
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+        <Button variant="outline" className="h-auto min-h-9 whitespace-normal px-2 text-xs sm:px-4 sm:text-sm" disabled={busy} onClick={() => signOut("others")}>Sign out other devices</Button>
+        <Button className="h-auto min-h-9 whitespace-normal px-2 text-xs sm:px-4 sm:text-sm" disabled={busy} onClick={() => signOut("global")}>Sign out everywhere</Button>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">A device that is signed out from here stops working within an hour at most.</p>
     </Card>

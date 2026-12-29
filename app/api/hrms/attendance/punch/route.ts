@@ -12,6 +12,11 @@ import { sendClockInNotice } from "../_lib/notices";
 
 const hasCoords = (loc: PunchCoordinates | undefined) => !!loc && typeof loc.latitude === "number" && typeof loc.longitude === "number";
 
+/** A location this rough (metres) isn't good enough to clock in or out with. */
+const MAX_PUNCH_ACCURACY_M = 1000;
+const tooRough = (loc: PunchCoordinates | undefined) => hasCoords(loc) && typeof loc!.accuracy === "number" && loc!.accuracy > MAX_PUNCH_ACCURACY_M;
+const ROUGH_MSG = "Your location is too rough to clock in or out. Turn on precise location (GPS, or Wi-Fi on a laptop) and try again.";
+
 /** With location checks on, clocking in or out from any device needs the live location. */
 async function locationNeeded(admin: SupabaseClient, workspaceId: string, employeeId: string) {
   const rules = await getLocationRules(admin, workspaceId);
@@ -92,6 +97,9 @@ export async function POST(request: NextRequest) {
     }
     if (!hasCoords(loc) && (await locationNeeded(admin, ctx.workspaceId, ctx.employeeId))) {
       return NextResponse.json({ error: "Turn on location to clock in. Your location is checked during working hours." }, { status: 400 });
+    }
+    if (tooRough(loc) && (await locationNeeded(admin, ctx.workspaceId, ctx.employeeId))) {
+      return NextResponse.json({ error: ROUGH_MSG }, { status: 400 });
     }
 
     const shift = await resolveShiftForCheckIn(admin, ctx.workspaceId, ctx.employeeId, today, nowMinutes);
@@ -179,6 +187,9 @@ export async function POST(request: NextRequest) {
   const outLoc = body.location as PunchCoordinates | undefined;
   if (!hasCoords(outLoc) && ["mobile", "web"].includes(attendance.source ?? "") && (await locationNeeded(admin, ctx.workspaceId, ctx.employeeId))) {
     return NextResponse.json({ error: "Turn on location to clock out. Your location is checked during working hours." }, { status: 400 });
+  }
+  if (tooRough(outLoc) && ["mobile", "web"].includes(attendance.source ?? "") && (await locationNeeded(admin, ctx.workspaceId, ctx.employeeId))) {
+    return NextResponse.json({ error: ROUGH_MSG }, { status: 400 });
   }
 
   // Use the same shift that applied at check-in (avoids inconsistent thresholds if assignments changed mid-day).

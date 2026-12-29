@@ -27,7 +27,10 @@ interface ShellProps {
 export function Shell({ children, profile, allowedModuleIds }: ShellProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const currentApp = getAppForPath(usePathname()) ?? "";
+  const pathname = usePathname();
+  const currentApp = getAppForPath(pathname) ?? "";
+  // Phone menu: closes on any page change (whatever opened it).
+  useEffect(() => { setMobileOpen(false); }, [pathname]);
 
   // Expose the active app on <html> so portaled UI (dialogs, menus) picks up app theming too.
   useEffect(() => {
@@ -60,15 +63,16 @@ export function Shell({ children, profile, allowedModuleIds }: ShellProps) {
           <Sidebar collapsed={collapsed} onToggle={toggle} />
         </div>
 
-        {/* Mobile sidebar overlay */}
-        {mobileOpen && (
-          <div className="md:hidden fixed inset-0 z-50 flex">
-            <div className="fixed inset-0 bg-black/50" onClick={() => setMobileOpen(false)} />
-            <div className="relative z-10 flex">
-              <Sidebar collapsed={false} onToggle={() => setMobileOpen(false)} />
-            </div>
+        {/* Mobile sidebar overlay: slides in and out. Tapping any link or tab in it closes it. */}
+        <div className={cn("md:hidden fixed inset-0 z-50 flex", !mobileOpen && "pointer-events-none")} aria-hidden={!mobileOpen} inert={!mobileOpen}>
+          <div className={cn("fixed inset-0 bg-black/50 transition-opacity duration-300", mobileOpen ? "opacity-100" : "opacity-0")} onClick={() => setMobileOpen(false)} />
+          <div
+            className={cn("relative z-10 flex transition-transform duration-300 ease-out", mobileOpen ? "translate-x-0" : "-translate-x-full")}
+            onClickCapture={(e) => { if ((e.target as HTMLElement).closest("a[href]")) setMobileOpen(false); }}
+          >
+            <Sidebar collapsed={false} onToggle={() => setMobileOpen(false)} />
           </div>
-        )}
+        </div>
 
         {/* Main */}
         <div className="flex flex-col flex-1 min-w-0 overflow-hidden">

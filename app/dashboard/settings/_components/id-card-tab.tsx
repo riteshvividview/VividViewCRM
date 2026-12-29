@@ -42,8 +42,8 @@ export function IdCardTab({ state }: { state: ReturnType<typeof useIdCard> }) {
     );
   const c = state.card;
   return (
-    <div className="flex flex-col items-start gap-6 lg:flex-row">
-      <div id="vv-id-card" className="w-[340px] overflow-hidden rounded-2xl bg-white shadow-xl ring-1 ring-slate-200 print:shadow-none">
+    <div className="flex flex-col items-center gap-6 lg:flex-row lg:items-start">
+      <div id="vv-id-card" className="mx-auto w-full max-w-[340px] overflow-hidden lg:mx-0 rounded-2xl bg-white shadow-xl ring-1 ring-slate-200 print:shadow-none">
         <div className="relative h-32 bg-gradient-to-br from-blue-700 via-blue-600 to-indigo-700 px-5 pt-4 text-white">
           <div className="absolute -right-10 -top-10 h-36 w-36 rounded-full bg-white/10" />
           <div className="absolute -bottom-12 left-10 h-24 w-24 rounded-full bg-white/5" />
@@ -78,7 +78,7 @@ export function IdCardTab({ state }: { state: ReturnType<typeof useIdCard> }) {
           <span className="shrink-0 font-semibold text-blue-700">thevividview.in</span>
         </div>
       </div>
-      <div className="max-w-sm space-y-3 text-sm text-muted-foreground print:hidden">
+      <div className="w-full max-w-[340px] space-y-3 text-center text-sm text-muted-foreground lg:max-w-sm lg:text-left print:hidden">
         <p>This card is made from your HR record. Ask HR if anything on it is wrong.</p>
         <p>Your photo comes from your profile picture in the My profile tab.</p>
         <button type="button" onClick={() => window.print()}

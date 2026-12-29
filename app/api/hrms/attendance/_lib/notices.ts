@@ -1,5 +1,4 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { notifyUsers } from "./notifications";
 import { getActiveShift, getShiftById, timeToMinutes, tsToISTMinutes } from "./helpers";
 
 const timeIST = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" });
@@ -22,47 +21,5 @@ export async function leaveTime(admin: SupabaseClient, workspaceId: string, empl
   return { at: end, halfDay: true, fullDay };
 }
 
-/** "You clocked in at 9:41 am": once a day, whichever way they clocked in. */
-export async function sendClockInNotice(admin: SupabaseClient, workspaceId: string, attendanceId: string) {
-  const { data: row } = await admin.from("hr_attendance").update({ in_notified_at: new Date().toISOString() })
-    .eq("id", attendanceId).is("in_notified_at", null).not("check_in", "is", null)
-    .select("employee_id, date, check_in, shift_id").maybeSingle();
-  if (!row) return; // already told, or not clocked in
-  const { data: emp } = await admin.from("hr_employees").select("user_id").eq("id", row.employee_id).maybeSingle();
-  const t = await leaveTime(admin, workspaceId, row.employee_id, row.date, row.check_in, row.shift_id);
-  await notifyUsers(admin, workspaceId, [emp?.user_id], {
-    type: "event_reminder", title: `You logged in at ${timeIST(row.check_in)}`,
-    body: t.halfDay
-      ? `Estimated clock-out: ${timeIST(t.at.toISOString())}. If the CEO gave you permission, it's ${timeIST(t.fullDay.toISOString())} (9 hours after you logged in).`
-      : `Estimated clock-out: ${timeIST(t.at.toISOString())}.`,
-    // The bell shows a "Half Day" badge for this one.
-    entity_type: t.halfDay ? "attendance_half_day" : "attendance", entity_id: attendanceId,
-  }).catch(() => {});
-}
-
-const LEAVE_LINES = [
-  "Leave now, or stay here forever.",
-  "Your chair is asking for a break. Time to go home.",
-  "The office will survive without you till tomorrow. Go!",
-  "Work is done, your bed misses you.",
-  "Shut the laptop before it adopts you.",
-];
-
-/** "Leave now, or stay here forever": once, when the full day is done and they haven't clocked out. */
-export async function sendClockOutNotice(admin: SupabaseClient, workspaceId: string, employeeId: string, userId: string, date: string) {
-  const { data: a } = await admin.from("hr_attendance").select("id, check_in, check_out, shift_id, out_notified_at")
-    .eq("employee_id", employeeId).eq("date", date).maybeSingle();
-  if (!a?.check_in || a.check_out || a.out_notified_at) return false;
-  const t = await leaveTime(admin, workspaceId, employeeId, date, a.check_in, a.shift_id);
-  if (Date.now() < t.at.getTime()) return false;
-  const { data: claimed } = await admin.from("hr_attendance").update({ out_notified_at: new Date().toISOString() })
-    .eq("id", a.id).is("out_notified_at", null).is("check_out", null).select("id").maybeSingle();
-  if (!claimed) return false;
-  const line = LEAVE_LINES[Math.floor(Math.random() * LEAVE_LINES.length)];
-  await notifyUsers(admin, workspaceId, [userId], {
-    type: "event_reminder", title: line,
-    body: "Your day is done. Clock out before you go.",
-    entity_type: "attendance", entity_id: a.id,
-  }).catch(() => {});
-  return true;
-}
+/** The "You logged in" message is now a popup in the app (attendance-nudges.tsx), not a bell notification. */
+export async function sendClockInNotice(_admin: SupabaseClient, _workspaceId: string, _attendanceId: string) {}

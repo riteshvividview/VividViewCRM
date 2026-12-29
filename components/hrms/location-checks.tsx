@@ -28,6 +28,9 @@ interface State {
 const Ctx = createContext<State>({ applies: false, requireToOpen: false, tracking: false, status: null, retry: () => {}, refresh: () => {} });
 export const useLocationChecks = () => useContext(Ctx);
 
+/** Coming back to the app sends a location once this long has passed since the last one. */
+const RETURN_GAP_MS = 5 * 60_000;
+
 function readLocation(): Promise<Fix | LocError> {
   return new Promise((resolve) => {
     if (typeof navigator === "undefined" || !navigator.geolocation) { resolve("unavailable"); return; }
@@ -90,22 +93,51 @@ export function LocationChecksProvider({ children }: { children: React.ReactNode
   // The checks: every minute see whether one is due; also when the page comes back to the screen.
   useEffect(() => {
     if (!server?.applies || !server.tracking) return;
-    const due = () => Date.now() - lastSent.current >= server.interval * 60_000;
-    const tick = () => { if (document.visibilityState === "visible" && due()) void check(true); };
-    tick();
+    // Every 30 minutes while the app is open, and each time they open it or come back to it
+    // (another tab, another app, phone unlocked) once 5 minutes have passed since the last one.
+    const since = () => Date.now() - lastSent.current;
+    const tick = () => { if (document.visibilityState === "visible" && since() >= server.interval * 60_000) void check(true); };
+    const back = () => { if (document.visibilityState === "visible" && since() >= RETURN_GAP_MS) void check(true); };
+    back();
     const t = setInterval(tick, 60_000);
-    document.addEventListener("visibilitychange", tick);
-    return () => { clearInterval(t); document.removeEventListener("visibilitychange", tick); };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", back); window.removeEventListener("focus", back); };
   }, [server?.applies, server?.tracking, server?.interval, check]);
+
+  // Watch the location live while the rules apply: the moment it is turned off or back on,
+  // the status changes and, while clocked in, a check is sent right away (not only every 30 minutes).
+  const lastStatus = useRef<State["status"]>(null);
+  useEffect(() => {
+    if (!server?.applies || typeof navigator === "undefined" || !navigator.geolocation?.watchPosition) return;
+    const send = (body: object) => {
+      lastSent.current = Date.now();
+      void fetch("/api/hrms/attendance/location", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+    };
+    const id = navigator.geolocation.watchPosition(
+      (p) => {
+        const was = lastStatus.current; lastStatus.current = "ok"; setStatus("ok");
+        if (server.tracking && was && was !== "ok") send({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: p.coords.accuracy });
+      },
+      (e) => {
+        const err: LocError = e.code === 1 ? "denied" : e.code === 3 ? "timeout" : "unavailable";
+        const was = lastStatus.current; lastStatus.current = err; setStatus(err);
+        if (server.tracking && was === "ok" && err !== "timeout") send({ error: err });
+      },
+      { enableHighAccuracy: true, maximumAge: 30000, timeout: 60000 },
+    );
+    return () => navigator.geolocation.clearWatch(id);
+  }, [server?.applies, server?.tracking]);
+  useEffect(() => { if (status) lastStatus.current = status; }, [status]);
 
   // Follow permission changes made in the browser while the app is open.
   useEffect(() => {
     if (!server?.applies || !navigator.permissions?.query) return;
     let perm: PermissionStatus | null = null;
-    const onChange = () => void check(false);
+    const onChange = () => void check(!!server?.tracking);
     navigator.permissions.query({ name: "geolocation" as PermissionName }).then((p) => { perm = p; p.addEventListener("change", onChange); }).catch(() => {});
     return () => perm?.removeEventListener("change", onChange);
-  }, [server?.applies, check]);
+  }, [server?.applies, server?.tracking, check]);
 
   const value: State = {
     applies: !!server?.applies, requireToOpen: !!server?.requireToOpen, tracking: !!server?.tracking, status,

@@ -33,17 +33,17 @@ function ProfileSettings() {
 
   return (
     <div>
-      <h1 className="text-2xl font-semibold tracking-tight">Profile settings</h1>
-      <div className="mt-5 flex gap-6 overflow-x-auto border-b">
+      <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Profile settings</h1>
+      <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-b sm:mt-5 sm:flex-nowrap sm:gap-6 sm:overflow-x-auto">
         {tabs.map((t) => (
           <button key={t.id} type="button" onClick={() => setTab(t.id)}
-            className={cn("-mb-px shrink-0 border-b-2 pb-3 text-sm font-medium transition-colors",
+            className={cn("-mb-px shrink-0 border-b-2 pb-2 text-[13px] font-medium transition-colors sm:pb-3 sm:text-sm",
               tab === t.id ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground")}>
             {t.label}
           </button>
         ))}
       </div>
-      <div className="pt-7">
+      <div className="pt-5 sm:pt-7">
         {tab === "profile" && <ProfileTab />}
         {tab === "preferences" && <PreferencesTab />}
         {tab === "notifications" && <div className="max-w-3xl"><NotificationSettings /></div>}

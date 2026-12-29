@@ -1,4 +1,6 @@
 "use client";
+
+import { useLocationChecks } from "@/components/hrms/location-checks";
 import { SortSelect } from "@/components/shared/sort-select";
 import { sortPeople, type SortKey } from "@/lib/sort-people";
 import { AttendanceFix } from "@/components/hrms/attendance-fix";
@@ -487,7 +489,7 @@ function getCurrentCoordinates(): Promise<PunchCoordinates | null> {
     navigator.geolocation.getCurrentPosition(
       (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy }),
       () => resolve(null),
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
   });
 }
@@ -502,6 +504,7 @@ function InfoBlock({ label, value }: { label: string; value: string }) {
 }
 
 function MyAttendanceTab({ employeeId }: { employeeId: string | null }) {
+  const locChecks = useLocationChecks();
   const [data, setData] = useState<{ attendance: PunchAttendance | null; shift: ShiftInfo | null; active_break: BreakRecord | null } | null>(null);
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(false);
@@ -531,6 +534,7 @@ function MyAttendanceTab({ employeeId }: { employeeId: string | null }) {
     setActing(true);
     try {
       const location = action === "check_in" || action === "check_out" ? await getCurrentCoordinates() : null;
+      if ((action === "check_in" || action === "check_out") && !location && locChecks.applies) { toast.error("Turn on location to clock in or out, then try again."); return; }
       const res = await fetch("/api/hrms/attendance/punch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -736,8 +740,8 @@ function MyCorrectionsSection({ employeeId }: { employeeId: string }) {
   if (!employeeId) return null;
 
   return (
-    <div className="bg-white rounded-xl border border-gray-100 p-5 space-y-4">
-      <div className="flex items-center justify-between">
+    <div className="bg-white rounded-xl border border-gray-100 space-y-4 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-gray-900">My Correction Requests</h3>
         <Button size="sm" variant="outline" className="gap-2" onClick={openDialog}>
           <ClipboardEdit className="h-4 w-4" />Request Correction

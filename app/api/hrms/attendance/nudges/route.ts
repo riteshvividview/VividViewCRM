@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { isComingSoonApp } from "@/lib/rbac/modules";
 import type { UserRole } from "@/types";
 import { adminClient, getAuthContext, getCycleRules, istToday } from "../_lib/helpers";
-import { sendClockOutNotice } from "../_lib/notices";
+import { leaveTime } from "../_lib/notices";
+import { punchSource, sourceLabel } from "@/lib/hrms/punch-source";
 import { notifyUsers } from "../_lib/notifications";
 import { cycleOf } from "@/lib/hrms/cycle";
 import { ensureYearBalances, readBalances } from "../../leaves/_lib";
@@ -10,9 +11,8 @@ import { ensureYearBalances, readBalances } from "../../leaves/_lib";
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 /**
- * Called by the app every minute while it is open. Sends, once each:
- *  - the "time to go home" notice when the full day is done and they haven't clocked out
- *  - the "new leave this month" notice at the start of every cycle
+ * Called by the app every minute while it is open. Returns today's clock-in/out for the big popups
+ * (logged in, logged out, time to go home), and sends the "new leave this month" notice once a cycle.
  * There is no background job on this hosting plan, so notices arrive the next time the app is open.
  */
 export async function POST() {
@@ -22,7 +22,7 @@ export async function POST() {
   const admin = adminClient();
   const today = istToday();
   const sent: string[] = [];
-  if (await sendClockOutNotice(admin, ctx.workspaceId, ctx.employeeId, ctx.userId, today)) sent.push("clock_out");
+  const popup = await todayPopup(admin, ctx.workspaceId, ctx.employeeId, today).catch(() => null);
 
   const rules = await getCycleRules(admin, ctx.workspaceId);
   const c = cycleOf(today, rules.startDay);
@@ -59,5 +59,20 @@ export async function POST() {
       }
     }
   }
-  return NextResponse.json({ ok: true, sent });
+  return NextResponse.json({ ok: true, sent, popup });
+}
+
+/** Today's clock-in and clock-out, for the big popups at the top (shown once each by the app). */
+async function todayPopup(admin: ReturnType<typeof adminClient>, workspaceId: string, employeeId: string, today: string) {
+  const { data: a } = await admin.from("hr_attendance").select("id, check_in, check_out, shift_id, source, check_in_source, check_out_source")
+    .eq("employee_id", employeeId).eq("date", today).maybeSingle();
+  if (!a?.check_in) return null;
+  const t = await leaveTime(admin, workspaceId, employeeId, today, a.check_in, a.shift_id);
+  return {
+    id: a.id,
+    check_in: a.check_in, in_via: sourceLabel(punchSource(a, "in")),
+    leave_at: t.at.toISOString(), half_day: t.halfDay, full_day_at: t.fullDay.toISOString(),
+    check_out: a.check_out, out_via: a.check_out ? sourceLabel(punchSource(a, "out")) : null,
+    go_home: !a.check_out && Date.now() >= t.at.getTime(),
+  };
 }

@@ -29,6 +29,9 @@ export async function GET() {
   });
 }
 
+/** Good locations closer together than this are not saved twice. */
+const MIN_GAP_MS = 5 * 60_000;
+
 /** POST { latitude, longitude, accuracy } or { error: "denied" | "unavailable" | "timeout" }: one location check. */
 export async function POST(request: NextRequest) {
   const ctx = await getAuthContext();
@@ -38,14 +41,14 @@ export async function POST(request: NextRequest) {
   if (!s.applies || !s.tracking || !s.attendance) return NextResponse.json({ ok: true, skipped: "not_tracking" });
 
   const now = new Date();
-  // One check per interval is enough; extra calls (several tabs open) are ignored.
-  if (s.last && !s.last.error && now.getTime() - new Date(s.last.at).getTime() < s.rules.interval_minutes * 30_000) {
-    return NextResponse.json({ ok: true, skipped: "too_soon", next_in_minutes: s.rules.interval_minutes });
-  }
-
   const body = await request.json().catch(() => ({}));
   const lat = Number(body.latitude), lng = Number(body.longitude);
   const hasLoc = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  // Good locations: at most one every 5 minutes (opening the app again, several tabs). Location coming back
+  // after being off is always saved, so the moment it was turned on again is on record.
+  if (hasLoc && s.last && !s.last.error && now.getTime() - new Date(s.last.at).getTime() < MIN_GAP_MS) {
+    return NextResponse.json({ ok: true, skipped: "too_soon", next_in_minutes: s.rules.interval_minutes });
+  }
   const row: Record<string, unknown> = {
     workspace_id: ctx.workspaceId, employee_id: ctx.employeeId, attendance_id: s.attendance.id, at: now.toISOString(), kind: "check",
   };
@@ -56,8 +59,8 @@ export async function POST(request: NextRequest) {
     Object.assign(row, { latitude: lat, longitude: lng, accuracy, flags: flagsFor({ latitude: lat, longitude: lng, accuracy }, now, (prev as Ping | null) ?? null) });
   } else {
     const err = ["denied", "unavailable", "timeout"].includes(body.error) ? body.error : "unavailable";
-    // A failed check is logged once per interval too, so a closed permission doesn't flood the log.
-    if (s.last?.error && now.getTime() - new Date(s.last.at).getTime() < s.rules.interval_minutes * 30_000) return NextResponse.json({ ok: true, skipped: "too_soon" });
+    // Location turned off is saved at once; while it stays off, once per interval, so the log isn't flooded.
+    if (s.last?.error && now.getTime() - new Date(s.last.at).getTime() < s.rules.interval_minutes * 60_000) return NextResponse.json({ ok: true, skipped: "too_soon" });
     row.error = err;
   }
   const { error } = await admin.from("hr_location_pings").insert(row);
