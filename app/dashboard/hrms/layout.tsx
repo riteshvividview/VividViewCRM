@@ -7,16 +7,19 @@ import { isComingSoonApp } from "@/lib/rbac/modules";
 import { useShellProfile } from "@/lib/supabase/profile-context";
 import { hrmsFeatureForPath, hrmsFeatureKey } from "@/lib/hrms/features";
 import type { UserRole } from "@/types";
+import { useEffect } from "react";
 import { LocationGate } from "@/components/hrms/location-checks";
-import { HrmsWelcomeConfetti } from "@/components/hrms/hrms-welcome-confetti";
+import { markHrmsWelcomed } from "@/components/hrms/hrms-welcome-confetti";
 
 /** HRMS is open only to some roles for now (openTo in lib/rbac/modules.ts): everyone else sees this notice on every HRMS page. */
 export default function HrmsLayout({ children }: { children: React.ReactNode }) {
   const profile = useShellProfile();
   const role = (profile?.role ?? "employee") as UserRole;
   const off = hrmsFeatureForPath(usePathname());
+  // Opened HRMS once: the launcher card stops its welcome confetti.
+  useEffect(() => { markHrmsWelcomed(profile?.user_id); }, [profile?.user_id]);
   if (!isComingSoonApp("hrms", role, profile?.user_id)) {
-    if (!off || profile?.features?.includes(hrmsFeatureKey(off.key))) return <LocationGate><div className="relative"><HrmsWelcomeConfetti userId={profile?.user_id} />{children}</div></LocationGate>;
+    if (!off || profile?.features?.includes(hrmsFeatureKey(off.key))) return <LocationGate>{children}</LocationGate>;
     return (
       <div className="flex min-h-[60vh] items-center justify-center px-4 text-center">
         <div className="max-w-md">

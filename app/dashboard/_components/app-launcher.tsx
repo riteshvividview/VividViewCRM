@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { HrmsWelcomeConfetti, markHrmsWelcomed } from "@/components/hrms/hrms-welcome-confetti";
 import { useMemo } from "react";
 import { ArrowUpRight, Users, CircleCheck, Handshake, Receipt, ShieldCheck, Sparkles } from "@/components/shared/fa-icons";
 import { useShellProfile, useAllowedModuleIds } from "@/lib/supabase/profile-context";
@@ -75,6 +76,7 @@ export function AppLauncher() {
               <Link
                 key={app.id}
                 href={href}
+                onClick={app.id === "hrms" ? () => markHrmsWelcomed(profile?.user_id) : undefined}
                 style={{ animationDelay: `${i * 70}ms` }}
                 className={cn(
                   "group relative overflow-hidden rounded-2xl border bg-card p-6 ring-1 ring-transparent",
@@ -83,6 +85,7 @@ export function AppLauncher() {
                 )}
               >
                 {/* Colour glow that brightens on hover */}
+                {app.id === "hrms" && <HrmsWelcomeConfetti userId={profile?.user_id} />}
                 <div className={cn("pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full blur-3xl opacity-60 transition-opacity duration-300 group-hover:opacity-100", style.glow)} />
 
                 <div className="relative flex items-start justify-between">
