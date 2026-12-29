@@ -6,12 +6,7 @@ export const maxDuration = 300;
 
 /** Temporary, while some people still clock in on Keka: what one "Sync from Keka" brings in. */
 const SYNC_PARTS: Part[] = ["leaves", "balances", "attendance"];
-/**
- * Leave balances follow Keka only until the app opens to staff (1 Jan 2027). After that leave is applied here,
- * and copying Keka's balances would undo the Paid Leave carried into 2027.
- */
-const BALANCES_UNTIL = "2026-12-31";
-const partsFor = (today: string): Part[] => SYNC_PARTS.filter((p) => p !== "balances" || today <= BALANCES_UNTIL);
+// Everything, leave balances included, follows Keka until the user says to stop (staff still apply leave in Keka).
 const SYNC_DAYS = 14;
 
 /** GET: when the last sync ran. */
@@ -37,7 +32,7 @@ export async function POST() {
   if (running?.length) return NextResponse.json({ error: "A sync is already running. Try again in a few minutes." }, { status: 409 });
 
   const to = istToday();
-  const parts = partsFor(to);
+  const parts = SYNC_PARTS;
   const start = new Date(to + "T00:00:00Z"); start.setUTCDate(start.getUTCDate() - (SYNC_DAYS - 1));
   const from = start.toISOString().slice(0, 10);
   const { data: run } = await admin.from("hr_import_runs").insert({ workspace_id: ctx.workspaceId, started_by: ctx.userId, counts: { parts, from, to, sync: true } }).select("id").single();
