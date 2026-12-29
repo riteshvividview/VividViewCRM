@@ -127,3 +127,22 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }
+
+/**
+ * GET: probation details for the Employees list (signed-in users can't read these columns directly).
+ * HR roles only; the list itself is loaded in the browser as before.
+ */
+export async function GET() {
+  const { getAuthContext, isHR } = await import("../attendance/_lib/helpers");
+  const ctx = await getAuthContext();
+  if (!ctx || !isHR(ctx.role)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const out: { id: string; in_probation: boolean | null; probation_end_date: string | null }[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await adminClient().from("hr_employees").select("id, in_probation, probation_end_date")
+      .eq("workspace_id", ctx.workspaceId).order("id").range(from, from + 999);
+    if (error) return NextResponse.json({ error: "Could not load" }, { status: 500 });
+    out.push(...(data ?? []));
+    if ((data ?? []).length < 1000) break;
+  }
+  return NextResponse.json({ items: out }, { headers: { "Cache-Control": "private, no-store" } });
+}

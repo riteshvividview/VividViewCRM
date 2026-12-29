@@ -10,6 +10,8 @@ import {
   Search, UserPlus, Building2, MoreHorizontal, Eye, Trash2, Pencil,
 } from "@/components/shared/fa-icons";
 import { EmployeeEditDialog } from "@/components/hrms/employee-edit-dialog";
+import { StageBadge, StatusChange, probationOverdue, type StatusEmployee } from "@/components/hrms/status-change";
+import { STAGES, stageOf } from "@/lib/hrms/stages";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,6 +28,8 @@ interface Employee {
   employee_code: string;
   designation: string;
   employment_type: string;
+  in_probation?: boolean | null;
+  probation_end_date?: string | null;
   status: string;
   date_of_joining: string;
   user_id: string | null;
@@ -40,9 +44,6 @@ const STATUS_COLORS: Record<string, string> = {
   terminated: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400",
 };
 
-const TYPE_LABELS: Record<string, string> = {
-  full_time: "Full-time", part_time: "Part-time", contract: "Contract", intern: "Intern", freelancer: "Freelancer",
-};
 
 function initials(name: string) {
   return name.split(" ").map((n) => n[0]).join("").slice(0, 2).toUpperCase();
@@ -53,7 +54,11 @@ export default function EmployeesPage() {
   const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
+  // Working people first: the CEO mostly looks for someone who is here now.
+  const [statusFilter, setStatusFilter] = useState("active");
+  const [stageFilter, setStageFilter] = useState("all");
+  const [isCeo, setIsCeo] = useState(false);
+  const [statusEmp, setStatusEmp] = useState<StatusEmployee | null>(null);
   const [deptFilter, setDeptFilter] = useState("all");
   const [sort, setSort] = useState<SortKey>("joined_new");
   const [removeTarget, setRemoveTarget] = useState<Employee | null>(null);
@@ -68,13 +73,21 @@ export default function EmployeesPage() {
     setEditEmp(json.employee);
   }
 
+  async function openStatus(id: string) {
+    const res = await fetch(`/api/hrms/employees/${id}`);
+    const json = await res.json();
+    if (!res.ok) { toast.error(json.error ?? "Failed to load employee"); return; }
+    setStatusEmp(json.employee);
+  }
+
   useEffect(() => {
     async function load() {
       const supabase = createClient();
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
       const { data: profile } = await supabase
-        .from("profiles").select("workspace_id").eq("user_id", user.id).single();
+        .from("profiles").select("workspace_id, role").eq("user_id", user.id).single();
+      setIsCeo(profile?.role === "super_admin");
       if (!profile?.workspace_id) { setLoading(false); return; }
 
       const [empRes, deptRes] = await Promise.all([
@@ -91,7 +104,10 @@ export default function EmployeesPage() {
         toast.error("Failed to load employees: " + empRes.error.message);
       }
 
-      setEmployees((empRes.data ?? []) as unknown as Employee[]);
+      // Probation fields come from the server (not readable from the browser).
+      const prob = await fetch("/api/hrms/employees", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [] })).catch(() => ({ items: [] }));
+      const byId = new Map<string, { in_probation: boolean | null; probation_end_date: string | null }>((prob.items ?? []).map((x: { id: string; in_probation: boolean | null; probation_end_date: string | null }) => [x.id, x]));
+      setEmployees(((empRes.data ?? []) as unknown as Employee[]).map((e) => ({ ...e, ...(byId.get(e.id) ?? {}) })));
       setDepartments(deptRes.data ?? []);
       setLoading(false);
     }
@@ -104,12 +120,15 @@ export default function EmployeesPage() {
     const des  = e.designation.toLowerCase();
     const q    = search.toLowerCase();
     if (search && !name.includes(q) && !code.includes(q) && !des.includes(q)) return false;
-    if (statusFilter !== "all" && e.status !== statusFilter) return false;
+    if (statusFilter === "probation_due" ? !probationOverdue(e) : statusFilter !== "all" && e.status !== statusFilter) return false;
+    if (stageFilter !== "all" && stageOf(e) !== stageFilter) return false;
     if (deptFilter !== "all" && e.hr_departments?.name !== deptFilter) return false;
     return true;
   }), sort, { code: (e) => e.employee_code, name: (e) => e?.profiles?.full_name ?? e?.full_name, joined: (e) => e.date_of_joining });
 
   const skeletonRows = [...Array(6)];
+  const count = (f: (e: Employee) => boolean) => employees.filter(f).length;
+  const dueCount = count(probationOverdue);
 
   return (
     <div className="space-y-5">
@@ -127,6 +146,18 @@ export default function EmployeesPage() {
       />
 
       <IntakeNotice />
+      {isCeo && dueCount > 0 && statusFilter !== "probation_due" && (
+        <button onClick={() => { setStatusFilter("probation_due"); setStageFilter("all"); }}
+          className="block w-full text-left rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-medium text-amber-900">
+          {dueCount} {dueCount === 1 ? "person's" : "people's"} probation has ended: make them permanent or extend it →
+        </button>
+      )}
+      {(statusFilter !== "all" || stageFilter !== "all") && (
+        <p className="text-xs text-muted-foreground -mt-2">
+          Showing {filtered.length} of {employees.length}.{" "}
+          <button className="text-purple-700 underline" onClick={() => { setStatusFilter("all"); setStageFilter("all"); }}>Show everyone</button>
+        </p>
+      )}
       {/* Filters */}
       <div className="flex flex-wrap gap-2">
         <div className="relative flex-1 min-w-[180px]">
@@ -141,11 +172,19 @@ export default function EmployeesPage() {
         <Select value={statusFilter} onValueChange={setStatusFilter}>
           <SelectTrigger className="w-[130px] h-10"><SelectValue placeholder="Status" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Status</SelectItem>
-            <SelectItem value="active">Active</SelectItem>
-            <SelectItem value="on_notice">On Notice</SelectItem>
-            <SelectItem value="inactive">Inactive</SelectItem>
-            <SelectItem value="terminated">Terminated</SelectItem>
+            <SelectItem value="all">All Status ({employees.length})</SelectItem>
+            <SelectItem value="active">Active ({count((e) => e.status === "active")})</SelectItem>
+            <SelectItem value="on_notice">On Notice ({count((e) => e.status === "on_notice")})</SelectItem>
+            <SelectItem value="inactive">Inactive ({count((e) => e.status === "inactive")})</SelectItem>
+            <SelectItem value="terminated">Left ({count((e) => e.status === "terminated")})</SelectItem>
+            {dueCount > 0 && <SelectItem value="probation_due">Probation ended ({dueCount})</SelectItem>}
+          </SelectContent>
+        </Select>
+        <Select value={stageFilter} onValueChange={setStageFilter}>
+          <SelectTrigger className="w-[190px] h-10"><SelectValue placeholder="Type" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All types</SelectItem>
+            {STAGES.map((st) => <SelectItem key={st.value} value={st.value}>{st.label} ({count((e) => stageOf(e) === st.value && (statusFilter === "all" || e.status === statusFilter || statusFilter === "probation_due"))})</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={deptFilter} onValueChange={setDeptFilter}>
@@ -217,8 +256,8 @@ export default function EmployeesPage() {
                           <span className="truncate">{emp.hr_departments?.name ?? "—"}</span>
                         </div>
                       </td>
-                      <td className="px-4 py-3 hidden lg:table-cell text-muted-foreground text-sm">
-                        {TYPE_LABELS[emp.employment_type] ?? emp.employment_type}
+                      <td className="px-4 py-3 hidden lg:table-cell text-sm">
+                        <StageBadge e={emp} />
                       </td>
                       <td className="px-4 py-3 hidden lg:table-cell text-muted-foreground text-xs">
                         {new Date(emp.date_of_joining).toLocaleDateString("en-IN", {
@@ -227,7 +266,7 @@ export default function EmployeesPage() {
                       </td>
                       <td className="px-4 py-3">
                         <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium capitalize", STATUS_COLORS[emp.status] ?? "bg-muted text-muted-foreground")}>
-                          {emp.status.replace("_", " ")}
+                          {emp.status === "terminated" ? "left" : emp.status.replace("_", " ")}
                         </span>
                       </td>
                       <td className="px-4 py-3">
@@ -243,7 +282,9 @@ export default function EmployeesPage() {
                                 <Eye className="h-3.5 w-3.5 mr-2" />View Profile
                               </Link>
                             </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => openEdit(emp.id)}>
+                            {isCeo && ["active","on_notice"].includes(emp.status) && <DropdownMenuItem onClick={() => openStatus(emp.id)}>Change status</DropdownMenuItem>}
+                            {isCeo && ["active","on_notice"].includes(emp.status) && <DropdownMenuItem onClick={() => openStatus(emp.id)}>Change status</DropdownMenuItem>}
+                    <DropdownMenuItem onClick={() => openEdit(emp.id)}>
                               <Pencil className="h-3.5 w-3.5 mr-2" />Edit details
                             </DropdownMenuItem>
                             <DropdownMenuItem asChild><Link href={`/dashboard/hrms/employees/${emp.id}?tab=records`}>Employee records</Link></DropdownMenuItem>
@@ -307,10 +348,11 @@ export default function EmployeesPage() {
                     <p className="text-xs text-muted-foreground truncate">
                       {emp.designation} · {emp.hr_departments?.name ?? "—"}
                     </p>
+                    <StageBadge e={emp} className="mt-1" />
                   </div>
                 </Link>
                 <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium capitalize shrink-0", STATUS_COLORS[emp.status] ?? "bg-muted text-muted-foreground")}>
-                  {emp.status.replace("_", " ")}
+                  {emp.status === "terminated" ? "left" : emp.status.replace("_", " ")}
                 </span>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -324,6 +366,7 @@ export default function EmployeesPage() {
                         <Eye className="h-3.5 w-3.5 mr-2" />View Profile
                       </Link>
                     </DropdownMenuItem>
+                    {isCeo && ["active","on_notice"].includes(emp.status) && <DropdownMenuItem onClick={() => openStatus(emp.id)}>Change status</DropdownMenuItem>}
                     <DropdownMenuItem onClick={() => openEdit(emp.id)}>
                       <Pencil className="h-3.5 w-3.5 mr-2" />Edit details
                     </DropdownMenuItem>
@@ -347,6 +390,7 @@ export default function EmployeesPage() {
 
       {removeTarget && <DepartureDialog id={removeTarget.id} name={removeTarget.profiles?.full_name??removeTarget.full_name??"Employee"}
         close={()=>setRemoveTarget(null)} onSaved={()=>{setRemoveTarget(null);setReloadKey(k=>k+1)}} />}
+      {statusEmp && <StatusChange employee={statusEmp} open onOpenChange={(v) => { if (!v) setStatusEmp(null); }} onDone={() => setReloadKey((k) => k + 1)} />}
       <EmployeeEditDialog
         employee={editEmp}
         open={!!editEmp}

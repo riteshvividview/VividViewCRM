@@ -32,7 +32,7 @@ const SECTIONS: { title: string; fields: Field[] }[] = [
       { name: "designation", label: "Designation", type: "designation" },
       { name: "department_id", label: "Department", type: "department" },
       { name: "reporting_manager_id", label: "Reporting manager", type: "employee" },
-      { name: "employment_type", label: "Employment type", type: "select", options: opt("full_time", "part_time", "contract", "intern", "freelancer") },
+      { name: "employment_type", label: "Employment type", type: "select", options: opt("full_time", "part_time", "contract", "intern", "freelancer"), hint: "To confirm, promote or move someone between intern, probation and permanent, use Change status on their profile: it also sends the email" },
       { name: "time_type", label: "Timings", type: "select", options: [...opt("full_time", "part_time"), { value: NO_TIMINGS, label: "No timings: full salary without clocking in" }] },
       { name: "work_location", label: "Work location", type: "select", options: opt("office", "remote", "hybrid") },
       { name: "location_exempt", label: "Location checks", type: "select", options: [{ value: "false", label: "Checked during working hours (when switched on)" }, { value: "true", label: "Never checked" }] },

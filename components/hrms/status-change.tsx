@@ -8,7 +8,7 @@ import { DesignationSelect } from "@/components/hrms/designation-select";
 import { createClient } from "@/lib/supabase/client";
 import { STAGES, probationEnd, stageInfo, stageOf } from "@/lib/hrms/stages";
 import { HR_EMAIL_LABEL, noticeLengthDays, noticeWords, type HrEmailKind } from "@/lib/hrms/hr-emails";
-import { previewEmail } from "@/components/hrms/intake";
+import { previewEmail, showEmailPreview } from "@/components/hrms/intake";
 
 export interface StatusEmployee {
   id: string; workspace_id?: string; status: string; employment_type: string; in_probation?: boolean | null; designation?: string | null;
@@ -45,6 +45,7 @@ export function StatusChange({ employee, open, onOpenChange, onDone }: {
   const [sendMail, setSendMail] = useState(true);
   const [busy, setBusy] = useState(false);
   const [managers, setManagers] = useState<{ id: string; label: string }[]>([]);
+  const [to, setTo] = useState<string[] | null>(null);
   const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
 
   useEffect(() => {
@@ -59,6 +60,8 @@ export function StatusChange({ employee, open, onOpenChange, onDone }: {
       resignation_date: todayIST(), last_working_day: addDays(todayIST(), days), handover_to: "",
       notice_label: noticeWords(probation ? employee.probation_notice_days || 7 : employee.notice_period_days, probation),
     });
+    setTo(null);
+    fetch(`/api/hrms/emails?recipients=${employee.id}`, { cache: "no-store" }).then((r) => r.json()).then((d) => setTo(d.to ?? [])).catch(() => setTo([]));
     (async () => {
       const db = createClient();
       const { data } = await db.from("hr_employees").select("id, employee_code, full_name, profiles(full_name)").in("status", ["active", "on_notice"]).neq("id", employee.id).order("employee_code");
@@ -73,7 +76,7 @@ export function StatusChange({ employee, open, onOpenChange, onDone }: {
   // Which email goes out with this change.
   const kind: HrEmailKind | null = choice === "confirm" ? "confirmation" : choice === "promotion" ? "promotion" : choice === "notice" ? "notice"
     : choice === "stage" && probation && stageTo && !stageTo.in_probation && stageTo.value.startsWith("permanent") ? "confirmation" : null;
-  const to = [employee.personal_email, employee.work_email].filter(Boolean).join(" and ");
+  const noEmail = to !== null && to.length === 0;
 
   function payload() {
     if (choice === "confirm") return { action: "stage", stage: employee.employment_type === "part_time" ? "permanent_part" : "permanent_full", effective_date: f.effective_date, salary_ctc: f.salary_ctc };
@@ -99,7 +102,7 @@ export function StatusChange({ employee, open, onOpenChange, onDone }: {
   async function save() {
     setBusy(true);
     try {
-      const r = await fetch(`/api/hrms/employees/${employee.id}/status`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload(), send_email: !!kind && sendMail }) });
+      const r = await fetch(`/api/hrms/employees/${employee.id}/status`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload(), send_email: !!kind && sendMail && !noEmail }) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error ?? "Could not save");
       if (d.email?.status === "sent") toast.success(`Saved. ${HR_EMAIL_LABEL[d.email_kind as HrEmailKind]} email sent.`);
@@ -131,7 +134,8 @@ export function StatusChange({ employee, open, onOpenChange, onDone }: {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto"
+        onInteractOutside={(e) => { if (document.getElementById("vv-email-preview") || (e.target as HTMLElement | null)?.closest?.("#vv-email-preview")) e.preventDefault(); }}>
         <DialogHeader><DialogTitle>Change status</DialogTitle></DialogHeader>
         <div className="space-y-4">
           <div className="grid gap-2">
@@ -202,16 +206,20 @@ export function StatusChange({ employee, open, onOpenChange, onDone }: {
           {choice === "active" && <p className="text-sm text-muted-foreground">Their resignation and last working day are cleared.</p>}
 
           {kind && <div className="rounded-lg border bg-gray-50 p-3 space-y-2">
-            <label className="flex items-start gap-2 text-sm">
-              <input type="checkbox" className="mt-1" checked={sendMail} onChange={(e) => setSendMail(e.target.checked)} />
-              <span>Email the {HR_EMAIL_LABEL[kind].toLowerCase()} letter{to ? <> to <b>{to}</b></> : " (no email on their profile)"}</span>
-            </label>
+            {noEmail ? (
+              <p className="text-sm text-amber-800">No personal or work email on their profile, so the {HR_EMAIL_LABEL[kind].toLowerCase()} letter can&apos;t be sent. Save, then add an email with Edit and send it from the Emails tab.</p>
+            ) : (
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-1" checked={sendMail} onChange={(e) => setSendMail(e.target.checked)} />
+                <span>Email the {HR_EMAIL_LABEL[kind].toLowerCase()} letter{to?.length ? <> to <b>{to.join(" and ")}</b></> : ""}</span>
+              </label>
+            )}
             <Button type="button" variant="outline" size="sm" onClick={preview}>Preview email</Button>
           </div>}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button disabled={busy} onClick={save}>{busy ? "Saving..." : kind && sendMail ? "Save and send email" : "Save"}</Button>
+          <Button disabled={busy} onClick={save}>{busy ? "Saving..." : kind && sendMail && !noEmail ? "Save and send email" : "Save"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -273,12 +281,35 @@ export function EmployeeEmails({ employeeId, refreshKey }: { employeeId: string;
               </p>
             </div>
             <div className="flex gap-1">
-              <Button variant="outline" size="sm" onClick={() => window.open(`/api/hrms/emails?preview=1&id=${m.id}`, "_blank", "noopener")}>Preview</Button>
+              <Button variant="outline" size="sm" onClick={() => void showEmailPreview(`/api/hrms/emails?preview=1&id=${m.id}`)}>Preview</Button>
               <Button size="sm" variant={m.status === "sent" ? "ghost" : "default"} disabled={busy === m.id} onClick={() => resend(m.id)}>{busy === m.id ? "Sending..." : "Send again"}</Button>
             </div>
           </div>
         ))}
       </div>
     </section>
+  );
+}
+
+const STAGE_COLORS: Record<string, string> = {
+  intern: "bg-sky-100 text-sky-800", probation_full: "bg-amber-100 text-amber-800", probation_part: "bg-amber-100 text-amber-800",
+  permanent_full: "bg-indigo-100 text-indigo-800", permanent_part: "bg-indigo-100 text-indigo-800",
+  contract: "bg-gray-100 text-gray-700", freelancer: "bg-gray-100 text-gray-700",
+};
+/** Whether probation is over but nobody has confirmed them yet. */
+export const probationOverdue = (e: { in_probation?: boolean | null; probation_end_date?: string | null; status?: string }) =>
+  !!e.in_probation && !!e.probation_end_date && e.status === "active" && e.probation_end_date < todayIST();
+
+/** "Permanent - Full time" etc., with a red "Probation ended" when it is waiting for a decision. */
+export function StageBadge({ e, className = "" }: { e: { employment_type: string; in_probation?: boolean | null; probation_end_date?: string | null; status?: string }; className?: string }) {
+  const st = stageOf(e);
+  const end = e.in_probation && e.probation_end_date ? new Date(e.probation_end_date + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : null;
+  return (
+    <span className={"inline-flex flex-wrap items-center gap-1 " + className}>
+      <span className={"px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap " + (STAGE_COLORS[st] ?? "bg-gray-100 text-gray-700")}>{stageInfo(st)?.label ?? st}</span>
+      {probationOverdue(e)
+        ? <span className="px-2 py-0.5 rounded-full text-xs font-medium whitespace-nowrap bg-red-100 text-red-700" title={`Probation ended ${end}: confirm or extend`}>Probation ended</span>
+        : end && e.status === "active" ? <span className="text-xs text-muted-foreground whitespace-nowrap">until {end}</span> : null}
+    </span>
   );
 }

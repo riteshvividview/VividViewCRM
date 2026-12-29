@@ -11,7 +11,7 @@ import { profileLink } from "./employee-scope";
 import { LeavePayouts } from "./leave-payouts";
 import { PayslipView } from "./payslip-view";
 import { EmploymentActions } from "./employment-actions";
-import { StatusChange, EmployeeEmails } from "./status-change";
+import { StatusChange, EmployeeEmails, StageBadge } from "./status-change";
 import { stageInfo, stageOf } from "@/lib/hrms/stages";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -334,9 +334,7 @@ export function EmployeeDetail({ id }: { id: string }) {
                   <span className={cn("px-2.5 py-0.5 rounded-full text-xs font-medium capitalize", STATUS_STYLES[employee.status] ?? "bg-gray-100 text-gray-600")}>
                     {employee.status.replace("_", " ")}
                   </span>
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700">
-                    {stageInfo(stageOf(employee))?.label ?? TYPE_LABELS[employee.employment_type] ?? employee.employment_type}
-                  </span>
+                  <StageBadge e={employee} />
                   <span className="text-xs text-gray-400 font-mono">{employee.employee_code}</span>
                 </div>
               </div>
@@ -447,7 +445,7 @@ export function EmployeeDetail({ id }: { id: string }) {
                   ["Designation", employee.designation],
                   ["Department", employee.hr_departments?.name ?? "—"],
                   ["Reporting Manager", employee.manager?.profiles?.full_name ?? employee.manager?.employee_code ?? "—"],
-                  ["Employment Type", TYPE_LABELS[employee.employment_type] ?? employee.employment_type],
+                  ["Employment Type", stageInfo(stageOf(employee))?.label ?? TYPE_LABELS[employee.employment_type] ?? employee.employment_type],
                   ...(hasNoTimings(employee) ? [["Timings", "No timings, full salary"]] : []),
                   ["Work Location", employee.work_location],
                   ["Date of Joining", fmtDate(employee.date_of_joining)],

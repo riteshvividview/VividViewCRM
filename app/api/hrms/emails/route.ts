@@ -23,6 +23,11 @@ export async function GET(req: Request) {
   if (ctx?.role !== "super_admin") return fail("Access denied", 403);
   const db = adminClient();
   const q = new URL(req.url).searchParams;
+  // Where an employee's emails go (personal, work and login email).
+  if (q.has("recipients")) {
+    const facts = await employeeFacts(db, ctx.workspaceId, q.get("recipients")!);
+    return facts ? json({ to: facts.to }) : fail("Employee not found", 404);
+  }
   const preview = q.get("preview");
   if (preview !== null) {
     let kind = preview as HrEmailKind, data: HrEmailData = { ...SAMPLE, date: todayIST() };

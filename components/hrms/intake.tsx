@@ -25,11 +25,41 @@ export type Plan = {
 };
 const todayIST = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const NEW_INVITE = { name: "", personal_email: "", designation: "", report_to: "Mr. Ritesh Poshetwar", date_of_joining: todayIST(), stage: "probation_full", probation_end_date: "", probation_salary_ctc: "", salary_ctc: "" };
+/** Shows an HR email inside the page (no new tab, so a popup blocker can't stop it). */
+export async function showEmailPreview(url: string) {
+  const r = await fetch(url, { cache: "no-store" }).catch(() => null);
+  const html = r ? await r.text() : "";
+  if (!r?.ok) { toast.error(html.length < 200 && html ? `Preview failed: ${html}` : "Preview failed. Check your connection and try again."); return; }
+  document.getElementById("vv-email-preview")?.remove();
+  const wrap = document.createElement("div");
+  wrap.id = "vv-email-preview";
+  // pointer-events: an open dialog turns them off for the rest of the page.
+  wrap.style.cssText = "position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:16px;pointer-events:auto";
+  const box = document.createElement("div");
+  box.style.cssText = "background:#fff;border-radius:12px;width:min(680px,100%);height:min(92vh,1100px);display:flex;flex-direction:column;overflow:hidden;pointer-events:auto";
+  const bar = document.createElement("div");
+  bar.style.cssText = "display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid #e5e7eb;font:600 14px Poppins,sans-serif";
+  bar.textContent = "Email preview";
+  const close = document.createElement("button");
+  close.textContent = "Close";
+  close.style.cssText = "border:1px solid #d1d5db;border-radius:6px;padding:4px 12px;font:500 13px Poppins,sans-serif;background:#fff;cursor:pointer";
+  const frame = document.createElement("iframe");
+  frame.title = "Email preview";
+  frame.setAttribute("sandbox", "allow-popups");
+  frame.style.cssText = "flex:1;border:0;width:100%";
+  frame.srcdoc = html;
+  const done = () => { wrap.remove(); document.removeEventListener("keydown", esc, true); };
+  const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); done(); } };
+  close.onclick = done;
+  wrap.onclick = (e) => { if (e.target === wrap) done(); };
+  document.addEventListener("keydown", esc, true);
+  bar.appendChild(close); box.append(bar, frame); wrap.appendChild(box); document.body.appendChild(wrap);
+}
 /** Opens an HR email as it will look, with the values typed so far. */
 export function previewEmail(kind: string, data: object, employeeId?: string) {
   const q = new URLSearchParams({ preview: kind, data: JSON.stringify(data) });
   if (employeeId) q.set("employee_id", employeeId);
-  window.open("/api/hrms/emails?" + q.toString(), "_blank", "noopener");
+  void showEmailPreview("/api/hrms/emails?" + q.toString());
 }
 const when = (d: string) => new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 export type Submission = {
@@ -386,7 +416,7 @@ export function IntakeQueue({
                     ? `Welcome email sent${i.personal_email ? " to " + i.personal_email : ""}${i.welcome.sent_at ? " · " + when(i.welcome.sent_at) : ""}`
                     : `Welcome email not sent${i.welcome.error ? ": " + i.welcome.error : ""}`}
                   {" "}
-                  <button className="text-blue-700 underline" onClick={() => window.open("/api/hrms/emails?preview=welcome&id=" + i.welcome!.id, "_blank", "noopener")}>Preview</button>
+                  <button className="text-blue-700 underline" onClick={() => void showEmailPreview("/api/hrms/emails?preview=welcome&id=" + i.welcome!.id)}>Preview</button>
                   {i.state === "open" && <> · <button className="text-blue-700 underline" disabled={busy} onClick={() => act("resend", i.welcome!.id)}>Send again</button></>}
                 </p>
               ) : null}
