@@ -2,7 +2,7 @@ import { NO_TIMINGS, hasNoTimings, isFreelancer } from "@/lib/hrms/people";
 import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { adminClient, getAuthContext, isHR, getDefaultShift, isDayOff, noPunchStatus, type Shift } from "../_lib/helpers";
+import { adminClient, getAuthContext, isHR, getDefaultShift, isDayOff, noPunchStatus, istToday, istMinutesNow, timeToMinutes, type Shift } from "../_lib/helpers";
 
 export async function GET(request: NextRequest) {
   const ctx = await getAuthContext();
@@ -72,6 +72,7 @@ export async function GET(request: NextRequest) {
     return (match?.hr_shifts as Shift) ?? defaultShift;
   }
 
+  const today = istToday();
   const days = [];
   for (let d = 1; d <= daysInMonth; d++) {
     const dateStr = `${year}-${pad(month)}-${pad(d)}`;
@@ -87,7 +88,16 @@ export async function GET(request: NextRequest) {
     const coveredAbsence = attendance?.status === "absent" && !isHolidayDay && !isWeekendDay &&
       leaves.some(l => !l.is_half_day && l.from_date <= dateStr && l.to_date >= dateStr);
     const found = coveredAbsence ? "on_leave" : attendance?.status ?? noPunchStatus({ isHoliday: isHolidayDay, isWeekend: isWeekendDay, isOnLeave: onLeave });
-    const status = noTimings && ["absent", "half_day", "late"].includes(found) ? NO_TIMINGS : found;
+    let status = noTimings && ["absent", "half_day", "late"].includes(found) ? NO_TIMINGS : found;
+    // A day that hasn't happened yet is not "absent": future days are "upcoming", and today is
+    // "not in yet" until the shift has ended. Leave, holidays and weekends keep their own status.
+    if (!attendance && status === "absent") {
+      if (dateStr > today) status = "upcoming";
+      else if (dateStr === today && (!shift?.end_time || istMinutesNow() < timeToMinutes(shift.end_time))) status = "not_in_yet";
+    }
+    // Work from home: marked when clocking in, or an approved WFH request brought in from Keka.
+    const loc = (attendance?.check_in_location ?? attendance?.check_out_location) as { request?: string } | null | undefined;
+    if (attendance && ["present", "late"].includes(status) && (attendance.work_mode === "work_from_home" || loc?.request === "wfh")) status = "work_from_home";
 
     days.push({
       date: dateStr,

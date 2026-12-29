@@ -259,6 +259,9 @@ const STATUS_CONFIG: Record<string, { label: string; icon: React.ReactNode; colo
   holiday: { label: "Holiday", icon: <PartyPopper className="h-3.5 w-3.5" />, color: "text-pink-600 bg-pink-50" },
   weekend: { label: "Weekend", icon: <Coffee className="h-3.5 w-3.5" />, color: "text-gray-500 bg-gray-100" },
   absent: { label: "Absent", icon: <XCircle className="h-3.5 w-3.5" />, color: "text-red-600 bg-red-50" },
+  // Today before the shift has ended, and days still to come: not absent yet.
+  not_in_yet: { label: "Not in yet", icon: <Clock className="h-3.5 w-3.5" />, color: "text-amber-600 bg-amber-50" },
+  upcoming: { label: "", icon: null, color: "text-gray-400 bg-white" },
 };
 
 function istToday() {
@@ -571,7 +574,10 @@ function MyAttendanceTab({ employeeId }: { employeeId: string | null }) {
   const attendance = data?.attendance;
   const shift = data?.shift;
   const activeBreak = data?.active_break;
-  const sc = STATUS_CONFIG[attendance?.status ?? "absent"];
+  // No punch yet today: "Not in yet" until the shift ends, then "Absent".
+  const nowMin = (() => { const [h, m] = new Date().toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour12: false }).split(":"); return Number(h) * 60 + Number(m); })();
+  const shiftEnd = shift?.end_time ? Number(shift.end_time.slice(0, 2)) * 60 + Number(shift.end_time.slice(3, 5)) : null;
+  const sc = STATUS_CONFIG[attendance?.status ?? (shiftEnd === null || nowMin < shiftEnd ? "not_in_yet" : "absent")];
 
   const hasCheckedIn = !!attendance?.check_in;
   const hasCheckedOut = !!attendance?.check_out;
@@ -923,7 +929,8 @@ function CalendarTab({ employeeId, isHRLevel }: { employeeId: string | null; isH
   const firstDayOffset = new Date(`${month.year}-${pad(month.month)}-01T00:00:00Z`).getUTCDay();
 
   const counts: Record<string, number> = {};
-  for (const d of days) counts[d.status] = (counts[d.status] ?? 0) + 1;
+  // Days still to come are not counted.
+  for (const d of days) if (d.status !== "upcoming") counts[d.status] = (counts[d.status] ?? 0) + 1;
 
   return (
     <div className="space-y-4">
