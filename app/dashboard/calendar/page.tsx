@@ -22,7 +22,7 @@ const VIEWS: { id: CalendarView; label: string }[] = [
 
 function exportIcal(events: CalendarEvent[]) {
   const lines: string[] = [
-    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//VividView CRM//Calendar//EN",
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//ViVi//Calendar//EN",
   ];
   events.forEach((ev) => {
     const start = new Date(ev.start_time);

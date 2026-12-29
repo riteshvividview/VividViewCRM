@@ -139,13 +139,15 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
           "flex items-center h-14 px-4 border-b border-sidebar-border shrink-0 gap-3",
           collapsed && "justify-center px-2"
         )}>
-          <div className="relative w-8 h-8 shrink-0 rounded-lg bg-gradient-to-br from-purple-600 to-violet-700 p-1">
-            <Image src="/vividviewlogo.png" alt="Vivid View" fill sizes="32px" className="object-contain brightness-0 invert p-0.5" priority />
-          </div>
-          {!collapsed && (
-            <div className="overflow-hidden">
-              <p className="text-sm font-semibold text-slate-900 dark:text-white leading-tight truncate">Vivid View</p>
-              <p className="text-[10px] text-muted-foreground font-medium tracking-wider uppercase leading-tight">{appDef?.label ?? "Workspace"}</p>
+          {collapsed ? (
+            <div className="relative w-8 h-8 shrink-0">
+              <Image src="/vivi-icon.png" alt="ViVi" fill sizes="32px" className="object-contain" priority />
+            </div>
+          ) : (
+            <div className="overflow-hidden flex items-center gap-2.5 min-w-0">
+              <Image src="/vivi-logo-dark.png" alt="ViVi" width={62} height={26} className="h-[26px] w-auto shrink-0 dark:hidden" priority />
+              <Image src="/vivi-logo-light.png" alt="ViVi" width={62} height={26} className="h-[26px] w-auto shrink-0 hidden dark:block" priority />
+              <p className="text-[10px] text-muted-foreground font-medium tracking-wider uppercase leading-tight border-l border-sidebar-border pl-2.5 truncate">{appDef?.label ?? "Workspace"}</p>
             </div>
           )}
         </div>

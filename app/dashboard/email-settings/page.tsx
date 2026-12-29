@@ -60,7 +60,7 @@ function Section({ icon: Icon, title, children }: { icon: React.ElementType; tit
 function SmtpSection() {
   const [cfg, setCfg] = useState<SmtpConfig>({
     host: "", port: "587", username: "", password: "",
-    from_name: "Vivid View CRM", from_email: "",
+    from_name: "ViVi", from_email: "",
     encryption: "tls",
   });
   const [showPw, setShowPw] = useState(false);
@@ -174,7 +174,7 @@ function SmtpSection() {
 // ── Signature Builder ──────────────────────────────────────────────────────
 function SignatureSection() {
   const [signatures, setSignatures] = useState<EmailSignature[]>([
-    { id: "s1", name: "Professional", content: "Best regards,\nAlex Kumar\nSales Manager · Vivid View CRM\nalex@vividview.com · +91 98765 43210", is_default: true },
+    { id: "s1", name: "Professional", content: "Best regards,\nAlex Kumar\nSales Manager · ViVi\nalex@vividview.com · +91 98765 43210", is_default: true },
     { id: "s2", name: "Casual", content: "Thanks,\nAlex", is_default: false },
   ]);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -193,7 +193,7 @@ function SignatureSection() {
     if (!newName.trim()) return;
     const s: EmailSignature = {
       id: crypto.randomUUID(), name: newName.trim(),
-      content: "Your name\nYour title · Vivid View CRM", is_default: false,
+      content: "Your name\nYour title · ViVi", is_default: false,
     };
     setSignatures((p) => [...p, s]);
     setNewName("");

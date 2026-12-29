@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-export const metadata: Metadata = { title: "Privacy policy | Vivid View CRM" };
+export const metadata: Metadata = { title: "Privacy policy | ViVi" };
 
 // Public page: Google asks for it before people outside the company's Google Workspace can use "Continue with Google".
 const SECTIONS: { title: string; text: string[] }[] = [
   {
     title: "Who this is for",
-    text: ["Vivid View CRM is the internal work app of Vivid View. Only people added by the company can sign in. There is no public sign-up."],
+    text: ["ViVi is the internal work app of Vivid View. Only people added by the company can sign in. There is no public sign-up."],
   },
   {
     title: "What we get from Google",
@@ -51,7 +51,7 @@ export default function PrivacyPage() {
   return (
     <main className="min-h-[100dvh] bg-background px-4 py-12 text-foreground">
       <article className="mx-auto max-w-2xl">
-        <p className="text-sm font-medium text-muted-foreground">Vivid View CRM</p>
+        <p className="text-sm font-medium text-muted-foreground">ViVi</p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight">Privacy policy</h1>
         <p className="mt-1 text-sm text-muted-foreground">Last updated: 20 December 2026</p>
         {SECTIONS.map((s) => (

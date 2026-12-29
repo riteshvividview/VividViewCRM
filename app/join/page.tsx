@@ -118,7 +118,7 @@ export default function Join() {
       <div className="mx-auto max-w-2xl space-y-6">
         <header className="overflow-hidden rounded-2xl bg-gradient-to-br from-blue-700 to-indigo-700 p-7 text-white shadow-lg">
           <div className="flex items-center gap-3">
-            <img src="/vividviewlogo.png" alt="" className="h-10 w-10 object-contain" />
+            <img src="/vivi-logo-light.png" alt="ViVi" className="h-8 w-auto object-contain" />
             <p className="text-xs font-semibold uppercase tracking-widest text-blue-100">Vivid View · Onboarding</p>
           </div>
           <h1 className="mt-5 text-3xl font-semibold">
@@ -142,7 +142,7 @@ export default function Join() {
         {stage === "done" && (
           <div className={`${card} flex items-center gap-4`}>
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-green-100 text-xl text-green-700"><FontAwesomeIcon icon={faCheck} /></span>
-            <p className="text-sm text-slate-600">Once approved, open the Vivid View login page, choose <b>Forgot password</b> and enter the email you verified to set your password.</p>
+            <p className="text-sm text-slate-600">Once approved, open the ViVi login page, choose <b>Forgot password</b> and enter the email you verified to set your password.</p>
           </div>
         )}
         {stage === "form" && (
@@ -254,7 +254,7 @@ export default function Join() {
                   <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-sm text-blue-700"><FontAwesomeIcon icon={faEnvelopeCircleCheck} /></span>
                   Verify your email
                 </h2>
-                <p className="mt-2 text-sm text-slate-500">We send a code to your work email from step 1. It becomes your Vivid View login.</p>
+                <p className="mt-2 text-sm text-slate-500">We send a code to your work email from step 1. It becomes your ViVi login.</p>
               </div>
               <label className="grid gap-1.5 text-sm font-medium text-slate-700">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

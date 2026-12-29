@@ -122,7 +122,7 @@ function PasswordCard() {
 function BackupCodesDialog({ codes, onClose }: { codes: string[] | null; onClose: () => void }) {
   const [saved, setSaved] = useState(false);
   useEffect(() => { if (codes) setSaved(false); }, [codes]);
-  const text = codes ? `Vivid View backup codes\nEach code works once. Keep them somewhere safe.\n\n${codes.join("\n")}\n` : "";
+  const text = codes ? `ViVi backup codes\nEach code works once. Keep them somewhere safe.\n\n${codes.join("\n")}\n` : "";
   function download() {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));

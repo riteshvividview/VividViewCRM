@@ -77,7 +77,7 @@ export function NotificationSettings() {
     if (typeof Notification === "undefined") return;
     const result = await Notification.requestPermission();
     setPermission(result);
-    if (result === "granted") new Notification("Vivid View", { body: "Browser alerts are on. You will see task notifications here." });
+    if (result === "granted") new Notification("ViVi", { body: "Browser alerts are on. You will see task notifications here." });
     else if (result === "denied") toast.error("Browser alerts are blocked. Allow notifications for this site in your browser settings.");
   }
 
@@ -122,7 +122,7 @@ export function NotificationSettings() {
             </tbody>
           </table>
         </div>
-        <p className="mt-3 text-xs text-muted-foreground">In-app covers the bell, the popup and the sound. Browser alerts appear on your desktop while Vivid View is open in another tab or minimised.</p>
+        <p className="mt-3 text-xs text-muted-foreground">In-app covers the bell, the popup and the sound. Browser alerts appear on your desktop while ViVi is open in another tab or minimised.</p>
       </section>
 
       <section className="rounded-2xl border border-border bg-card p-5">
@@ -138,7 +138,7 @@ export function NotificationSettings() {
             </p>
           </div>
           {permission === "default" && <Button type="button" size="sm" onClick={enableBrowser}>Enable notifications</Button>}
-          {permission === "granted" && <Button type="button" variant="outline" size="sm" onClick={() => new Notification("Vivid View", { body: "This is how a browser alert looks." })}>Send a test</Button>}
+          {permission === "granted" && <Button type="button" variant="outline" size="sm" onClick={() => new Notification("ViVi", { body: "This is how a browser alert looks." })}>Send a test</Button>}
         </div>
       </section>
 

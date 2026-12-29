@@ -8,9 +8,11 @@ interface SendEmailOptions {
   /** Files sent with the email: base64 content and the file name the person sees. */
   attachments?: { name: string; content: string }[];
   replyTo?: string;
+  /** Who the email is from. App emails are from ViVi; the HR letters are from the company. */
+  senderName?: string;
 }
 
-export async function sendEmail({ to: recipients, subject, htmlContent, textContent, attachments, replyTo }: SendEmailOptions): Promise<void> {
+export async function sendEmail({ to: recipients, subject, htmlContent, textContent, attachments, replyTo, senderName: from }: SendEmailOptions): Promise<void> {
   const all = [...new Set((Array.isArray(recipients) ? recipients : [recipients]).map((x) => x.trim()).filter(Boolean))];
   if (!all.length) throw new Error("No email address");
   const real = all.filter((x) => !/\.(test|invalid|example|localhost)$/i.test(x.split("@")[1] ?? ""));
@@ -25,7 +27,7 @@ export async function sendEmail({ to: recipients, subject, htmlContent, textCont
   // sending would only bounce and hurt the sender reputation. Locally they are kept in a file instead.
   const apiKey = process.env.BREVO_API_KEY;
   const senderEmail = process.env.BREVO_SENDER_EMAIL;
-  const senderName = process.env.BREVO_SENDER_NAME ?? "Vivid View CRM";
+  const senderName = from ?? "ViVi";
 
   if (!apiKey || !senderEmail) {
     throw new Error("Brevo API key or sender email not configured");

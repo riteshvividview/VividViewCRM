@@ -14,12 +14,13 @@ import { SpeedInsights } from "@vercel/speed-insights/next";
 const poppins = Poppins({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-poppins", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "Vivid View CRM",
+  title: "ViVi",
+  applicationName: "ViVi",
   description: "Modern CRM for high-performing sales teams",
-  // Made from public/vividview-logo-favicon.avif (square, and in formats every browser shows).
+  // The light ViVi logo on the brand green, so it shows on light and dark browser tabs.
   icons: {
-    icon: [{ url: "/favicon.ico?v=2", sizes: "16x16 32x32 48x48" }, { url: "/favicon-192.png?v=2", type: "image/png", sizes: "192x192" }],
-    apple: "/apple-touch-icon.png?v=2",
+    icon: [{ url: "/favicon.ico?v=4", sizes: "16x16 32x32 48x48" }, { url: "/favicon-192.png?v=4", type: "image/png", sizes: "192x192" }],
+    apple: "/apple-touch-icon.png?v=4",
   },
 };
 

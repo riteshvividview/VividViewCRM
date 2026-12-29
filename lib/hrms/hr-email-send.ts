@@ -104,7 +104,7 @@ export async function sendHrEmail(db: SupabaseClient, opts: {
   try {
     if (!opts.to.length) throw new Error("No email address on their profile");
     const attachments = opts.kind === "welcome" ? [await rulesPdf(db)] : undefined;
-    await sendEmail({ to: opts.to, subject, htmlContent: html, textContent: plainText(html), attachments, replyTo: "contact@thevividview.in" });
+    await sendEmail({ to: opts.to, subject, htmlContent: html, textContent: plainText(html), attachments, replyTo: "contact@thevividview.in", senderName: "Vivid View" });
   } catch (e) {
     err = (e as Error).message?.slice(0, 300) || "Could not send";
   }
