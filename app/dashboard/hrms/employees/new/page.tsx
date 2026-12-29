@@ -266,21 +266,21 @@ export default function NewEmployeePage() {
           <h2 className="text-sm font-semibold text-gray-700 uppercase tracking-wide">Compensation</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <Label>Annual CTC (₹)</Label>
-              <Input type="number" placeholder="600000" value={form.salary_ctc} onChange={(e) => set("salary_ctc", e.target.value)} />
-              <p className="text-xs text-muted-foreground mt-1">Payroll splits this into basic, HRA, special allowance and PF</p>
-            </div>
-            <div>
-              <Label>Annual Basic (₹)</Label>
-              <Input type="number" placeholder="Optional — defaults to 50% of CTC" value={form.salary_basic} onChange={(e) => set("salary_basic", e.target.value)} />
-            </div>
-            <div>
               <Label>Annual CTC in probation (₹)</Label>
-              <Input type="number" placeholder="Empty = same as above" value={form.probation_salary_ctc} onChange={(e) => set("probation_salary_ctc", e.target.value)} />
+              <Input type="number" placeholder="Empty = same as after probation" value={form.probation_salary_ctc} onChange={(e) => set("probation_salary_ctc", e.target.value)} />
             </div>
             <div>
               <Label>Annual Basic in probation (₹)</Label>
               <Input type="number" placeholder="Optional" value={form.probation_salary_basic} onChange={(e) => set("probation_salary_basic", e.target.value)} />
+            </div>
+            <div>
+              <Label>Annual CTC after probation (₹)</Label>
+              <Input type="number" placeholder="600000" value={form.salary_ctc} onChange={(e) => set("salary_ctc", e.target.value)} />
+              <p className="text-xs text-muted-foreground mt-1">Payroll splits this into basic, HRA, special allowance and PF</p>
+            </div>
+            <div>
+              <Label>Annual Basic after probation (₹)</Label>
+              <Input type="number" placeholder="Optional — defaults to 50% of CTC" value={form.salary_basic} onChange={(e) => set("salary_basic", e.target.value)} />
             </div>
           </div>
         </div>
