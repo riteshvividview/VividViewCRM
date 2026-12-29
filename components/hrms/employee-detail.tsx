@@ -1,6 +1,6 @@
 "use client";
 import { noticeDays } from "@/lib/hrms/notice";
-import { AttendanceFix } from "@/components/hrms/attendance-fix";
+import { AttendanceLog } from "@/components/hrms/attendance-log";
 import { DepartureDialog } from "@/components/hrms/departure-dialog";
 
 import { hasNoTimings } from "@/lib/hrms/people";
@@ -131,13 +131,6 @@ const TYPE_LABELS: Record<string, string> = {
 
 const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 
-const ATT_STATUS: Record<string, { label: string; cls: string; icon: React.ReactNode }> = {
-  present:  { label: "Present",  cls: "text-green-600 bg-green-50",  icon: <CheckCircle2 className="h-3 w-3" /> },
-  absent:   { label: "Absent",   cls: "text-red-600 bg-red-50",    icon: <XCircle className="h-3 w-3" /> },
-  late:     { label: "Late",     cls: "text-yellow-600 bg-yellow-50", icon: <AlertCircle className="h-3 w-3" /> },
-  on_leave: { label: "On Leave", cls: "text-blue-600 bg-blue-50",   icon: <Clock className="h-3 w-3" /> },
-  half_day: { label: "Half Day", cls: "text-orange-600 bg-orange-50", icon: <AlertCircle className="h-3 w-3" /> },
-};
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -177,7 +170,6 @@ export function EmployeeDetail({ id }: { id: string }) {
   const router = useRouter();
 
   const [employee, setEmployee] = useState<EmployeeDetail | null>(null);
-  const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
   const [leaveBalances, setLeaveBalances] = useState<LeaveBalance[]>([]);
   const [leaveApplications, setLeaveApplications] = useState<LeaveApplication[]>([]);
   const [selectedSlip,setSelectedSlip]=useState<Payslip|null>(null);
@@ -253,26 +245,6 @@ export function EmployeeDetail({ id }: { id: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  // Load attendance for selected month
-  useEffect(() => {
-    async function loadAttendance() {
-      const supabase = createClient();
-      const from = `${attMonth.year}-${String(attMonth.month).padStart(2, "0")}-01`;
-      const lastDay = new Date(attMonth.year, attMonth.month, 0).getDate();
-      const to = `${attMonth.year}-${String(attMonth.month).padStart(2, "0")}-${lastDay}`;
-
-      const { data } = await supabase
-        .from("hr_attendance")
-        .select("id, date, status, check_in, check_out, work_minutes")
-        .eq("employee_id", id)
-        .gte("date", from)
-        .lte("date", to)
-        .order("date", { ascending: true });
-
-      setAttendance((data ?? []) as AttendanceRecord[]);
-    }
-    if (id) loadAttendance();
-  }, [id, attMonth]);
 
   async function handleCreateLogin() {
     if (!loginForm.full_name.trim()) { toast.error("Full name is required"); return; }
@@ -320,10 +292,6 @@ export function EmployeeDetail({ id }: { id: string }) {
   const validTabs=["attendance","leaves","payroll","policy","background","documents",...(canEdit?["records","exit","history"]:[])];
   const currentTab=openTab && validTabs.includes(openTab) ? openTab : "overview";
   const fullName = employee.profiles?.full_name ?? employee.full_name ?? "Unknown";
-  const attByDate = Object.fromEntries(attendance.map((a) => [a.date.split("T")[0], a]));
-  const presentCount = attendance.filter((a) => a.status === "present").length;
-  const lateCount = attendance.filter((a) => a.status === "late").length;
-  const absentCount = attendance.filter((a) => a.status === "absent").length;
 
   return (
     <div className="space-y-6 max-w-5xl">
@@ -556,82 +524,7 @@ export function EmployeeDetail({ id }: { id: string }) {
             <Button asChild variant="outline" size="sm"><Link href={"/dashboard/hrms/attendance?tab=corrections&employee_id="+id}>Review corrections</Link></Button>
             <Button asChild variant="outline" size="sm"><Link href={profileLink(id,"wfh")}>Work from home</Link></Button>
           </div>}
-          {/* Month navigator */}
-          <div className="flex items-center justify-between flex-wrap gap-3">
-            <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" onClick={() => setAttMonth((m) => {
-                const d = new Date(m.year, m.month - 2, 1);
-                return { month: d.getMonth() + 1, year: d.getFullYear() };
-              })}>←</Button>
-              <span className="font-semibold text-gray-900 w-28 text-center">
-                {MONTHS[attMonth.month - 1]} {attMonth.year}
-              </span>
-              <Button variant="outline" size="sm" disabled={attMonth.month === new Date().getMonth() + 1 && attMonth.year === new Date().getFullYear()} onClick={() => setAttMonth((m) => {
-                const d = new Date(m.year, m.month, 1);
-                return { month: d.getMonth() + 1, year: d.getFullYear() };
-              })}>→</Button>
-            </div>
-            <div className="flex gap-4 text-sm">
-              <span className="text-green-600 font-medium">{presentCount} Present</span>
-              <span className="text-yellow-600 font-medium">{lateCount} Late</span>
-              <span className="text-red-600 font-medium">{absentCount} Absent</span>
-            </div>
-          </div>
-
-          {/* Attendance table */}
-          <div className="bg-white rounded-xl border border-gray-100 overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-gray-100 bg-gray-50">
-                    <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wide">Date</th>
-                    <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wide hidden sm:table-cell">Check In</th>
-                    <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wide hidden sm:table-cell">Check Out</th>
-                    <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wide hidden md:table-cell">Hours</th>
-                    <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wide">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(() => {
-                    const daysInMonth = new Date(attMonth.year, attMonth.month, 0).getDate();
-                    const rows = [];
-                    for (let d = 1; d <= daysInMonth; d++) {
-                      const dateStr = `${attMonth.year}-${String(attMonth.month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-                      const rec = attByDate[dateStr];
-                      const dayOfWeek = new Date(dateStr).getDay();
-                      const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
-                      const sc = rec ? ATT_STATUS[rec.status] : null;
-
-                      rows.push(
-                        <tr key={dateStr} className={cn("border-b border-gray-50", isWeekend && "bg-gray-50/50")}>
-                          <td className="px-4 py-2.5 text-gray-700 text-sm">
-                            <span className="font-medium">{String(d).padStart(2, "0")}</span>
-                            <span className="text-gray-400 ml-1 text-xs">{["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][dayOfWeek]}</span>
-                          </td>
-                          <td className="px-4 py-2.5 hidden sm:table-cell text-gray-600">{rec ? fmt(rec.check_in) : "—"}</td>
-                          <td className="px-4 py-2.5 hidden sm:table-cell text-gray-600">{rec ? fmt(rec.check_out) : "—"}</td>
-                          <td className="px-4 py-2.5 hidden md:table-cell text-gray-500">{rec ? mins(rec.work_minutes) : "—"}</td>
-                          <td className="px-4 py-2.5">
-                            {isWeekend && !rec ? (
-                              <span className="text-xs text-gray-400">Weekend</span>
-                            ) : sc ? (
-                              <span className={cn("inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium", sc.cls)}>
-                                {sc.icon}{sc.label}
-                              </span>
-                            ) : (
-                              <span className="text-xs text-gray-300">—</span>
-                            )}
-                            {rec && canEdit && <div><AttendanceFix key={dateStr} employee={id} date={dateStr} refresh={()=>setAttMonth({...attMonth})}/></div>}
-                          </td>
-                        </tr>
-                      );
-                    }
-                    return rows;
-                  })()}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <AttendanceLog employeeId={id} canEdit={canEdit} />
         </TabsContent>
 
         {/* ── LEAVES ────────────────────────────────────────────────────────── */}

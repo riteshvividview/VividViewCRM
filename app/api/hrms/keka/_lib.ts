@@ -119,8 +119,15 @@ export interface ImportOptions {
 }
 
 /** Where a Keka punch was made: the place name and, for app punches, the address. Keka gives no map position. */
+/**
+ * An approved work-from-home request in Keka comes back as a made-up punch at the
+ * shift's start and end (manualClockinType 4, place "WFH"), not a real clock-in.
+ */
+const wfhRequest = (p: Row | null | undefined) => p?.manualClockinType === 4 && /^wfh$/i.test(String(p?.premiseName ?? "").trim());
+
 function kekaPlace(p: Row | null | undefined): Row | null {
   if (!p?.timestamp) return null;
+  if (wfhRequest(p)) return { latitude: null, longitude: null, accuracy: null, address: "Work from home request (shift times)", place: "WFH request", request: "wfh", captured_at: p.timestamp, distance_meters: null, zone: null, source: "keka" };
   const a = p.locationAddress ?? {};
   const address = [a.addressLine1, a.addressLine2, a.city, a.state, a.zip].filter((x: unknown) => typeof x === "string" && x.trim()).join(", ");
   const place = typeof p.premiseName === "string" && p.premiseName.trim() ? p.premiseName.trim() : null;
@@ -464,15 +471,19 @@ export async function runImport(admin: SupabaseClient, workspaceId: string, opts
         const emp = empByKeka.get(d.employeeIdentifier);
         const date = day(d.attendanceDate);
         if (!emp || !date) { c("attendance").skipped++; continue; }
-        const inAt = d.firstInOfTheDay?.timestamp ?? null, outAt = d.lastOutOfTheDay?.timestamp ?? null;
+        // A WFH request fills in the whole shift ahead of time: a time still in the future hasn't happened yet.
+        const now = Date.now();
+        const notYet = (p: Row | undefined) => !!p?.timestamp && wfhRequest(p) && new Date(p.timestamp).getTime() > now;
+        const inAt = notYet(d.firstInOfTheDay) ? null : d.firstInOfTheDay?.timestamp ?? null;
+        const outAt = notYet(d.lastOutOfTheDay) ? null : d.lastOutOfTheDay?.timestamp ?? null;
         const status = inAt ? "present" : d.dayType === 2 ? "weekend" : d.dayType === 1 ? "holiday" : d.leaveDayStatuses?.length || onLeave.has(`${emp}:${date}`) ? "on_leave" : "absent";
         rows.push({
           workspace_id: workspaceId, keka_id: d.id ?? `${d.employeeIdentifier}:${date}`, employee_id: emp, date,
           check_in: inAt, check_out: outAt, status, source: "import", is_auto_generated: false,
           check_in_source: inAt ? "keka" : null, check_out_source: outAt ? "keka" : null,
-          check_in_location: kekaPlace(d.firstInOfTheDay), check_out_location: outAt ? kekaPlace(d.lastOutOfTheDay) : null,
-          work_minutes: d.totalEffectiveHours ? Math.round(Number(d.totalEffectiveHours) * 60) : null,
-          overtime_minutes: d.totalEffectiveOvertimeDuration ? Math.round(Number(d.totalEffectiveOvertimeDuration) * 60) : null,
+          check_in_location: inAt ? kekaPlace(d.firstInOfTheDay) : null, check_out_location: outAt ? kekaPlace(d.lastOutOfTheDay) : null,
+          work_minutes: !outAt ? null : d.totalEffectiveHours ? Math.round(Number(d.totalEffectiveHours) * 60) : null,
+          overtime_minutes: !outAt ? null : d.totalEffectiveOvertimeDuration ? Math.round(Number(d.totalEffectiveOvertimeDuration) * 60) : null,
         });
       }
     }

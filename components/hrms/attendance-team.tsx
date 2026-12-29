@@ -8,6 +8,8 @@ import { SortSelect } from "@/components/shared/sort-select";
 import { sortPeople, type SortKey } from "@/lib/sort-people";
 import { AttendanceFix } from "@/components/hrms/attendance-fix";
 import { LocationChecksReport } from "@/components/hrms/location-checks-report";
+import { DayMapButton } from "@/components/hrms/day-map";
+import { TeamCalendar } from "@/components/hrms/team-calendar";
 import { punchSource, sourceLabel, type PunchSource } from "@/lib/hrms/punch-source";
 import { useShellProfile } from "@/lib/supabase/profile-context";
 import { cn } from "@/lib/utils";
@@ -15,7 +17,7 @@ import {
   AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Clock, Coffee, Home, Loader2, MapPin, MessageSquare, PartyPopper, RefreshCw, XCircle,
 } from "@/components/shared/fa-icons";
 
-type Place = { latitude?: number | null; longitude?: number | null; address?: string | null; place?: string | null; zone?: string | null; captured_at?: string | null; source?: string | null } | null;
+type Place = { latitude?: number | null; longitude?: number | null; address?: string | null; place?: string | null; zone?: string | null; captured_at?: string | null; source?: string | null; request?: string | null } | null;
 export type TeamRow = {
   id: string; record_id: string | null; employee_id: string; date: string; status: string;
   check_in: string | null; check_out: string | null; source?: string | null; check_in_source?: string | null; check_out_source?: string | null;
@@ -23,6 +25,7 @@ export type TeamRow = {
   work_minutes: number | null; late_minutes: number | null; early_leave_reason?: string | null; work_mode: string | null;
   staff_reason: string | null; staff_reason_at: string | null; reason_seen: boolean; excused: boolean; excused_from: string | null;
   leave_name: string | null; holiday: string | null; hr_shifts: { code: string | null } | null;
+  late_by?: number; wfh_request?: boolean; remote?: boolean; wfh?: boolean;
   hr_employees: { employee_code: string; designation: string | null; full_name?: string | null; profiles: { full_name?: string; avatar_url?: string | null } | null };
 };
 
@@ -44,6 +47,11 @@ const fmtMinutes = (m: number | null) => (m ? `${Math.floor(m / 60)}h ${m % 60}m
 const fmtDay = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 const nameOf = (r: TeamRow) => r.hr_employees?.profiles?.full_name || r.hr_employees?.full_name || "—";
 const initials = (n: string) => n.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+
+/** Keka filled in the shift times for an approved work-from-home request: not a real clock-in. */
+function WfhTag() {
+  return <span className="ml-1.5 inline-block rounded bg-purple-50 px-1.5 py-0.5 text-[10px] font-medium text-purple-700" title="Approved work-from-home request in Keka. These are the shift times, not real punches.">WFH request</span>;
+}
 
 function SourceTag({ s }: { s: PunchSource | null }) {
   if (!s) return null;
@@ -153,13 +161,18 @@ function ReasonsWaiting({ onChange }: { onChange: () => void }) {
   );
 }
 
-const CARDS = [
-  { key: "present", label: "Present", color: "text-green-700 bg-green-50" },
-  { key: "not_in", label: "Not in yet", color: "text-slate-700 bg-slate-100" },
-  { key: "absent", label: "Absent", color: "text-red-700 bg-red-50" },
-  { key: "late", label: "Late", color: "text-yellow-700 bg-yellow-50" },
-  { key: "on_leave", label: "On Leave", color: "text-blue-700 bg-blue-50" },
-  { key: "half_day", label: "Half Day", color: "text-orange-700 bg-orange-50" },
+/** The day at a glance, as Keka's "My Team" shows it. Click one to show only those people. */
+const WORKED = ["present", "late", "half_day", "work_from_home"];
+const CARDS: { key: string; label: string; color: string; test: (r: TeamRow) => boolean }[] = [
+  { key: "in", label: "In today", color: "text-green-700 bg-green-50", test: (r) => !!r.check_in },
+  { key: "on_time", label: "On time", color: "text-emerald-700 bg-emerald-50", test: (r) => !!r.check_in && !r.late_by && r.status !== "late" && !r.wfh_request },
+  { key: "late", label: "Late arrivals", color: "text-yellow-700 bg-yellow-50", test: (r) => !!r.check_in && (!!r.late_by || r.status === "late") },
+  { key: "not_in", label: "Not in yet", color: "text-slate-700 bg-slate-100", test: (r) => r.status === "not_in" },
+  { key: "on_leave", label: "On leave", color: "text-blue-700 bg-blue-50", test: (r) => r.status === "on_leave" || (!!r.leave_name && !r.check_in) },
+  { key: "wfh", label: "Work from home", color: "text-purple-700 bg-purple-50", test: (r) => !!r.wfh },
+  { key: "remote", label: "Remote clock-ins", color: "text-sky-700 bg-sky-50", test: (r) => !!r.remote },
+  { key: "absent", label: "Absent", color: "text-red-700 bg-red-50", test: (r) => r.status === "absent" },
+  { key: "no_out", label: "No clock-out", color: "text-orange-700 bg-orange-50", test: (r) => !!r.check_in && !r.check_out && WORKED.includes(r.status) && r.date < istToday() },
 ];
 
 export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
@@ -170,8 +183,9 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
   const [sort, setSort] = useState<SortKey>("id_asc");
   const { rows, reload } = useTeam(date);
   const shift = (d: number) => { const x = new Date(`${date}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + d); setDate(x.toISOString().slice(0, 10)); };
-  const summary: Record<string, number> = {};
-  for (const r of rows ?? []) summary[r.status] = (summary[r.status] ?? 0) + 1;
+  const [only, setOnly] = useState<string | null>(null);
+  const card = CARDS.find((c) => c.key === only);
+  const shown = (rows ?? []).filter((r) => !card || card.test(r));
 
   async function run(r: TeamRow, action: "excuse" | "unexcuse" | "seen") {
     if (!r.record_id) return;
@@ -191,14 +205,16 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
         <div className="ml-auto"><SortSelect value={sort} onChange={setSort} keys={["id_asc", "id_desc", "name_asc", "name_desc"]} className="h-9 w-[170px]" /></div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        {CARDS.map((s) => (
-          <div key={s.key} className={cn("rounded-xl p-4", s.color)}>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-8">
+        {CARDS.filter((c) => c.key !== "no_out" || date < istToday()).filter((c) => c.key !== "not_in" || date === istToday()).map((s) => (
+          <button key={s.key} type="button" onClick={() => setOnly(only === s.key ? null : s.key)}
+            className={cn("rounded-xl p-3 text-left transition", s.color, only === s.key ? "ring-2 ring-indigo-400" : "hover:brightness-95")}>
             <p className="text-xs font-medium opacity-80">{s.label}</p>
-            <p className="mt-1 text-2xl font-bold">{rows ? summary[s.key] ?? 0 : "—"}</p>
-          </div>
+            <p className="mt-1 text-2xl font-bold">{rows ? rows.filter(s.test).length : "—"}</p>
+          </button>
         ))}
       </div>
+      {card && <p className="-mt-2 text-xs text-muted-foreground">Showing {card.label.toLowerCase()} only · <button className="underline" onClick={() => setOnly(null)}>show everyone</button></p>}
 
       <div className="overflow-hidden rounded-xl border border-gray-100 bg-white">
         <div className="overflow-x-auto">
@@ -217,9 +233,9 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
             <tbody>
               {!rows ? [...Array(8)].map((_, i) => (
                 <tr key={i} className="border-b border-gray-50">{[...Array(boss ? 7 : 6)].map((_, j) => <td key={j} className="px-4 py-3"><div className="h-4 animate-pulse rounded bg-gray-100" /></td>)}</tr>
-              )) : rows.length === 0 ? (
+              )) : shown.length === 0 ? (
                 <tr><td colSpan={boss ? 7 : 6} className="py-12 text-center text-gray-400">{isTeamLead ? "Nobody reports to you yet" : "No active employees"}</td></tr>
-              ) : sortPeople(rows, sort, { code: (r) => r.hr_employees?.employee_code, name: nameOf }).map((r) => {
+              ) : sortPeople(shown, sort, { code: (r) => r.hr_employees?.employee_code, name: nameOf }).map((r) => {
                 const sc = STATUS[r.status] ?? STATUS.absent;
                 const name = nameOf(r);
                 return (
@@ -232,14 +248,19 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
                     </td>
                     <td className="hidden px-4 py-3 text-gray-700 sm:table-cell">{r.hr_shifts?.code ?? "—"}</td>
                     <td className="px-4 py-3 text-gray-700">
-                      {fmtTime(r.check_in)}{r.check_in && <SourceTag s={punchSource(r, "in")} />}
-                      {r.check_in && <PlaceLine l={r.check_in_location} />}
+                      {fmtTime(r.check_in)}{r.check_in && (r.wfh_request ? <WfhTag /> : <SourceTag s={punchSource(r, "in")} />)}
+                      {r.check_in && !r.wfh_request && <PlaceLine l={r.check_in_location} />}
+                      {!!r.late_by && <p className="mt-0.5 text-[11px] text-amber-700">{fmtMinutes(r.late_by)} late</p>}
                     </td>
                     <td className="hidden px-4 py-3 text-gray-700 sm:table-cell">
-                      {fmtTime(r.check_out)}{r.check_out && <SourceTag s={punchSource(r, "out")} />}
-                      {r.check_out && <PlaceLine l={r.check_out_location} />}
+                      {fmtTime(r.check_out)}{r.check_out && (r.wfh_request ? <WfhTag /> : <SourceTag s={punchSource(r, "out")} />)}
+                      {r.check_out && !r.wfh_request && <PlaceLine l={r.check_out_location} />}
+                      {r.check_in && !r.check_out && r.date < istToday() && <p className="mt-0.5 text-[11px] text-red-600">No clock-out</p>}
                     </td>
-                    <td className="hidden px-4 py-3 text-gray-600 md:table-cell">{fmtMinutes(r.work_minutes)}</td>
+                    <td className="hidden px-4 py-3 text-gray-600 md:table-cell">
+                      {fmtMinutes(r.work_minutes)}
+                      {r.check_in && <DayMapButton employeeId={r.employee_id} date={date} className="ml-1 align-middle" />}
+                    </td>
                     <td className="px-4 py-3">
                       <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium", sc.color)}>{sc.icon}{sc.label}</span>
                       {r.status === "late" && r.late_minutes ? <span className="ml-1 text-[10px] text-gray-400">+{r.late_minutes}m</span> : null}
@@ -273,6 +294,7 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
         </div>
       </div>
       {boss && <p className="text-[11px] text-muted-foreground">Edit and Excuse change the day without notifying the employee. Only correction decisions are sent to staff.</p>}
+      <TeamCalendar />
     </div>
   );
 }

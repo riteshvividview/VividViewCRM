@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { adminClient, getAuthContext, isHR, istToday, isValidDateString, isDayOff, getActiveShifts, type Shift } from "../_lib/helpers";
+import { adminClient, getAuthContext, isHR, istToday, isValidDateString, isDayOff, getActiveShifts, timeToMinutes, tsToISTMinutes, type Shift } from "../_lib/helpers";
 import { NO_TIMINGS, NOT_FREELANCER } from "@/lib/hrms/people";
 import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 
@@ -44,15 +44,26 @@ export async function GET(request: NextRequest) {
   const today = istToday();
 
   const rows = (emps.data ?? [])
-    // The CEOs have no timings and no attendance of their own.
-    .filter((e) => e.time_type !== NO_TIMINGS || byEmp.has(e.id))
+    // The CEOs have no timings: they show only on a day they actually punched.
+    .filter((e) => e.time_type !== NO_TIMINGS || !!byEmp.get(e.id)?.check_in)
     .filter((e) => (!e.date_of_joining || e.date_of_joining <= date) && (!e.date_of_exit || e.date_of_exit >= date))
     .map((e) => {
       const a = byEmp.get(e.id), leave = leaveBy.get(e.id), shift = shiftBy.get(e.id) ?? fallback;
       const p = (Array.isArray(e.profiles) ? e.profiles[0] : e.profiles) as { full_name?: string; avatar_url?: string } | null;
       // With no attendance row, say why: leave, holiday, day off, not in yet (today) or absent.
       const status = a?.status ?? (leave && !leave.is_half_day ? "on_leave" : holiday ? "holiday" : isDayOff(shift, date) ? "weekend" : date === today ? "not_in" : date > today ? "upcoming" : "absent");
+      const inLoc = a?.check_in_location as { request?: string; zone?: string; place?: string; latitude?: number } | null;
+      const wfhRequest = inLoc?.request === "wfh";
+      // Minutes after the shift start (plus grace): Keka days don't carry a late flag of their own.
+      let lateBy = 0;
+      if (a?.check_in && shift?.start_time && !wfhRequest) {
+        const m = tsToISTMinutes(a.check_in) - timeToMinutes(shift.start_time);
+        lateBy = m > (shift.grace_period_minutes ?? 0) ? m : 0;
+      }
+      const remote = !!a?.check_in && !wfhRequest && inLoc?.zone !== "office" &&
+        (["web", "mobile"].includes(a.check_in_source ?? "") || /remote|web clock/i.test(inLoc?.place ?? ""));
       return {
+        late_by: lateBy, wfh_request: wfhRequest, remote, wfh: !!a?.check_in && (wfhRequest || a.work_mode === "work_from_home"),
         id: a?.id ?? `none:${e.id}`, record_id: a?.id ?? null, employee_id: e.id, date, status,
         check_in: a?.check_in ?? null, check_out: a?.check_out ?? null, source: a?.source ?? null,
         check_in_source: a?.check_in_source ?? null, check_out_source: a?.check_out_source ?? null,
