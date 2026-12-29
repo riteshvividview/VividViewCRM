@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -14,7 +15,7 @@ import { punchSource, sourceLabel, type PunchSource } from "@/lib/hrms/punch-sou
 import { useShellProfile } from "@/lib/supabase/profile-context";
 import { cn } from "@/lib/utils";
 import {
-  AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Clock, Coffee, Home, Loader2, MapPin, MessageSquare, PartyPopper, RefreshCw, XCircle,
+  AlertCircle, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Clock, Coffee, Home, Loader2, MapPin, MessageSquare, PartyPopper, RefreshCw, UserRound, XCircle,
 } from "@/components/shared/fa-icons";
 
 type Place = { latitude?: number | null; longitude?: number | null; address?: string | null; place?: string | null; zone?: string | null; captured_at?: string | null; source?: string | null; request?: string | null } | null;
@@ -146,6 +147,22 @@ const CARDS: { key: string; label: string; color: string; test: (r: TeamRow) => 
   { key: "no_out", label: "No clock-out", color: "text-orange-700 bg-orange-50", test: (r) => !!r.check_in && !r.check_out && WORKED.includes(r.status) && r.date < istToday() },
 ];
 
+/** This person's attendance calendar for the month of the day being looked at. */
+const calendarHref = (employeeId: string, date: string) =>
+  `/dashboard/hrms/attendance?tab=calendar&employee_id=${employeeId}&year=${Number(date.slice(0, 4))}&month=${Number(date.slice(5, 7))}`;
+
+/** Calendar, the day on the map, and the profile, for one person. */
+function RowShortcuts({ employeeId, date, name }: { employeeId: string; date: string; name: string }) {
+  const cls = "inline-flex items-center gap-1 rounded-md p-1.5 text-indigo-600 hover:bg-indigo-50";
+  return (
+    <>
+      <Link href={calendarHref(employeeId, date)} title="Calendar" aria-label={`${name}: calendar`} className={cls}><CalendarDays className="h-3.5 w-3.5" /><span className="text-[11px] font-medium sm:hidden">Calendar</span></Link>
+      <DayMapButton employeeId={employeeId} date={date} className="p-1.5" />
+      <Link href={`/dashboard/hrms/employees/${employeeId}`} title="Profile" aria-label={`${name}: profile`} className={cls}><UserRound className="h-3.5 w-3.5" /><span className="text-[11px] font-medium sm:hidden">Profile</span></Link>
+    </>
+  );
+}
+
 export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
   const role = useShellProfile()?.role;
   const boss = role === "super_admin";
@@ -210,12 +227,27 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
                 const sc = STATUS[r.status] ?? STATUS.absent;
                 const name = nameOf(r);
                 return (
-                  <tr key={r.id} className="border-b border-gray-50 align-top hover:bg-gray-50">
+                  <tr key={r.id} className="group border-b border-gray-50 align-top hover:bg-gray-50">
                     <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <Avatar className="h-8 w-8"><AvatarImage src={r.hr_employees?.profiles?.avatar_url ?? undefined} /><AvatarFallback className="bg-indigo-100 text-xs text-indigo-700">{initials(name)}</AvatarFallback></Avatar>
-                        <div><p className="font-medium text-gray-900">{name}</p><p className="text-xs text-gray-400">{r.hr_employees?.designation}</p></div>
-                      </div>
+                      {boss ? (
+                        // The CEO: the name opens this person's attendance calendar for the month.
+                        <Link href={calendarHref(r.employee_id, date)} className="flex items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-indigo-300" title={`Open ${name}'s calendar`}>
+                          <Avatar className="h-8 w-8"><AvatarImage src={r.hr_employees?.profiles?.avatar_url ?? undefined} /><AvatarFallback className="bg-indigo-100 text-xs text-indigo-700">{initials(name)}</AvatarFallback></Avatar>
+                          <div className="min-w-0"><p className="font-medium text-gray-900 group-hover:text-indigo-700 group-hover:underline">{name}</p><p className="text-xs text-gray-400">{r.hr_employees?.designation}</p></div>
+                        </Link>
+                      ) : null}
+                      {boss && (
+                        // Phones: the shortcuts sit under the name, so no sideways scrolling is needed.
+                        <div className="mt-1.5 flex items-center gap-1 pl-11 sm:hidden">
+                          <RowShortcuts employeeId={r.employee_id} date={date} name={name} />
+                        </div>
+                      )}
+                      {boss ? null : (
+                        <div className="flex items-center gap-3">
+                          <Avatar className="h-8 w-8"><AvatarImage src={r.hr_employees?.profiles?.avatar_url ?? undefined} /><AvatarFallback className="bg-indigo-100 text-xs text-indigo-700">{initials(name)}</AvatarFallback></Avatar>
+                          <div><p className="font-medium text-gray-900">{name}</p><p className="text-xs text-gray-400">{r.hr_employees?.designation}</p></div>
+                        </div>
+                      )}
                     </td>
                     <td className="hidden px-4 py-3 text-gray-700 sm:table-cell">{r.hr_shifts?.code ?? "—"}</td>
                     <td className="px-4 py-3 text-gray-700">
@@ -254,6 +286,10 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
                           {r.record_id && r.excused && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => run(r, "unexcuse")}>Undo excuse</Button>}
                           {r.record_id && r.staff_reason && !r.reason_seen && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => run(r, "seen")}>Seen</Button>}
                           {r.status !== "upcoming" && <AttendanceFix key={r.employee_id + date} employee={r.employee_id} date={date} refresh={reload} label="Edit" />}
+                          {/* Shortcuts: always shown on phones and tablets, on hover (or keyboard focus) on a computer. */}
+                          <div className="hidden items-center gap-0.5 transition-opacity sm:flex lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100">
+                            <RowShortcuts employeeId={r.employee_id} date={date} name={name} />
+                          </div>
                         </div>
                       </td>
                     )}
