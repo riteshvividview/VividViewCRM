@@ -156,9 +156,9 @@ function RowShortcuts({ employeeId, date, name }: { employeeId: string; date: st
   const cls = "inline-flex items-center gap-1 rounded-md p-1.5 text-indigo-600 hover:bg-indigo-50";
   return (
     <>
-      <Link href={calendarHref(employeeId, date)} title="Calendar" aria-label={`${name}: calendar`} className={cls}><CalendarDays className="h-3.5 w-3.5" /><span className="text-[11px] font-medium sm:hidden">Calendar</span></Link>
+      <Link href={calendarHref(employeeId, date)} title="Calendar" aria-label={`${name}: calendar`} className={cls}><CalendarDays className="h-3.5 w-3.5" /><span className="text-[11px] font-medium lg:hidden">Calendar</span></Link>
       <DayMapButton employeeId={employeeId} date={date} className="p-1.5" />
-      <Link href={`/dashboard/hrms/employees/${employeeId}`} title="Profile" aria-label={`${name}: profile`} className={cls}><UserRound className="h-3.5 w-3.5" /><span className="text-[11px] font-medium sm:hidden">Profile</span></Link>
+      <Link href={`/dashboard/hrms/employees/${employeeId}`} title="Profile" aria-label={`${name}: profile`} className={cls}><UserRound className="h-3.5 w-3.5" /><span className="text-[11px] font-medium lg:hidden">Profile</span></Link>
     </>
   );
 }
@@ -210,12 +210,12 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50 text-left text-xs font-medium uppercase tracking-wide text-gray-500">
                 <th className="px-4 py-3">Employee</th>
-                <th className="hidden px-4 py-3 sm:table-cell">Shift</th>
-                <th className="px-4 py-3">Check in</th>
-                <th className="hidden px-4 py-3 sm:table-cell">Check out</th>
-                <th className="hidden px-4 py-3 md:table-cell">Hours</th>
-                <th className="px-4 py-3">Status</th>
-                {boss && <th className="px-4 py-3" />}
+                <th className="hidden px-4 py-3 xl:table-cell">Shift</th>
+                <th className="hidden px-4 py-3 lg:table-cell">Check in</th>
+                <th className="hidden px-4 py-3 lg:table-cell">Check out</th>
+                <th className="hidden px-4 py-3 lg:table-cell">Hours</th>
+                <th className="hidden px-4 py-3 lg:table-cell">Status</th>
+                {boss && <th className="hidden px-4 py-3 lg:table-cell" />}
               </tr>
             </thead>
             <tbody>
@@ -236,12 +236,27 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
                           <div className="min-w-0"><p className="font-medium text-gray-900 group-hover:text-indigo-700 group-hover:underline">{name}</p><p className="text-xs text-gray-400">{r.hr_employees?.designation}</p></div>
                         </Link>
                       ) : null}
-                      {boss && (
-                        // Phones: the shortcuts sit under the name, so no sideways scrolling is needed.
-                        <div className="mt-1.5 flex items-center gap-1 pl-11 sm:hidden">
-                          <RowShortcuts employeeId={r.employee_id} date={date} name={name} />
+                      {/* Phones: the row becomes a card, so nothing scrolls sideways. */}
+                      <div className="mt-2 space-y-1.5 pl-11 lg:hidden">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-700">
+                          <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium", sc.color)}>{sc.icon}{sc.label}</span>
+                          {r.excused && <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">Excused</span>}
+                          {r.check_in && <span className="inline-flex items-center">In {fmtTime(r.check_in)}{r.wfh_request ? <WfhTag /> : <SourceTag s={punchSource(r, "in")} />}</span>}
+                          {r.check_out && <span>Out {fmtTime(r.check_out)}</span>}
                         </div>
-                      )}
+                        {!!r.late_by && <p className="text-[11px] text-amber-700">{fmtMinutes(r.late_by)} late</p>}
+                        {r.leave_name && <p className="text-[11px] text-blue-700">{r.leave_name}</p>}
+                        {r.status === "holiday" && r.holiday && <p className="text-[11px] text-pink-700">{r.holiday}</p>}
+                        {r.staff_reason ? <p className="flex items-start gap-1 text-[11px] text-amber-800"><MessageSquare className="mt-0.5 h-3 w-3 shrink-0" /><span className="line-clamp-2">{r.staff_reason}</span></p> : null}
+                        {boss && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <RowShortcuts employeeId={r.employee_id} date={date} name={name} />
+                            {r.record_id && (r.status === "late" || r.status === "half_day") && !r.excused && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => run(r, "excuse")}>Excuse</Button>}
+                            {r.record_id && r.staff_reason && !r.reason_seen && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => run(r, "seen")}>Seen</Button>}
+                            {r.status !== "upcoming" && <AttendanceFix key={"m" + r.employee_id + date} employee={r.employee_id} date={date} refresh={reload} label="Edit" />}
+                          </div>
+                        )}
+                      </div>
                       {boss ? null : (
                         <div className="flex items-center gap-3">
                           <Avatar className="h-8 w-8"><AvatarImage src={r.hr_employees?.profiles?.avatar_url ?? undefined} /><AvatarFallback className="bg-indigo-100 text-xs text-indigo-700">{initials(name)}</AvatarFallback></Avatar>
@@ -249,22 +264,22 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
                         </div>
                       )}
                     </td>
-                    <td className="hidden px-4 py-3 text-gray-700 sm:table-cell">{r.hr_shifts?.code ?? "—"}</td>
-                    <td className="px-4 py-3 text-gray-700">
+                    <td className="hidden px-4 py-3 text-gray-700 xl:table-cell">{r.hr_shifts?.code ?? "—"}</td>
+                    <td className="hidden px-4 py-3 text-gray-700 lg:table-cell">
                       {fmtTime(r.check_in)}{r.check_in && (r.wfh_request ? <WfhTag /> : <SourceTag s={punchSource(r, "in")} />)}
                       {r.check_in && !r.wfh_request && <PlaceLine l={r.check_in_location} />}
                       {!!r.late_by && <p className="mt-0.5 text-[11px] text-amber-700">{fmtMinutes(r.late_by)} late</p>}
                     </td>
-                    <td className="hidden px-4 py-3 text-gray-700 sm:table-cell">
+                    <td className="hidden px-4 py-3 text-gray-700 lg:table-cell">
                       {fmtTime(r.check_out)}{r.check_out && (r.wfh_request ? <WfhTag /> : <SourceTag s={punchSource(r, "out")} />)}
                       {r.check_out && !r.wfh_request && <PlaceLine l={r.check_out_location} />}
                       {r.check_in && !r.check_out && r.date < istToday() && <p className="mt-0.5 text-[11px] text-red-600">No clock-out</p>}
                     </td>
-                    <td className="hidden px-4 py-3 text-gray-600 md:table-cell">
+                    <td className="hidden px-4 py-3 text-gray-600 lg:table-cell">
                       {fmtMinutes(r.work_minutes)}
                       {r.check_in && <DayMapButton employeeId={r.employee_id} date={date} className="ml-1 align-middle" />}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="hidden px-4 py-3 lg:table-cell">
                       <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium", sc.color)}>{sc.icon}{sc.label}</span>
                       {r.status === "late" && r.late_minutes ? <span className="ml-1 text-[10px] text-gray-400">+{r.late_minutes}m</span> : null}
                       {r.excused && <span className="ml-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">Excused{r.excused_from === "half_day" ? " half day" : r.excused_from === "late" ? " late" : ""}</span>}
@@ -278,7 +293,7 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
                       ) : null}
                     </td>
                     {boss && (
-                      <td className="whitespace-nowrap px-4 py-3 text-right">
+                      <td className="hidden whitespace-nowrap px-4 py-3 text-right lg:table-cell">
                         <div className="flex items-center justify-end gap-1.5">
                           {r.record_id && (r.status === "late" || r.status === "half_day") && !r.excused && (
                             <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => run(r, "excuse")} title="Mark as present. They are not told.">Excuse</Button>
