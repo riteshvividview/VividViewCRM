@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { MapPin } from "@/components/shared/fa-icons";
 
+import { readPosition, geoErrorMessage } from "@/lib/hrms/geo";
 /**
  * Location checks during working hours (CEO setting in HRMS settings).
  * Mounted once in the app shell, so checks keep running in every app (Tasks too), not only in HRMS.
@@ -32,14 +33,7 @@ export const useLocationChecks = () => useContext(Ctx);
 const RETURN_GAP_MS = 5 * 60_000;
 
 function readLocation(): Promise<Fix | LocError> {
-  return new Promise((resolve) => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) { resolve("unavailable"); return; }
-    navigator.geolocation.getCurrentPosition(
-      (p) => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: p.coords.accuracy }),
-      (e) => resolve(e.code === 1 ? "denied" : e.code === 3 ? "timeout" : "unavailable"),
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
-    );
-  });
+  return readPosition(false).then((r) => (r === "unsupported" ? "unavailable" : r));
 }
 
 export function LocationChecksProvider({ children }: { children: React.ReactNode }) {
@@ -124,7 +118,8 @@ export function LocationChecksProvider({ children }: { children: React.ReactNode
         const was = lastStatus.current; lastStatus.current = err; setStatus(err);
         if (server.tracking && was === "ok" && err !== "timeout") send({ error: err });
       },
-      { enableHighAccuracy: true, maximumAge: 30000, timeout: 60000 },
+      // Laptops often fail high accuracy and would show location as off, so only phones ask for GPS here.
+      { enableHighAccuracy: /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent), maximumAge: 30000, timeout: 60000 },
     );
     return () => navigator.geolocation.clearWatch(id);
   }, [server?.applies, server?.tracking]);
@@ -163,7 +158,7 @@ export function LocationGate({ children }: { children: React.ReactNode }) {
       <div className="max-w-md">
         <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-50 text-red-600"><MapPin className="h-6 w-6" /></span>
         <h1 className="mt-4 text-xl font-semibold">Turn on location to use HRMS</h1>
-        <p className="mt-2 text-sm text-muted-foreground">{HELP[s.status]}</p>
+        <p className="mt-2 text-sm text-muted-foreground">{s.status === "unavailable" ? geoErrorMessage("unavailable").replace("then try again", "then press Try again") : HELP[s.status]}</p>
         <p className="mt-2 text-xs text-muted-foreground">Your location is checked during working hours on days you clock in from the app.</p>
         <button onClick={s.retry} className="mt-5 inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">Try again</button>
       </div>

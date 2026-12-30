@@ -95,6 +95,11 @@ export function AttendanceFix({
     setDraft(next);
   }
   const idle = draft && ["absent", "on_leave"].includes(draft.status);
+  // Typing a time on an absent day makes it a present day.
+  function setTime(k: "start" | "end", v: string) {
+    if (!draft) return;
+    changeDraft({ ...draft, [k]: v, status: v && (!draft.status || draft.status === "absent") ? "present" : draft.status });
+  }
   const field = "block mt-1 rounded-md border bg-background px-2 py-2 w-full min-w-0";
   return (
     <>
@@ -140,7 +145,9 @@ export function AttendanceFix({
                   <select
                     className={field}
                     value={draft.status}
-                    onChange={(e) => changeDraft({ ...draft, status: e.target.value })}
+                    onChange={(e) =>
+                      changeDraft({ ...draft, status: e.target.value, ...(e.target.value === "absent" ? { start: "", end: "" } : {}) })
+                    }
                   >
                     <option value="" disabled>
                       Choose status
@@ -152,6 +159,19 @@ export function AttendanceFix({
                     ))}
                   </select>
                 </label>
+                <div className="grid grid-cols-2 gap-3">
+                  {(["start", "end"] as const).map((k) => (
+                    <label key={k}>
+                      {k === "start" ? "Check in" : "Check out"} (IST)
+                      <input
+                        type="time"
+                        className={field}
+                        value={draft[k]}
+                        onChange={(e) => setTime(k, e.target.value)}
+                      />
+                    </label>
+                  ))}
+                </div>
                 {!idle && (
                   <>
                     <label>
@@ -165,19 +185,6 @@ export function AttendanceFix({
                         <option value="work_from_home">Work from home</option>
                       </select>
                     </label>
-                    <div className="grid grid-cols-2 gap-3">
-                      {(["start", "end"] as const).map((k) => (
-                        <label key={k}>
-                          {k === "start" ? "Check in" : "Check out"} (IST)
-                          <input
-                            type="time"
-                            className={field}
-                            value={draft[k]}
-                            onChange={(e) => changeDraft({ ...draft, [k]: e.target.value })}
-                          />
-                        </label>
-                      ))}
-                    </div>
                     <label>
                       <input
                         type="checkbox"
@@ -187,14 +194,14 @@ export function AttendanceFix({
                       Check out next day
                     </label>
                     <p>
-                      Choose the verified status. Enter both times or leave both blank for a status-only
-                      correction.
+                      Enter the check-in time, and the check-out time if they have left. Leave both blank for a
+                      status-only correction.
                     </p>
                   </>
                 )}
               </>
             )}
-            {(idle || (!draft.start && !draft.end)) && (
+            {(idle || (!draft.start && !draft.end)) && (day.start || day.end) && (
               <p className="text-amber-700">
                 This clears punches and worked minutes from attendance. Original values remain in the audit log.
               </p>

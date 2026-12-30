@@ -19,6 +19,7 @@ import { useFeature } from "@/lib/supabase/profile-context";
 import { hrmsFeatureKey } from "@/lib/hrms/features";
 import { punchSource, sourceLabel } from "@/lib/hrms/punch-source";
 
+import { readPosition, geoErrorMessage } from "@/lib/hrms/geo";
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Person { id: string; name: string; avatar_url: string | null; designation: string | null; department: string | null }
 interface HomeData {
@@ -117,14 +118,7 @@ const hm = (mins: number) => `${Math.floor(mins / 60)}h ${String(Math.floor(mins
 
 /** A fresh position. On a phone check-in needs it; elsewhere it is saved when the browser gives it. */
 function getLocation(): Promise<{ latitude: number; longitude: number; accuracy: number } | string> {
-  return new Promise((resolve) => {
-    if (!navigator.geolocation) return resolve("This browser can't share your location.");
-    navigator.geolocation.getCurrentPosition(
-      (p) => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: p.coords.accuracy }),
-      (e) => resolve(e.code === 1 ? "Location is blocked. Allow location for this site in your browser settings, then try again." : "Could not get your location. Turn on location (GPS) and try again."),
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
-    );
-  });
+  return readPosition().then((r) => (typeof r === "string" ? geoErrorMessage(r) : r));
 }
 
 function ClockCard() {

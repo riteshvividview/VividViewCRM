@@ -80,20 +80,20 @@ export async function POST(request: Request) {
       .gte("to_date", date),
   ]);
   if (error || le) return fail("Could not verify attendance and leave", 503);
-  if (!row) return fail("No recorded attendance on this date. Review leave or missing days.", 404);
-  const revision = JSON.stringify([row, leaves]);
-  const start = row.check_in ? isoToISTTime(row.check_in) : "",
-    end = row.check_out ? isoToISTTime(row.check_out) : "";
+  // No row yet (never punched): the CEO can still enter times; a new row is created on save.
+  const revision = JSON.stringify([row ?? null, leaves]);
+  const start = row?.check_in ? isoToISTTime(row.check_in) : "",
+    end = row?.check_out ? isoToISTTime(row.check_out) : "";
   const full = leaves.some((l) => !l.is_half_day);
   const overnight = !!(
-    row.check_out && new Date(Date.parse(row.check_out) + 19800000).toISOString().slice(0, 10) > date
+    row?.check_out && new Date(Date.parse(row.check_out) + 19800000).toISOString().slice(0, 10) > date
   );
   if (body.action === "review")
     return Response.json({
       revision,
       name: person.full_name || person.employee_code,
-      status: row.status,
-      mode: row.work_mode || "office",
+      status: row?.status ?? "absent",
+      mode: row?.work_mode || "office",
       start,
       end,
       overnight,
@@ -124,16 +124,18 @@ export async function POST(request: Request) {
     !idle &&
     (typeof body.start !== "string" ||
       typeof body.end !== "string" ||
-      !!body.start !== !!body.end ||
-      (body.start && (!time.test(body.start) || !time.test(body.end))))
+      (!body.start && !!body.end) ||
+      (body.start && !time.test(body.start)) ||
+      (body.end && !time.test(body.end)))
   )
-    return fail("Supply both times or clear both");
+    return fail("Enter the check-in time (check-out can be left blank)");
+  if (!row && (idle || !body.start)) return fail("Enter the check-in time to record this day");
   const check_in =
-    idle || !body.start ? null : start === body.start ? row.check_in : istDateTimeToISO(date, body.start);
+    idle || !body.start ? null : row && start === body.start ? row.check_in : istDateTimeToISO(date, body.start);
   const check_out =
     idle || !body.end
       ? null
-      : end === body.end && overnight === !!body.overnight
+      : row && end === body.end && overnight === !!body.overnight
         ? row.check_out
         : istDateTimeToISO(body.overnight ? nextDay(date) : date, body.end);
   let work = 0,
@@ -142,17 +144,25 @@ export async function POST(request: Request) {
     extra = 0,
     breaks = 0;
   let calculated: string | null = null;
+  let shiftId: string | null = null;
+  if (check_in && !check_out) {
+    // Check-in only (they have not left yet, or the check-out is unknown).
+    if (Date.parse(check_in) > Date.now()) return fail("The check-in time is in the future");
+    const shift = await getActiveShift(db, ws, id, date);
+    if (!shift) return fail("Assign a shift before correcting times");
+    shiftId = shift.id;
+    late = computeCheckIn(shift, timeToMinutes(body.start)).late_minutes;
+  }
   if (check_in && check_out) {
     const duration = (Date.parse(check_out) - Date.parse(check_in)) / 60000;
     if (duration <= 0 || duration > 1440 || Date.parse(check_out) > Date.now())
       return fail("Check the time range, including overnight checkout");
     const shift = await getActiveShift(db, ws, id, date);
     if (!shift) return fail("Assign a shift before correcting times");
-    const { data: pauses, error: be } = await db
-      .from("hr_attendance_breaks")
-      .select("break_start,break_end")
-      .eq("workspace_id", ws)
-      .eq("attendance_id", row.id);
+    shiftId = shift.id;
+    const { data: pauses, error: be } = row
+      ? await db.from("hr_attendance_breaks").select("break_start,break_end").eq("workspace_id", ws).eq("attendance_id", row.id)
+      : { data: [] as { break_start: string; break_end: string | null }[], error: null };
     if (
       be ||
       pauses.some(
@@ -189,8 +199,8 @@ export async function POST(request: Request) {
     is_auto_generated: false,
     updated_at: new Date().toISOString(),
     // A time HR changed shows as set by HR; an unchanged one keeps where it came from.
-    ...(check_in !== row.check_in ? { check_in_source: check_in ? "manual" : null } : {}),
-    ...(check_out !== row.check_out ? { check_out_source: check_out ? "manual" : null } : {}),
+    ...(check_in !== (row?.check_in ?? null) ? { check_in_source: check_in ? "manual" : null } : {}),
+    ...(check_out !== (row?.check_out ?? null) ? { check_out_source: check_out ? "manual" : null } : {}),
   };
   const override = calculated && calculated !== patch.status;
   if (calculated && override) {
@@ -218,7 +228,7 @@ export async function POST(request: Request) {
   const audit = {
     workspace_id: ws,
     entity_type: "attendance",
-    entity_id: row.id,
+    entity_id: row?.id ?? id,
     performed_by: ctx.userId,
     description: date + " · " + body.reason.trim(),
     changes: {
@@ -234,16 +244,27 @@ export async function POST(request: Request) {
   // Persist evidence first. Only a successful conditional write gets a completion entry.
   const { error: ae } = await db.from("hr_audit_logs").insert({ ...audit, action: "correction_requested" });
   if (ae) return fail("Audit unavailable. Attendance unchanged.", 503);
-  let q = db
-    .from("hr_attendance")
-    .update(patch)
-    .eq("workspace_id", ws)
-    .eq("employee_id", id)
-    .eq("id", row.id)
-    .eq("date", date);
-  for (const key of ["updated_at", "status", "check_in", "check_out", "work_mode", "work_minutes"] as const)
-    q = row[key] == null ? q.is(key, null) : q.eq(key, row[key]);
-  const { data: saved, error: se } = await q.select("id").maybeSingle();
+  let saved: { id: string } | null = null,
+    se: unknown = null;
+  if (row) {
+    let q = db
+      .from("hr_attendance")
+      .update(patch)
+      .eq("workspace_id", ws)
+      .eq("employee_id", id)
+      .eq("id", row.id)
+      .eq("date", date);
+    for (const key of ["updated_at", "status", "check_in", "check_out", "work_mode", "work_minutes"] as const)
+      q = row[key] == null ? q.is(key, null) : q.eq(key, row[key]);
+    ({ data: saved, error: se } = await q.select("id").maybeSingle());
+  } else {
+    // A plain insert: if the person punched meanwhile, the unique (employee, date) row makes this fail safely.
+    ({ data: saved, error: se } = await db
+      .from("hr_attendance")
+      .insert({ ...patch, workspace_id: ws, employee_id: id, date, shift_id: shiftId, source: "manual" })
+      .select("id")
+      .maybeSingle());
+  }
   if (se || !saved) {
     const { error: failed } = await db
       .from("hr_audit_logs")
@@ -271,7 +292,7 @@ export async function POST(request: Request) {
       resolution_note: "Attendance corrected: " + body.reason.trim(),
     })
     .eq("workspace_id", ws)
-    .eq("attendance_id", row.id)
+    .eq("attendance_id", saved.id)
     .eq("employee_id", id)
     .eq("date", date)
     .eq("status", "open")

@@ -36,6 +36,7 @@ import type { UserRole } from "@/types";
 import { EarlyClockOut } from "@/components/hrms/early-clock-out";
 import { punchSource, sourceLabel, type PunchSource } from "@/lib/hrms/punch-source";
 
+import { readPosition } from "@/lib/hrms/geo";
 // ── Shared types ────────────────────────────────────────────────────────────
 
 interface PunchLocation {
@@ -487,14 +488,7 @@ interface PunchCoordinates {
 
 /** Best-effort GPS capture. Resolves to null on denial/timeout/unsupported — punch always proceeds. */
 function getCurrentCoordinates(): Promise<PunchCoordinates | null> {
-  return new Promise((resolve) => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) { resolve(null); return; }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy }),
-      () => resolve(null),
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-    );
-  });
+  return readPosition().then((r) => (typeof r === "string" ? null : r));
 }
 
 function InfoBlock({ label, value }: { label: string; value: string }) {
