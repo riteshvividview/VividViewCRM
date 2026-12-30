@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
   const [emps, att, leaves, holidays, shifts, assigned] = await Promise.all([
     people.limit(2000),
     db.from("hr_attendance")
-      .select("id, employee_id, status, check_in, check_out, source, check_in_source, check_out_source, check_in_location, check_out_location, work_minutes, late_minutes, early_leave_reason, work_mode, staff_reason, staff_reason_at, reason_seen_at, excused_at, excused_from, hr_shifts(code)")
+      .select("id, employee_id, status, check_in, check_out, source, check_in_source, check_out_source, check_in_location, check_out_location, work_minutes, late_minutes, early_leave_reason, work_mode, staff_reason, staff_reason_at, reason_seen_at, excused_at, excused_from, regularization_reason, hr_shifts(code)")
       .eq("workspace_id", ws).eq("date", date),
     db.from("hr_leave_applications").select("employee_id, is_half_day, hr_leave_types(name)")
       .eq("workspace_id", ws).eq("status", "approved").or(REAL_LEAVE).lte("from_date", date).gte("to_date", date),
@@ -70,7 +70,7 @@ export async function GET(request: NextRequest) {
         check_in_location: a?.check_in_location ?? null, check_out_location: a?.check_out_location ?? null,
         work_minutes: a?.work_minutes ?? null, late_minutes: a?.late_minutes ?? null, early_leave_reason: a?.early_leave_reason ?? null,
         work_mode: a?.work_mode ?? null, staff_reason: a?.staff_reason ?? null, staff_reason_at: a?.staff_reason_at ?? null,
-        reason_seen: !!a?.reason_seen_at, excused: !!a?.excused_at, excused_from: a?.excused_from ?? null,
+        reason_seen: !!a?.reason_seen_at, excused: !!a?.excused_at, excused_from: a?.excused_from ?? null, excuse_reason: a?.excused_at ? a?.regularization_reason ?? null : null,
         leave_name: leave ? ((leave.hr_leave_types as unknown as { name?: string } | null)?.name ?? "Leave") + (leave.is_half_day ? " (half day)" : "") : null,
         holiday, hr_shifts: a?.hr_shifts ?? (shift ? { code: (shift as Shift & { code?: string }).code ?? null } : null),
         hr_employees: { employee_code: e.employee_code, designation: e.designation, full_name: e.full_name, profiles: p },

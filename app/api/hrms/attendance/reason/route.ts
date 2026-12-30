@@ -7,11 +7,24 @@ import { payrollLock } from "../_lib/payroll-lock";
 const REASON_DAYS = ["late", "half_day"];
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
-/** GET (HR): reasons the CEO hasn't looked at yet, newest first. */
-export async function GET() {
+/**
+ * GET (HR): reasons the CEO hasn't looked at yet, newest first.
+ * GET ?excused=1&from=&to= (HR): excused days in a range with the reason, for payroll.
+ */
+export async function GET(request: NextRequest) {
   const ctx = await getAuthContext();
   if (!ctx) return fail("Unauthorized", 401);
   if (!isHR(ctx.role)) return fail("Forbidden", 403);
+  const q = request.nextUrl.searchParams;
+  if (q.get("excused")) {
+    const from = q.get("from") ?? "", to = q.get("to") ?? "";
+    if (!isValidDateString(from) || !isValidDateString(to)) return fail("Pick a valid range");
+    const { data, error } = await adminClient().from("hr_attendance")
+      .select("employee_id, date, excused_from, regularization_reason")
+      .eq("workspace_id", ctx.workspaceId).not("excused_at", "is", null).gte("date", from).lte("date", to).order("date").limit(2000);
+    if (error) return fail(error.message, 500);
+    return NextResponse.json({ items: data ?? [] }, { headers: { "Cache-Control": "private, no-store" } });
+  }
   const { data, error } = await adminClient().from("hr_attendance")
     .select("id, date, status, check_in, staff_reason, staff_reason_at, excused_at, hr_employees(employee_code, full_name, profiles(full_name))")
     .eq("workspace_id", ctx.workspaceId).not("staff_reason", "is", null).is("reason_seen_at", null)
@@ -73,16 +86,19 @@ export async function PATCH(request: NextRequest) {
   if (body.action === "excuse") {
     if (row.excused_at) return NextResponse.json({ ok: true });
     if (!REASON_DAYS.includes(row.status)) return fail("Only a late or half day can be excused.");
-    patch = { status: "present", late_minutes: 0, excused_at: now, excused_by: ctx.userId, excused_from: row.status, reason_seen_at: now, is_regularized: true };
+    // The reason is kept so the CEO and HR can see why at payroll time.
+    const why = typeof body.reason === "string" ? body.reason.trim() : "";
+    if (why.length < 3 || why.length > 500) return fail("Write the reason for the excuse");
+    patch = { status: "present", late_minutes: 0, excused_at: now, excused_by: ctx.userId, excused_from: row.status, reason_seen_at: now, is_regularized: true, regularization_reason: why };
   } else {
     if (!row.excused_at) return NextResponse.json({ ok: true });
-    patch = { status: row.excused_from ?? "late", excused_at: null, excused_by: null, excused_from: null };
+    patch = { status: row.excused_from ?? "late", excused_at: null, excused_by: null, excused_from: null, regularization_reason: null };
   }
   const { error } = await db.from("hr_attendance").update(patch).eq("id", row.id);
   if (error) return fail("Could not update the day", 500);
   await writeAuditLog(db, ctx.workspaceId, {
     entity_type: "attendance", entity_id: row.id, action: body.action,
-    description: `${body.action === "excuse" ? "Excused" : "Undid excuse for"} ${row.status} on ${row.date}`, performed_by: ctx.userId,
+    description: `${body.action === "excuse" ? "Excused" : "Undid excuse for"} ${row.status} on ${row.date}${body.action === "excuse" ? `: ${String(body.reason).trim()}` : ""}`, performed_by: ctx.userId,
   }).catch(() => {});
   return NextResponse.json({ ok: true });
 }

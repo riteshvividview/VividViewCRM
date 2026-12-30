@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,7 @@ export type TeamRow = {
   check_in: string | null; check_out: string | null; source?: string | null; check_in_source?: string | null; check_out_source?: string | null;
   check_in_location: Place; check_out_location: Place;
   work_minutes: number | null; late_minutes: number | null; early_leave_reason?: string | null; work_mode: string | null;
-  staff_reason: string | null; staff_reason_at: string | null; reason_seen: boolean; excused: boolean; excused_from: string | null;
+  staff_reason: string | null; staff_reason_at: string | null; reason_seen: boolean; excused: boolean; excused_from: string | null; excuse_reason?: string | null;
   leave_name: string | null; holiday: string | null; hr_shifts: { code: string | null } | null;
   late_by?: number; wfh_request?: boolean; remote?: boolean; wfh?: boolean;
   hr_employees: { employee_code: string; designation: string | null; full_name?: string | null; profiles: { full_name?: string; avatar_url?: string | null } | null };
@@ -71,7 +72,7 @@ function PlaceLine({ l }: { l: Place }) {
   if (!label) return null;
   const map = typeof l?.latitude === "number" && typeof l?.longitude === "number" ? `https://www.google.com/maps?q=${l.latitude},${l.longitude}` : null;
   return (
-    <p className="mt-0.5 flex max-w-[260px] items-start gap-1 text-[11px] text-gray-500" title={label}>
+    <p className="mt-0.5 flex max-w-full items-start gap-1 text-[11px] text-gray-500" title={label}>
       <MapPin className="mt-0.5 h-3 w-3 shrink-0 text-gray-400" />
       <span className="truncate">
         {map ? <a href={map} target="_blank" rel="noreferrer" className="underline decoration-dotted">{label}</a> : label}
@@ -93,22 +94,84 @@ function useTeam(date: string) {
   return { rows, reload: load };
 }
 
-async function act(id: string, action: "seen" | "excuse" | "unexcuse") {
-  const res = await fetch("/api/hrms/attendance/reason", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action }) });
+async function act(id: string, action: "seen" | "excuse" | "unexcuse", reason?: string) {
+  const res = await fetch("/api/hrms/attendance/reason", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, action, reason }) });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error ?? "Could not update");
 }
 
+type ExcuseTarget = { id: string; name: string; date: string; status: string; suggested: string };
+
+/** Excusing a late or half day needs a reason, kept for payroll. */
+function ExcuseDialog({ target, close, done }: { target: ExcuseTarget | null; close: () => void; done: () => void }) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setReason(target?.suggested ?? ""); }, [target]);
+  async function save() {
+    if (!target) return;
+    setBusy(true);
+    try { await act(target.id, "excuse", reason.trim()); toast.success("Excused. They are not told."); close(); done(); }
+    catch (e) { toast.error((e as Error).message); }
+    finally { setBusy(false); }
+  }
+  return (
+    <Dialog open={!!target} onOpenChange={(o) => !o && !busy && close()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader><DialogTitle>Excuse {target?.status === "half_day" ? "half day" : "late"} · {target?.name}</DialogTitle></DialogHeader>
+        <p className="text-sm text-muted-foreground">{target ? fmtDay(target.date) : ""} becomes Present. They are not told. The reason shows in payroll review.</p>
+        <label className="text-sm">Reason for the excuse
+          <textarea className="mt-1 block w-full rounded-md border bg-background px-2 py-2 text-sm" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: client meeting in the morning" autoFocus />
+        </label>
+        <DialogFooter>
+          <Button variant="outline" onClick={close} disabled={busy}>Back</Button>
+          <Button onClick={save} disabled={busy || reason.trim().length < 3}>Excuse</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Column widths of the CEO's Team table on a computer, in percent. Dragging a header edge changes them. */
+const COLS = ["employee", "in", "out", "hours", "status", "actions"] as const;
+const DEFAULT_WIDTHS = [21, 19, 19, 9, 14, 18];
+const WIDTHS_KEY = "vivi-team-columns-v2";
+const MIN_W = 6;
+function useColumnWidths(count: number) {
+  const base = DEFAULT_WIDTHS.slice(0, count);
+  const scale = 100 / base.reduce((a, b) => a + b, 0);
+  const fallback = base.map((w) => w * scale);
+  const [widths, setWidths] = useState<number[]>(fallback);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(`${WIDTHS_KEY}:${count}`) ?? "null");
+      if (Array.isArray(saved) && saved.length === count && saved.every((n) => typeof n === "number")) setWidths(saved);
+    } catch { /* keep the defaults */ }
+  }, [count]);
+  const save = (w: number[]) => { setWidths(w); try { localStorage.setItem(`${WIDTHS_KEY}:${count}`, JSON.stringify(w)); } catch { /* ignore */ } };
+  const reset = () => { save(fallback); };
+  return { widths, save, reset };
+}
+function useWide() {
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const m = window.matchMedia("(min-width: 1024px)");
+    const on = () => setWide(m.matches);
+    on(); m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return wide;
+}
+
 /** Reasons staff gave for a late or half day that the CEO hasn't looked at. */
-function ReasonsWaiting({ onChange }: { onChange: () => void }) {
+function ReasonsWaiting({ onChange, onExcuse }: { onChange: () => void; onExcuse: (t: ExcuseTarget, after: () => void) => void }) {
   const [items, setItems] = useState<{ id: string; date: string; status: string; check_in: string | null; staff_reason: string; excused_at: string | null; hr_employees: TeamRow["hr_employees"] }[]>([]);
   const load = useCallback(() => {
     fetch("/api/hrms/attendance/reason", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [] })).then((j) => setItems(j.items ?? [])).catch(() => {});
   }, []);
   useEffect(() => { load(); }, [load]);
   if (!items.length) return null;
-  async function run(id: string, action: "seen" | "excuse") {
-    try { await act(id, action); toast.success(action === "excuse" ? "Excused. They are not told." : "Marked as seen"); load(); onChange(); }
+  async function run(id: string, action: "seen") {
+    try { await act(id, action); toast.success("Marked as seen"); load(); onChange(); }
     catch (e) { toast.error((e as Error).message); }
   }
   return (
@@ -122,13 +185,13 @@ function ReasonsWaiting({ onChange }: { onChange: () => void }) {
               <p className="mt-0.5 text-gray-700">&ldquo;{r.staff_reason}&rdquo;</p>
             </div>
             <div className="flex shrink-0 gap-1.5">
-              {!r.excused_at && <Button size="sm" variant="outline" className="h-7" onClick={() => run(r.id, "excuse")}>Excuse</Button>}
+              {!r.excused_at && <Button size="sm" variant="outline" className="h-7" onClick={() => onExcuse({ id: r.id, name: r.hr_employees?.profiles?.full_name || r.hr_employees?.full_name || "", date: r.date, status: r.status, suggested: r.staff_reason }, load)}>Excuse</Button>}
               <Button size="sm" variant="ghost" className="h-7" onClick={() => run(r.id, "seen")}>Seen</Button>
             </div>
           </div>
         ))}
       </div>
-      <p className="mt-2 text-[11px] text-amber-800">Excuse turns the day into Present. The employee is not notified.</p>
+      <p className="mt-2 text-[11px] text-amber-800">Excuse turns the day into Present with your reason. The employee is not notified.</p>
     </div>
   );
 }
@@ -175,15 +238,46 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
   const card = CARDS.find((c) => c.key === only);
   const shown = (rows ?? []).filter((r) => !card || card.test(r));
 
-  async function run(r: TeamRow, action: "excuse" | "unexcuse" | "seen") {
+  const [excusing, setExcusing] = useState<ExcuseTarget | null>(null);
+  const afterExcuse = useRef<() => void>(() => {});
+  const openExcuse = (t: ExcuseTarget, after: () => void = () => {}) => { afterExcuse.current = after; setExcusing(t); };
+  const wide = useWide();
+  const cols = boss ? 6 : 5;
+  const { widths, save: saveWidths, reset: resetWidths } = useColumnWidths(cols);
+  const tableRef = useRef<HTMLTableElement>(null);
+  /** Drag the right edge of column i: it grows, the next one shrinks. */
+  function startResize(i: number, e: React.PointerEvent) {
+    e.preventDefault();
+    const total = tableRef.current?.getBoundingClientRect().width ?? 1;
+    const x0 = e.clientX, w0 = [...widths];
+    const move = (ev: PointerEvent) => {
+      const next = [...w0];
+      let d = ((ev.clientX - x0) / total) * 100;
+      if (d >= 0) {
+        // Growing: take the space from the columns to the right, nearest first.
+        for (let j = i + 1; j < next.length && d > 0; j++) { const t = Math.min(d, next[j] - MIN_W); next[j] -= t; next[i] += t; d -= t; }
+      } else {
+        // Shrinking: the next column gets the space.
+        const t = Math.min(-d, next[i] - MIN_W); next[i] -= t; next[i + 1] += t;
+      }
+      saveWidths(next);
+    };
+    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); document.body.style.cursor = ""; };
+    document.body.style.cursor = "col-resize";
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  }
+  const excuseRow = (r: TeamRow) => r.record_id && openExcuse({ id: r.record_id, name: nameOf(r), date: r.date, status: r.status, suggested: r.staff_reason ?? "" });
+
+  async function run(r: TeamRow, action: "unexcuse" | "seen") {
     if (!r.record_id) return;
-    try { await act(r.record_id, action); toast.success(action === "excuse" ? "Excused. They are not told." : action === "unexcuse" ? "Excuse undone" : "Marked as seen"); reload(); }
+    try { await act(r.record_id, action); toast.success(action === "unexcuse" ? "Excuse undone" : "Marked as seen"); reload(); }
     catch (e) { toast.error((e as Error).message); }
   }
 
   return (
     <div className="space-y-5">
-      {hr && <ReasonsWaiting onChange={reload} />}
+      {hr && <ReasonsWaiting onChange={reload} onExcuse={(t, after) => openExcuse(t, after)} />}
+      <ExcuseDialog target={excusing} close={() => setExcusing(null)} done={() => { reload(); afterExcuse.current(); }} />
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="outline" size="icon" onClick={() => shift(-1)}><ChevronLeft className="h-4 w-4" /></Button>
         <input type="date" value={date} max={istToday()} onChange={(e) => e.target.value && setDate(e.target.value)} className="rounded-lg border border-gray-200 px-3 py-1.5 text-sm" />
@@ -206,23 +300,33 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
 
       <div className="overflow-hidden rounded-xl border border-gray-100 bg-white">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table ref={tableRef} className="w-full text-sm lg:table-fixed">
+            {wide && <colgroup>{widths.map((w, i) => <col key={COLS[i]} style={{ width: `${w}%` }} />)}</colgroup>}
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50 text-left text-xs font-medium uppercase tracking-wide text-gray-500">
-                <th className="px-4 py-3">Employee</th>
-                <th className="hidden px-4 py-3 xl:table-cell">Shift</th>
-                <th className="hidden px-4 py-3 lg:table-cell">Check in</th>
-                <th className="hidden px-4 py-3 lg:table-cell">Check out</th>
-                <th className="hidden px-4 py-3 lg:table-cell">Hours</th>
-                <th className="hidden px-4 py-3 lg:table-cell">Status</th>
-                {boss && <th className="hidden px-4 py-3 lg:table-cell" />}
+                {["Employee", "Check in", "Check out", "Hours", "Status", ...(boss ? [""] : [])].map((label, i) => (
+                  <th key={i} className={cn("relative px-4 py-3", i > 0 && "hidden lg:table-cell")}>
+                    {label}
+                    {wide && i < cols - 1 && (
+                      <span
+                        role="separator"
+                        aria-orientation="vertical"
+                        aria-label={`Resize ${label || "column"}`}
+                        title="Drag to resize. Double-click to reset all columns."
+                        onPointerDown={(e) => startResize(i, e)}
+                        onDoubleClick={resetWidths}
+                        className="absolute right-0 top-0 z-10 flex h-full w-2 cursor-col-resize touch-none select-none items-center justify-center hover:bg-indigo-100"
+                      ><span className="h-4 w-px bg-gray-300" /></span>
+                    )}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
               {!rows ? [...Array(8)].map((_, i) => (
-                <tr key={i} className="border-b border-gray-50">{[...Array(boss ? 7 : 6)].map((_, j) => <td key={j} className="px-4 py-3"><div className="h-4 animate-pulse rounded bg-gray-100" /></td>)}</tr>
+                <tr key={i} className="border-b border-gray-50">{[...Array(boss ? 6 : 5)].map((_, j) => <td key={j} className="px-4 py-3"><div className="h-4 animate-pulse rounded bg-gray-100" /></td>)}</tr>
               )) : shown.length === 0 ? (
-                <tr><td colSpan={boss ? 7 : 6} className="py-12 text-center text-gray-400">{isTeamLead ? "Nobody reports to you yet" : "No active employees"}</td></tr>
+                <tr><td colSpan={boss ? 6 : 5} className="py-12 text-center text-gray-400">{isTeamLead ? "Nobody reports to you yet" : "No active employees"}</td></tr>
               ) : sortPeople(shown, sort, { code: (r) => r.hr_employees?.employee_code, name: nameOf }).map((r) => {
                 const sc = STATUS[r.status] ?? STATUS.absent;
                 const name = nameOf(r);
@@ -240,7 +344,7 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
                       <div className="mt-2 space-y-1.5 pl-11 lg:hidden">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-700">
                           <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium", sc.color)}>{sc.icon}{sc.label}</span>
-                          {r.excused && <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">Excused</span>}
+                          {r.excused && <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700" title={r.excuse_reason ?? undefined}>Excused{r.excuse_reason ? `: ${r.excuse_reason}` : ""}</span>}
                           {r.check_in && <span className="inline-flex items-center">In {fmtTime(r.check_in)}{r.wfh_request ? <WfhTag /> : <SourceTag s={punchSource(r, "in")} />}</span>}
                           {r.check_out && <span>Out {fmtTime(r.check_out)}</span>}
                         </div>
@@ -251,7 +355,7 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
                         {boss && (
                           <div className="flex flex-wrap items-center gap-1">
                             <RowShortcuts employeeId={r.employee_id} date={date} name={name} />
-                            {r.record_id && (r.status === "late" || r.status === "half_day") && !r.excused && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => run(r, "excuse")}>Excuse</Button>}
+                            {r.record_id && (r.status === "late" || r.status === "half_day") && !r.excused && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => excuseRow(r)}>Excuse</Button>}
                             {r.record_id && r.staff_reason && !r.reason_seen && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => run(r, "seen")}>Seen</Button>}
                             {r.status !== "upcoming" && <AttendanceFix key={"m" + r.employee_id + date} employee={r.employee_id} date={date} refresh={reload} label="Edit" />}
                           </div>
@@ -264,7 +368,6 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
                         </div>
                       )}
                     </td>
-                    <td className="hidden px-4 py-3 text-gray-700 xl:table-cell">{r.hr_shifts?.code ?? "—"}</td>
                     <td className="hidden px-4 py-3 text-gray-700 lg:table-cell">
                       {fmtTime(r.check_in)}{r.check_in && (r.wfh_request ? <WfhTag /> : <SourceTag s={punchSource(r, "in")} />)}
                       {r.check_in && !r.wfh_request && <PlaceLine l={r.check_in_location} />}
@@ -275,7 +378,7 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
                       {r.check_out && !r.wfh_request && <PlaceLine l={r.check_out_location} />}
                       {r.check_in && !r.check_out && r.date < istToday() && <p className="mt-0.5 text-[11px] text-red-600">No clock-out</p>}
                     </td>
-                    <td className="hidden px-4 py-3 text-gray-600 lg:table-cell">
+                    <td className="hidden whitespace-nowrap px-4 py-3 text-gray-600 lg:table-cell">
                       {fmtMinutes(r.work_minutes)}
                       {r.check_in && <DayMapButton employeeId={r.employee_id} date={date} className="ml-1 align-middle" />}
                     </td>
@@ -283,6 +386,7 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
                       <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium", sc.color)}>{sc.icon}{sc.label}</span>
                       {r.status === "late" && r.late_minutes ? <span className="ml-1 text-[10px] text-gray-400">+{r.late_minutes}m</span> : null}
                       {r.excused && <span className="ml-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">Excused{r.excused_from === "half_day" ? " half day" : r.excused_from === "late" ? " late" : ""}</span>}
+                      {r.excused && r.excuse_reason && <p className="mt-1 line-clamp-2 text-[11px] text-emerald-800" title={r.excuse_reason}>Excuse: {r.excuse_reason}</p>}
                       {r.leave_name && <p className="mt-1 text-[11px] text-blue-700">{r.leave_name}</p>}
                       {r.status === "holiday" && r.holiday && <p className="mt-1 text-[11px] text-pink-700">{r.holiday}</p>}
                       {r.early_leave_reason ? <p className="mt-1 max-w-[220px] text-[11px] text-amber-700" title={r.early_leave_reason}>Left early: {r.early_leave_reason}</p> : null}
@@ -293,10 +397,10 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
                       ) : null}
                     </td>
                     {boss && (
-                      <td className="hidden whitespace-nowrap px-4 py-3 text-right lg:table-cell">
-                        <div className="flex items-center justify-end gap-1.5">
+                      <td className="hidden px-4 py-3 text-right lg:table-cell">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
                           {r.record_id && (r.status === "late" || r.status === "half_day") && !r.excused && (
-                            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => run(r, "excuse")} title="Mark as present. They are not told.">Excuse</Button>
+                            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => excuseRow(r)} title="Mark as present. They are not told.">Excuse</Button>
                           )}
                           {r.record_id && r.excused && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => run(r, "unexcuse")}>Undo excuse</Button>}
                           {r.record_id && r.staff_reason && !r.reason_seen && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => run(r, "seen")}>Seen</Button>}

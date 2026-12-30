@@ -2,7 +2,7 @@
 import { SortSelect } from "@/components/shared/sort-select";
 import { sortPeople, type SortKey } from "@/lib/sort-people";
 import { AttendanceFix } from "@/components/hrms/attendance-fix";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,20 @@ type Run = {
 export function PayrollReview({ run, close, saved }: { run: Run; close: () => void; saved: () => Promise<void> }) {
   const [options, setOptions] = useState(run.review_plan?.options ?? defaultPayOptions);
   const [review, setReview] = useState<Review>();
+  // Late and half days the CEO or HR excused in this cycle, with the reason, by person.
+  const [excused, setExcused] = useState<Record<string, { date: string; excused_from: string | null; regularization_reason: string | null }[]>>({});
+  useEffect(() => {
+    const c = review?.cycle;
+    if (!c?.from || !c?.to) return;
+    fetch(`/api/hrms/attendance/reason?excused=1&from=${c.from}&to=${c.to}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { items: [] }))
+      .then((j) => {
+        const by: typeof excused = {};
+        for (const it of j.items ?? []) (by[it.employee_id] ??= []).push(it);
+        setExcused(by);
+      })
+      .catch(() => {});
+  }, [review?.cycle?.from, review?.cycle?.to]);
   const [sort, setSort] = useState<SortKey>("id_asc");
   const [bulk, setBulk] = useState({ from: "", to: "", reason: "", ids: [] as string[] });
   const affected = (review?.rows ?? [])
@@ -441,6 +455,20 @@ export function PayrollReview({ run, close, saved }: { run: Run; close: () => vo
                             LOP {r.lop} days · WFH cut {fmtINR(r.wfh)} · EMI {fmtINR(r.emi)} · Expenses{" "}
                             {fmtINR(r.expenses)} · Leave payout {fmtINR(r.payout)}
                           </p>
+                        )}
+                        {!excused[r.id]?.length ? null : (
+                          <div className="mt-1 rounded-md bg-emerald-50 px-2 py-1.5 text-xs text-emerald-900">
+                            <p className="font-medium">Excused {excused[r.id].length} {excused[r.id].length === 1 ? "day" : "days"} (paid as present)</p>
+                            <ul className="mt-0.5 space-y-0.5">
+                              {excused[r.id].map((x) => (
+                                <li key={x.date}>
+                                  {new Date(x.date + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
+                                  {x.excused_from === "half_day" ? " · half day" : x.excused_from === "late" ? " · late" : ""}
+                                  {" · "}{x.regularization_reason || "No reason written (excused before reasons were asked)"}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
                         )}
                         <p className="text-amber-700">
                           {r.warnings.join(" · ")}
