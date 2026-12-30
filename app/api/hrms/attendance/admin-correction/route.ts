@@ -17,6 +17,8 @@ import { nextDay } from "@/lib/hrms/cycle";
 
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
 const time = /^([01]\d|2[0-3]):[0-5]\d$/;
+import { EDIT_PREFIX } from "@/lib/hrms/attendance-edit";
+
 export async function POST(request: Request) {
   const ctx = await getAuthContext();
   if (!ctx || ctx.role !== "super_admin") return fail("Only a super admin can correct attendance", 403);
@@ -104,13 +106,13 @@ export async function POST(request: Request) {
           (l.is_half_day ? " (half day)" : " (full day)"),
       ),
     });
-  if (
-    body.action !== "correct" ||
-    typeof body.reason !== "string" ||
-    !body.reason.trim() ||
-    body.reason.length > 500
-  )
+  // A correction needs a reason. A plain edit (fixing our own mistake) does not, and is not shown to staff as a correction.
+  const asCorrection = body.as_correction !== false;
+  if (body.action !== "correct" || (body.reason != null && typeof body.reason !== "string") || (body.reason ?? "").length > 500)
     return fail("Enter a correction reason");
+  if (asCorrection && !(body.reason ?? "").trim()) return fail("Enter a correction reason");
+  const note = (body.reason ?? "").trim();
+  const reasonText = asCorrection ? note : EDIT_PREFIX + (note ? ": " + note : "");
   if (body.revision !== revision) return fail("Attendance or leave changed. Reopen this day.", 409);
   if (await isMonthClosed(db, ws, date)) return fail("Attendance cycle closed. Review with payroll.", 409);
   const { status, mode } = body;
@@ -195,7 +197,7 @@ export async function POST(request: Request) {
     overtime_minutes: extra,
     total_break_minutes: breaks,
     is_regularized: true,
-    regularization_reason: body.reason.trim(),
+    regularization_reason: reasonText,
     is_auto_generated: false,
     updated_at: new Date().toISOString(),
     // A time HR changed shows as set by HR; an unchanged one keeps where it came from.
@@ -230,7 +232,7 @@ export async function POST(request: Request) {
     entity_type: "attendance",
     entity_id: row?.id ?? id,
     performed_by: ctx.userId,
-    description: date + " · " + body.reason.trim(),
+    description: date + " · " + reasonText,
     changes: {
       employee_id: id,
       date,
@@ -289,7 +291,7 @@ export async function POST(request: Request) {
       resolved_by: ctx.userId,
       resolved_at: patch.updated_at,
       updated_at: patch.updated_at,
-      resolution_note: "Attendance corrected: " + body.reason.trim(),
+      resolution_note: "Attendance corrected: " + reasonText,
     })
     .eq("workspace_id", ws)
     .eq("attendance_id", saved.id)

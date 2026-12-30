@@ -32,6 +32,8 @@ export function AttendanceFix({
     [draft, setDraft] = useState<Day | null>(null);
   const [override, setOverride] = useState<{ token: string; message: string } | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  // Off: a plain edit (our own mistake), no reason needed. On: a correction with a reason.
+  const [asCorrection, setAsCorrection] = useState(false);
   const [reason, setReason] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -49,6 +51,7 @@ export function AttendanceFix({
           employee_id: employee,
           date,
           reason,
+          as_correction: asCorrection,
           confirmOverride: confirmed ? override?.token : undefined,
         }),
       });
@@ -63,13 +66,14 @@ export function AttendanceFix({
         setDay(null);
         setDraft(null);
         if (json.warning) toast.warning(json.warning);
-        else toast.success("Attendance corrected");
+        else toast.success(asCorrection ? "Attendance corrected" : "Attendance updated");
         refresh();
       } else {
         setOverride(null);
         setConfirmed(false);
         setDay(json);
         setReason("");
+        setAsCorrection(false);
         setDraft({
           ...json,
           status: json.full
@@ -121,7 +125,7 @@ export function AttendanceFix({
         >
           <DialogContent className="max-h-[90dvh] overflow-auto text-sm">
             <DialogHeader>
-              <DialogTitle>Correct attendance · {date}</DialogTitle>
+              <DialogTitle>{asCorrection ? "Correct" : "Edit"} attendance · {date}</DialogTitle>
             </DialogHeader>
             <p>
               <strong>{day.name}</strong> · {day.status.replaceAll("_", " ")} · {day.mode.replaceAll("_", " ")} ·{" "}
@@ -141,7 +145,7 @@ export function AttendanceFix({
             ) : (
               <>
                 <label>
-                  Corrected status
+                  Status
                   <select
                     className={field}
                     value={draft.status}
@@ -185,12 +189,13 @@ export function AttendanceFix({
                         <option value="work_from_home">Work from home</option>
                       </select>
                     </label>
-                    <label>
+                    <label className="flex items-center gap-2">
                       <input
                         type="checkbox"
+                        className="h-4 w-4 shrink-0"
                         checked={draft.overnight}
                         onChange={(e) => changeDraft({ ...draft, overnight: e.target.checked })}
-                      />{" "}
+                      />
                       Check out next day
                     </label>
                     <p>
@@ -206,8 +211,26 @@ export function AttendanceFix({
                 This clears punches and worked minutes from attendance. Original values remain in the audit log.
               </p>
             )}
+            <label className="flex items-start justify-between gap-3 rounded-md border p-3">
+              <span>
+                <span className="block font-medium">Mark as a correction</span>
+                <span className="block text-xs text-muted-foreground">
+                  Off: a normal edit, for example fixing our own mistake. On: recorded as a correction with a reason and shown to them as Corrected.
+                </span>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={asCorrection}
+                aria-label="Mark as a correction"
+                onClick={() => setAsCorrection((v) => !v)}
+                className={"relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors " + (asCorrection ? "bg-primary" : "bg-muted-foreground/30")}
+              >
+                <span className={"inline-block h-4 w-4 rounded-full bg-white shadow transition-transform " + (asCorrection ? "translate-x-4" : "translate-x-0.5")} />
+              </button>
+            </label>
             <label>
-              Correction reason
+              {asCorrection ? "Correction reason" : "Note (optional)"}
               <textarea
                 className={field}
                 maxLength={500}
@@ -218,8 +241,8 @@ export function AttendanceFix({
             {override && (
               <div className="rounded-md border border-amber-400 p-3 space-y-2">
                 <p role="alert">{override.message}</p>
-                <label className="flex gap-2">
-                  <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />I
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" className="h-4 w-4 shrink-0" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />I
                   confirm the attendance override
                 </label>
               </div>
@@ -230,10 +253,10 @@ export function AttendanceFix({
               </p>
             )}
             <Button
-              disabled={busy || !reason.trim() || !draft.status || (!!override && !confirmed)}
+              disabled={busy || (asCorrection && !reason.trim()) || !draft.status || (!!override && !confirmed)}
               onClick={() => submit(true)}
             >
-              {day.full ? "Keep leave and clear work" : "Save correction"}
+              {day.full ? "Keep leave and clear work" : asCorrection ? "Save correction" : "Save"}
             </Button>
           </DialogContent>
         </Dialog>

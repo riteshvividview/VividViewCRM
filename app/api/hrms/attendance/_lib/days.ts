@@ -1,3 +1,4 @@
+import { isPlainEdit } from "@/lib/hrms/attendance-edit";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { NO_TIMINGS } from "@/lib/hrms/people";
@@ -78,7 +79,7 @@ export async function buildDays(db: SupabaseClient, ws: string, people: Person[]
 
   const [att, leaves, holidays, shifts, assigned, pings] = await Promise.all([
     Promise.all(chunks.map((c) => pages((a, b) => db.from("hr_attendance")
-      .select("id, employee_id, date, status, check_in, check_out, source, check_in_source, check_out_source, check_in_location, check_out_location, work_minutes, work_mode, staff_reason, excused_at, is_regularized")
+      .select("id, employee_id, date, status, check_in, check_out, source, check_in_source, check_out_source, check_in_location, check_out_location, work_minutes, work_mode, staff_reason, excused_at, is_regularized, regularization_reason")
       .eq("workspace_id", ws).in("employee_id", c).gte("date", from).lte("date", to).order("id").range(a, b)))).then((r) => r.flat()),
     Promise.all(chunks.map((c) => pages((a, b) => db.from("hr_leave_applications")
       .select("employee_id, from_date, to_date, is_half_day, unpaid_dates, hr_leave_types(name, is_paid)")
@@ -153,7 +154,7 @@ export async function buildDays(db: SupabaseClient, ws: string, people: Person[]
         work_minutes: a?.work_minutes ?? null, late_by,
         shift: shift ? { code: shift.code ?? null, start: shift.start_time ?? null, end: shift.end_time ?? null } : null,
         leave, holiday: hol?.name ?? null, work_mode: a?.work_mode ?? null, wfh_request: wfhRequest,
-        staff_reason: a?.staff_reason ?? null, excused: !!a?.excused_at, regularized: !!a?.is_regularized,
+        staff_reason: a?.staff_reason ?? null, excused: !!a?.excused_at, regularized: !!a?.is_regularized && !isPlainEdit(a?.regularization_reason),
         pings: pc.n, ping_errors: pc.e,
         has_map: hasGps(inLoc) || hasGps(outLoc) || pc.n > 0,
         has_place: hasGps(inLoc) || hasGps(outLoc) || pc.n > 0 || !!(inLoc?.address || outLoc?.address),
