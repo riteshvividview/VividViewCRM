@@ -10,6 +10,7 @@ import { EmployeeRecords } from "./employee-records";
 import { profileLink } from "./employee-scope";
 import { LeavePayouts } from "./leave-payouts";
 import { PayslipView } from "./payslip-view";
+import { ProfileLeaveActions } from "./profile-leave-actions";
 import { EmploymentActions } from "./employment-actions";
 import { StatusChange, EmployeeEmails, StageBadge } from "./status-change";
 import { stageInfo, stageOf } from "@/lib/hrms/stages";
@@ -105,6 +106,9 @@ interface LeaveApplication {
   days_count: number;
   status: string;
   reason: string | null;
+  leave_type_id: string;
+  is_half_day: boolean | null;
+  half_day_session: string | null;
   hr_leave_types: { name: string; code: string } | null;
 }
 
@@ -222,7 +226,7 @@ export function EmployeeDetail({ id }: { id: string }) {
       fetch(`/api/hrms/employees/${id}`).then((r) => r.json()).catch(() => ({})),
       fetch(`/api/hrms/leaves/balances?employee_id=${id}`).then((r) => r.json()).catch(() => ({})),
       supabase.from("hr_leave_applications")
-        .select("id, from_date, to_date, days_count, status, reason, hr_leave_types(name, code)")
+        .select("id, from_date, to_date, days_count, status, reason, leave_type_id, is_half_day, half_day_session, hr_leave_types(name, code)")
         .eq("employee_id", id)
         .or(REAL_LEAVE)
         .order("created_at", { ascending: false })
@@ -600,22 +604,25 @@ export function EmployeeDetail({ id }: { id: string }) {
             ) : (
               <div className="divide-y divide-gray-50">
                 {leaveApplications.map((l) => (
-                  <div key={l.id} className="flex items-center justify-between px-5 py-3 hover:bg-gray-50">
-                    <div>
+                  <div key={l.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 hover:bg-gray-50">
+                    <div className="min-w-0">
                       <Link className="text-sm font-medium text-purple-700 hover:underline" href={"/dashboard/hrms/leaves?request="+l.id}>{l.hr_leave_types?.name ?? "Leave"}</Link>
                       <p className="text-xs text-gray-500 mt-0.5">
                         {fmtDate(l.from_date)} → {fmtDate(l.to_date)} · {Number(l.days_count)}d
                       </p>
                       {l.reason && <p className="text-xs text-gray-400 mt-0.5 italic">"{l.reason}"</p>}
                     </div>
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                    {isCeo && <ProfileLeaveActions leave={l} onDone={() => { void load(); }} />}
                     <span className={cn("px-2 py-0.5 rounded-full text-xs font-medium capitalize shrink-0", {
-                      "bg-yellow-100 text-yellow-700": l.status === "pending",
+                      "bg-yellow-100 text-yellow-700": l.status.startsWith("pending"),
                       "bg-green-100 text-green-700": l.status === "approved",
                       "bg-red-100 text-red-700": l.status === "rejected",
                       "bg-gray-100 text-gray-600": l.status === "cancelled",
                     })}>
-                      {l.status}
+                      {l.status.startsWith("pending") ? "pending" : l.status}
                     </span>
+                    </div>
                   </div>
                 ))}
               </div>
