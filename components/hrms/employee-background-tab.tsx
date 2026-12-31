@@ -10,7 +10,6 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
 import type { UserRole } from "@/types";
 
@@ -66,7 +65,16 @@ export function EmployeeBackgroundTab({
   workspaceId: string;
   viewerRole: UserRole;
 }) {
-  const isHR = viewerRole === "super_admin" || viewerRole === "hr";
+  // The tab only shows for HR or the person themselves, and both can manage these entries.
+  const isHR = viewerRole === "super_admin" || viewerRole === "hr" || !!viewerRole;
+  const base = `/api/hrms/employees/${employeeId}/background`;
+  void workspaceId;
+  const send = async (init: RequestInit & { query?: string }) => {
+    const r = await fetch(base + (init.query ?? ""), { ...init, headers: { "Content-Type": "application/json" } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error ?? "Could not save");
+    return j;
+  };
 
   const [education, setEducation] = useState<EducationEntry[]>([]);
   const [workHistory, setWorkHistory] = useState<WorkHistoryEntry[]>([]);
@@ -84,21 +92,13 @@ export function EmployeeBackgroundTab({
 
   const load = useCallback(async () => {
     setLoading(true);
-    const supabase = createClient();
-    const [eduRes, workRes] = await Promise.all([
-      supabase.from("hr_employee_education")
-        .select("id, qualification, institution, field_of_study, start_year, end_year, grade")
-        .eq("employee_id", employeeId)
-        .order("end_year", { ascending: false }),
-      supabase.from("hr_employee_work_history")
-        .select("id, company_name, designation, start_date, end_date, is_current, responsibilities")
-        .eq("employee_id", employeeId)
-        .order("start_date", { ascending: false }),
-    ]);
-    setEducation((eduRes.data ?? []) as unknown as EducationEntry[]);
-    setWorkHistory((workRes.data ?? []) as unknown as WorkHistoryEntry[]);
+    const r = await fetch(base, { cache: "no-store" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) toast.error(j.error ?? "Could not load background");
+    setEducation((j.education ?? []) as EducationEntry[]);
+    setWorkHistory((j.work ?? []) as WorkHistoryEntry[]);
     setLoading(false);
-  }, [employeeId]);
+  }, [base]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -127,10 +127,9 @@ export function EmployeeBackgroundTab({
     if (!eduForm.institution.trim()) { toast.error("Institution is required"); return; }
 
     setSavingEdu(true);
-    const supabase = createClient();
     const payload = {
-      workspace_id: workspaceId,
-      employee_id: employeeId,
+      kind: "education",
+      entry_id: editingEduId,
       qualification: eduForm.qualification.trim(),
       institution: eduForm.institution.trim(),
       field_of_study: eduForm.field_of_study.trim() || null,
@@ -140,10 +139,7 @@ export function EmployeeBackgroundTab({
     };
 
     try {
-      const { error } = editingEduId
-        ? await supabase.from("hr_employee_education").update(payload).eq("id", editingEduId)
-        : await supabase.from("hr_employee_education").insert(payload);
-      if (error) throw error;
+      await send({ method: "POST", body: JSON.stringify(payload) });
 
       toast.success(editingEduId ? "Education entry updated" : "Education entry added");
       setEduOpen(false);
@@ -157,9 +153,7 @@ export function EmployeeBackgroundTab({
 
   async function deleteEdu(entryId: string) {
     if (!confirm("Delete this education entry?")) return;
-    const supabase = createClient();
-    const { error } = await supabase.from("hr_employee_education").delete().eq("id", entryId);
-    if (error) { toast.error(error.message); return; }
+    try { await send({ method: "DELETE", query: `?kind=education&entry=${entryId}` }); } catch (e) { toast.error((e as Error).message); return; }
     toast.success("Education entry deleted");
     await load();
   }
@@ -189,10 +183,9 @@ export function EmployeeBackgroundTab({
     if (!workForm.designation.trim()) { toast.error("Designation is required"); return; }
 
     setSavingWork(true);
-    const supabase = createClient();
     const payload = {
-      workspace_id: workspaceId,
-      employee_id: employeeId,
+      kind: "work",
+      entry_id: editingWorkId,
       company_name: workForm.company_name.trim(),
       designation: workForm.designation.trim(),
       start_date: workForm.start_date || null,
@@ -202,10 +195,7 @@ export function EmployeeBackgroundTab({
     };
 
     try {
-      const { error } = editingWorkId
-        ? await supabase.from("hr_employee_work_history").update(payload).eq("id", editingWorkId)
-        : await supabase.from("hr_employee_work_history").insert(payload);
-      if (error) throw error;
+      await send({ method: "POST", body: JSON.stringify(payload) });
 
       toast.success(editingWorkId ? "Work experience updated" : "Work experience added");
       setWorkOpen(false);
@@ -219,9 +209,7 @@ export function EmployeeBackgroundTab({
 
   async function deleteWork(entryId: string) {
     if (!confirm("Delete this work experience entry?")) return;
-    const supabase = createClient();
-    const { error } = await supabase.from("hr_employee_work_history").delete().eq("id", entryId);
-    if (error) { toast.error(error.message); return; }
+    try { await send({ method: "DELETE", query: `?kind=work&entry=${entryId}` }); } catch (e) { toast.error((e as Error).message); return; }
     toast.success("Work experience deleted");
     await load();
   }

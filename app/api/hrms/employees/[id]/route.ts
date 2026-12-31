@@ -94,7 +94,11 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     const [exits,assets,loans,expenses,payouts,tasks,slips] = sources.map(r=>r.data);
     return NextResponse.json({canSettle:ctx.employeeId!==id,canCorrect:ctx.role==="super_admin" && ctx.employeeId!==id,exits,assets,loans,expenses,payouts,tasks,slip:slips?.[0]});
   }
-  return NextResponse.json({ employee: data, canEdit: isHR(ctx.role), canFill: !isHR(ctx.role) });
+  // Work email: the one on file, else their ViVi login (the company email they sign in with).
+  const row = data as unknown as { work_email?: string | null; user_id?: string | null };
+  let workEmail = row.work_email ?? null;
+  if (!workEmail && row.user_id) workEmail = (await adminClient().auth.admin.getUserById(row.user_id)).data.user?.email ?? null;
+  return NextResponse.json({ employee: { ...data, work_email_shown: workEmail }, canEdit: isHR(ctx.role), canFill: !isHR(ctx.role) });
 }
 
 async function selfFill(id: string, workspaceId: string, userId: string, body: Record<string, unknown>) {

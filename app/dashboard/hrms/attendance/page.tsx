@@ -610,8 +610,8 @@ function MyAttendanceTab({ employeeId }: { employeeId: string | null }) {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
-          <InfoBlock label="Check In" value={fmtTime(attendance?.check_in ?? null) + (attendance?.check_in ? ` · ${sourceLabel(punchSource(attendance, "in"))}` : "")} />
-          <InfoBlock label="Check Out" value={fmtTime(attendance?.check_out ?? null) + (attendance?.check_out ? ` · ${sourceLabel(punchSource(attendance, "out"))}` : "")} />
+          <InfoBlock label="Check In" value={fmtTime(attendance?.check_in ?? null) + (attendance?.check_in && punchSource(attendance, "in") ? ` · ${sourceLabel(punchSource(attendance, "in"))}` : "")} />
+          <InfoBlock label="Check Out" value={fmtTime(attendance?.check_out ?? null) + (attendance?.check_out && punchSource(attendance, "out") ? ` · ${sourceLabel(punchSource(attendance, "out"))}` : "")} />
           <InfoBlock label="Worked" value={attendance?.work_minutes ? fmtMinutes(attendance.work_minutes) : "—"} />
           <InfoBlock
             label="Break"

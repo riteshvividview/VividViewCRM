@@ -75,6 +75,7 @@ interface EmployeeDetail {
   gender: string | null;
   phone: string | null;
   personal_email: string | null;
+  work_email_shown?: string | null;
   blood_group: string | null;
   marital_status: string | null;
   current_address: string | null;
@@ -341,6 +342,11 @@ export function EmployeeDetail({ id }: { id: string }) {
                   </span>
                   <StageBadge e={employee} />
                   <span className="text-xs text-gray-400 font-mono">{employee.employee_code}</span>
+                  {employee.work_email_shown && (
+                    <a href={`mailto:${employee.work_email_shown}`} title="Work email" className="inline-flex max-w-full items-center gap-1 truncate rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-medium text-sky-700 hover:bg-sky-100">
+                      <Mail className="h-3 w-3 shrink-0" /><span className="truncate">{employee.work_email_shown}</span>
+                    </a>
+                  )}
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
