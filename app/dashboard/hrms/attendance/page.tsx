@@ -7,7 +7,7 @@ import { AttendanceFix } from "@/components/hrms/attendance-fix";
 import { TeamAttendance, AttendanceLocations } from "@/components/hrms/attendance-team";
 import { LateReasons } from "@/components/hrms/late-reasons";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -37,6 +37,8 @@ import { EarlyClockOut } from "@/components/hrms/early-clock-out";
 import { punchSource, sourceLabel, type PunchSource } from "@/lib/hrms/punch-source";
 
 import { readPosition } from "@/lib/hrms/geo";
+import { nextDay } from "@/lib/hrms/cycle";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 // ── Shared types ────────────────────────────────────────────────────────────
 
 interface PunchLocation {
@@ -113,7 +115,17 @@ interface CalendarDay {
   holiday_name: string | null;
   is_weekend: boolean;
   shift: { id: string; name: string; code: string } | null;
+  work_mode?: string | null;
+  staff_reason?: string | null;
+  early_leave_reason?: string | null;
+  excused?: boolean;
+  excuse_reason?: string | null;
+  corrected?: boolean;
+  leave_name?: string | null;
+  leave_half_day?: boolean;
 }
+
+interface CorrectionQuota { allowed: number; used: number; used_for: string | null; used_status: string | null; cycle_from: string; cycle_to: string }
 
 interface TeamRecord {
   id: string;
@@ -391,7 +403,8 @@ export default function AttendancePage() {
   // ?tab= opens one tab directly (links from notifications and the home page).
   const tabs = [...(isBoss ? [] : ["my"]), ...(isBoss && !requested ? [] : ["calendar"]), ...(isHRLevel ? ["dashboard", "reports", "locations"] : []), ...(isHRLevel || isTeamLead ? ["team", "corrections"] : [])];
   // HR and the CEO land on Team: who is in today, then the dashboard.
-  const tab = asked && tabs.includes(asked) ? asked : isHRLevel ? "team" : "my";
+  // Staff land on their calendar first.
+  const tab = asked && tabs.includes(asked) ? asked : isHRLevel ? "team" : "calendar";
 
   return (
     <div className="space-y-6">
@@ -418,8 +431,8 @@ export default function AttendancePage() {
 
       <Tabs key={tab} defaultValue={tab} className="w-full">
         <TabsList className="flex-wrap h-auto gap-1">
-          {!isBoss && <TabsTrigger value="my">My Attendance</TabsTrigger>}
           {(!isBoss || requested) && <TabsTrigger value="calendar">Calendar</TabsTrigger>}
+          {!isBoss && <TabsTrigger value="my">My Attendance</TabsTrigger>}
           {(isHRLevel || isTeamLead) && <TabsTrigger value="team">{isTeamLead ? "Team Attendance" : "Team"}</TabsTrigger>}
           {isHRLevel && <TabsTrigger value="dashboard">Dashboard</TabsTrigger>}
           {(isHRLevel || isTeamLead) && <TabsTrigger value="corrections">Corrections</TabsTrigger>}
@@ -433,7 +446,7 @@ export default function AttendancePage() {
         </TabsContent>
 
         <TabsContent value="calendar">
-          <CalendarTab key={requested} employeeId={isHRLevel && requested ? requested : employeeId} isHRLevel={isHRLevel} />
+          <CalendarTab key={requested} employeeId={isHRLevel && requested ? requested : employeeId} selfId={employeeId} isHRLevel={isHRLevel} />
         </TabsContent>
 
         {isHRLevel && (
@@ -672,36 +685,58 @@ function MyAttendanceTab({ employeeId }: { employeeId: string | null }) {
 
 // ── My Correction Requests ───────────────────────────────────────────────────
 
-function MyCorrectionsSection({ employeeId }: { employeeId: string }) {
+const fmtShort = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+const CORRECTIONS_CHANGED = "vivi-corrections-changed";
+
+/** "You get 1 correction per cycle" note, with what is left. */
+function QuotaNote({ quota }: { quota: CorrectionQuota | null }) {
+  if (!quota) return null;
+  return (
+    <p className={cn("rounded-lg px-3 py-2 text-xs leading-relaxed", quota.used ? "bg-amber-50 text-amber-800" : "bg-sky-50 text-sky-800")}>
+      You get <b>1 correction per cycle</b> ({fmtShort(quota.cycle_from)} to {fmtShort(quota.cycle_to)}).{" "}
+      {quota.used
+        ? <>This cycle&apos;s is used, for {fmtShort(quota.used_for!)}{quota.used_status ? ` (${quota.used_status})` : ""}. The next one opens on {fmtShort(nextDay(quota.cycle_to))}.</>
+        : <>You have 1 left this cycle.</>}
+    </p>
+  );
+}
+
+/** The staff member's own corrections and this cycle's allowance. */
+function useMyCorrections(enabled: boolean) {
   const [corrections, setCorrections] = useState<AttendanceCorrection[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [open, setOpen] = useState(false);
-  const [date, setDate] = useState(istToday());
+  const [quota, setQuota] = useState<CorrectionQuota | null>(null);
+  const [loading, setLoading] = useState(enabled);
+  const load = useCallback(async () => {
+    if (!enabled) return;
+    setLoading(true);
+    try {
+      const res = await fetch("/api/hrms/attendance/corrections?status=all");
+      const json = await res.json();
+      if (res.ok) { setCorrections(json.corrections ?? []); setQuota(json.quota ?? null); }
+    } finally {
+      setLoading(false);
+    }
+  }, [enabled]);
+  useEffect(() => {
+    load();
+    window.addEventListener(CORRECTIONS_CHANGED, load);
+    return () => window.removeEventListener(CORRECTIONS_CHANGED, load);
+  }, [load]);
+  return { corrections, quota, loading, load };
+}
+
+/** Ask for a correction on one day. Used from the corrections list and from a calendar day. */
+function CorrectionDialog({ open, onOpenChange, initialDate, quota }: { open: boolean; onOpenChange: (v: boolean) => void; initialDate: string; quota: CorrectionQuota | null }) {
+  const [date, setDate] = useState(initialDate);
   const [field, setField] = useState("status");
   const [value, setValue] = useState("");
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/hrms/attendance/corrections?status=all");
-      const json = await res.json();
-      if (res.ok) setCorrections(json.corrections ?? []);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
-
-  function openDialog() {
-    setDate(istToday());
-    setField("status");
-    setValue("");
-    setReason("");
-    setOpen(true);
-  }
+  useEffect(() => {
+    if (!open) return;
+    setDate(initialDate); setField("status"); setValue(""); setReason("");
+  }, [open, initialDate]);
 
   async function submit() {
     if (!value) { toast.error("Select a value to request"); return; }
@@ -716,8 +751,8 @@ function MyCorrectionsSection({ employeeId }: { employeeId: string }) {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Failed to submit request");
       toast.success("Correction request submitted");
-      setOpen(false);
-      load();
+      onOpenChange(false);
+      window.dispatchEvent(new Event(CORRECTIONS_CHANGED));
     } catch (e: unknown) {
       toast.error((e as Error).message);
     } finally {
@@ -725,79 +760,14 @@ function MyCorrectionsSection({ employeeId }: { employeeId: string }) {
     }
   }
 
-  async function cancelRequest(id: string) {
-    const res = await fetch(`/api/hrms/attendance/corrections/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "cancel" }),
-    });
-    const json = await res.json();
-    if (!res.ok) { toast.error(json.error ?? "Failed to cancel request"); return; }
-    toast.success("Request cancelled");
-    load();
-  }
-
-  if (!employeeId) return null;
-
+  const used = !!quota?.used;
   return (
-    <div className="bg-white rounded-xl border border-gray-100 space-y-4 p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-gray-900">My Correction Requests</h3>
-        <Button size="sm" variant="outline" className="gap-2" onClick={openDialog}>
-          <ClipboardEdit className="h-4 w-4" />Request Correction
-        </Button>
-      </div>
-
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-gray-100">
-              <th className="text-left px-2 py-2 text-xs font-medium text-gray-500 uppercase tracking-wide">Date</th>
-              <th className="text-left px-2 py-2 text-xs font-medium text-gray-500 uppercase tracking-wide">Field</th>
-              <th className="text-left px-2 py-2 text-xs font-medium text-gray-500 uppercase tracking-wide hidden sm:table-cell">Change</th>
-              <th className="text-left px-2 py-2 text-xs font-medium text-gray-500 uppercase tracking-wide">Status</th>
-              <th className="text-right px-2 py-2 text-xs font-medium text-gray-500 uppercase tracking-wide">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              [...Array(2)].map((_, i) => (
-                <tr key={i} className="border-b border-gray-50">
-                  {[...Array(5)].map((_, j) => <td key={j} className="px-2 py-2"><div className="h-4 bg-gray-100 rounded animate-pulse" /></td>)}
-                </tr>
-              ))
-            ) : corrections.length === 0 ? (
-              <tr><td colSpan={5} className="text-center py-8 text-gray-400">No correction requests yet</td></tr>
-            ) : (
-              corrections.map((c) => (
-                <tr key={c.id} className="border-b border-gray-50">
-                  <td className="px-2 py-2 text-gray-600 whitespace-nowrap">{c.date}</td>
-                  <td className="px-2 py-2 text-gray-700">{CORRECTION_FIELD_LABELS[c.field] ?? c.field}</td>
-                  <td className="px-2 py-2 hidden sm:table-cell text-gray-500">
-                    {fmtCorrectionValue(c.field, c.old_value)} → {fmtCorrectionValue(c.field, c.new_value)}
-                  </td>
-                  <td className="px-2 py-2">
-                    <Badge className={cn("text-[10px]", CORRECTION_STATUS_STYLE[c.status] ?? "bg-gray-100 text-gray-600")}>{c.status}</Badge>
-                  </td>
-                  <td className="px-2 py-2 text-right">
-                    {c.status === "pending" ? (
-                      <Button variant="ghost" size="sm" className="h-7 text-gray-500" onClick={() => cancelRequest(c.id)}>Cancel</Button>
-                    ) : (
-                      <span className="text-xs text-gray-400">{c.review_note ?? "—"}</span>
-                    )}
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Request Attendance Correction</DialogTitle>
-          </DialogHeader>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Request Attendance Correction</DialogTitle>
+        </DialogHeader>
+        <QuotaNote quota={quota} />
           <div className="space-y-3 py-2">
             <div>
               <Label>Date</Label>
@@ -844,12 +814,89 @@ function MyCorrectionsSection({ employeeId }: { employeeId: string }) {
               <Textarea placeholder="Explain why this correction is needed" value={reason} onChange={(e) => setReason(e.target.value)} />
             </div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button onClick={submit} disabled={saving}>{saving ? "Submitting…" : "Submit Request"}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button onClick={submit} disabled={saving || used}>{saving ? "Submitting…" : used ? "Used this cycle" : "Submit Request"}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function MyCorrectionsSection({ employeeId }: { employeeId: string }) {
+  const { corrections, quota, loading } = useMyCorrections(!!employeeId);
+  const [open, setOpen] = useState(false);
+
+  async function cancelRequest(id: string) {
+    const res = await fetch(`/api/hrms/attendance/corrections/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "cancel" }),
+    });
+    const json = await res.json();
+    if (!res.ok) { toast.error(json.error ?? "Failed to cancel request"); return; }
+    toast.success("Request cancelled");
+    window.dispatchEvent(new Event(CORRECTIONS_CHANGED));
+  }
+
+  if (!employeeId) return null;
+
+  return (
+    <div className="bg-white rounded-xl border border-gray-100 space-y-4 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-gray-900">My Correction Requests</h3>
+        <Button size="sm" variant="outline" className="gap-2" onClick={() => setOpen(true)}>
+          <ClipboardEdit className="h-4 w-4" />Request Correction
+        </Button>
+      </div>
+      <QuotaNote quota={quota} />
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-gray-100">
+              <th className="text-left px-2 py-2 text-xs font-medium text-gray-500 uppercase tracking-wide">Date</th>
+              <th className="text-left px-2 py-2 text-xs font-medium text-gray-500 uppercase tracking-wide">Field</th>
+              <th className="text-left px-2 py-2 text-xs font-medium text-gray-500 uppercase tracking-wide hidden sm:table-cell">Change</th>
+              <th className="text-left px-2 py-2 text-xs font-medium text-gray-500 uppercase tracking-wide">Status</th>
+              <th className="text-right px-2 py-2 text-xs font-medium text-gray-500 uppercase tracking-wide">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              [...Array(2)].map((_, i) => (
+                <tr key={i} className="border-b border-gray-50">
+                  {[...Array(5)].map((_, j) => <td key={j} className="px-2 py-2"><div className="h-4 bg-gray-100 rounded animate-pulse" /></td>)}
+                </tr>
+              ))
+            ) : corrections.length === 0 ? (
+              <tr><td colSpan={5} className="text-center py-8 text-gray-400">No correction requests yet</td></tr>
+            ) : (
+              corrections.map((c) => (
+                <tr key={c.id} className="border-b border-gray-50">
+                  <td className="px-2 py-2 text-gray-600 whitespace-nowrap">{c.date}</td>
+                  <td className="px-2 py-2 text-gray-700">{CORRECTION_FIELD_LABELS[c.field] ?? c.field}</td>
+                  <td className="px-2 py-2 hidden sm:table-cell text-gray-500">
+                    {fmtCorrectionValue(c.field, c.old_value)} → {fmtCorrectionValue(c.field, c.new_value)}
+                  </td>
+                  <td className="px-2 py-2">
+                    <Badge className={cn("text-[10px]", CORRECTION_STATUS_STYLE[c.status] ?? "bg-gray-100 text-gray-600")}>{c.status}</Badge>
+                  </td>
+                  <td className="px-2 py-2 text-right">
+                    {c.status === "pending" ? (
+                      <Button variant="ghost" size="sm" className="h-7 text-gray-500" onClick={() => cancelRequest(c.id)}>Cancel</Button>
+                    ) : (
+                      <span className="text-xs text-gray-400">{c.review_note ?? "—"}</span>
+                    )}
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <CorrectionDialog open={open} onOpenChange={setOpen} initialDate={istToday()} quota={quota} />
     </div>
   );
 }
@@ -861,7 +908,7 @@ const CALENDAR_STATUS: typeof STATUS_CONFIG = {
   no_timings: { label: "No timings", icon: null, color: "text-gray-500 bg-gray-50" },
 };
 
-function CalendarTab({ employeeId, isHRLevel }: { employeeId: string | null; isHRLevel: boolean }) {
+function CalendarTab({ employeeId, selfId, isHRLevel }: { employeeId: string | null; selfId: string | null; isHRLevel: boolean }) {
   const [employees, setEmployees] = useState<{ id: string; label: string }[]>([]);
   const [selectedEmployee, setSelectedEmployee] = useState<string>("");
   const params=useSearchParams();
@@ -910,6 +957,13 @@ function CalendarTab({ employeeId, isHRLevel }: { employeeId: string | null; isH
 
   useEffect(() => { load(); }, [load]);
 
+  // People looking at their own calendar can ask for a correction from a day.
+  const canRequest = !!selfId && selectedEmployee === selfId;
+  const mine = useMyCorrections(canRequest);
+  const [askDate, setAskDate] = useState<string | null>(null);
+  const byDate = new Map<string, AttendanceCorrection[]>();
+  for (const c of canRequest ? mine.corrections : []) byDate.set(c.date, [...(byDate.get(c.date) ?? []), c]);
+
   if (!selectedEmployee && !isHRLevel) {
     return (
       <div className="bg-white rounded-xl border border-gray-100 p-8 text-center text-sm text-gray-400">
@@ -956,6 +1010,8 @@ function CalendarTab({ employeeId, isHRLevel }: { employeeId: string | null; isH
         )}
       </div>
 
+      {canRequest && <QuotaNote quota={mine.quota} />}
+
       {!loading && days.length > 0 && (
         <div className="flex flex-wrap gap-2 text-xs">
           {Object.entries(counts).map(([status, count]) => {
@@ -978,46 +1034,119 @@ function CalendarTab({ employeeId, isHRLevel }: { employeeId: string | null; isH
               <div key={w} className="text-center text-[10px] sm:text-xs font-semibold text-gray-400 py-1 uppercase">{w}</div>
             ))}
             {Array.from({ length: firstDayOffset }).map((_, i) => <div key={`empty-${i}`} />)}
-            {days.map((day) => {
-              const sc = CALENDAR_STATUS[day.status] ?? STATUS_CONFIG.absent;
-              const [textCls, bgCls] = sc.color.split(" ");
-              const dayNum = Number(day.date.split("-")[2]);
-              const isToday = day.date === istToday();
-              return (
-                <div
-                  key={day.date}
-                  className={cn("rounded-lg border p-1 sm:p-1.5 min-h-[58px] sm:min-h-[80px] flex flex-col gap-1", bgCls, isToday ? "ring-2 ring-indigo-400 border-indigo-200" : "border-gray-100")}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className={cn("text-xs sm:text-sm font-semibold", textCls)}>{dayNum}</span>
-                    {day.shift && <span className="text-[9px] text-gray-400 hidden sm:inline">{day.shift.code}</span>}
-                  </div>
-                  <div className="mt-auto">
-                    <span className={cn("inline-flex items-center gap-0.5 text-[9px] sm:text-[11px] font-medium", textCls)}>
-                      {sc.icon}<span className="hidden sm:inline">{sc.label}</span>
-                    </span>
-                    {day.check_in && (
-                      <p className="text-[9px] text-gray-400 mt-0.5 hidden sm:block">
-                        {fmtTime(day.check_in)}{day.check_out ? ` – ${fmtTime(day.check_out)}` : ""}
-                      </p>
-                    )}
-                    {day.check_in && (
-                      <p className="text-[9px] text-violet-500 hidden sm:block" title="Where the clock-in and clock-out came from">
-                        {sourceLabel(punchSource(day, "in"))}{day.check_out && punchSource(day, "out") !== punchSource(day, "in") ? ` / ${sourceLabel(punchSource(day, "out"))}` : ""}
-                      </p>
-                    )}
-                    {day.recorded && isHRLevel && <div><AttendanceFix employee={selectedEmployee} date={day.date} refresh={load} label="Edit"/></div>}
-                    {day.is_holiday && day.holiday_name && (
-                      <p className="text-[9px] text-pink-500 mt-0.5 truncate hidden sm:block" title={day.holiday_name}>{day.holiday_name}</p>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+            {days.map((day) => (
+              <CalendarDayCell key={day.date} day={day} corrections={byDate.get(day.date) ?? []}
+                canRequest={canRequest} quotaUsed={!!mine.quota?.used} onRequest={() => setAskDate(day.date)}
+                hrEdit={day.recorded && isHRLevel ? <AttendanceFix employee={selectedEmployee} date={day.date} refresh={load} label="Edit" /> : null} />
+            ))}
           </div>
         </div>
       )}
+      {canRequest && <CorrectionDialog open={!!askDate} onOpenChange={(v) => { if (!v) setAskDate(null); }} initialDate={askDate ?? istToday()} quota={mine.quota} />}
     </div>
+  );
+}
+
+/** One calendar day. Hover (or tap) shows everything about the day, read-only, with "Request correction". */
+function CalendarDayCell({ day, corrections, canRequest, quotaUsed, onRequest, hrEdit }: {
+  day: CalendarDay; corrections: AttendanceCorrection[]; canRequest: boolean; quotaUsed: boolean; onRequest: () => void; hrEdit: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hover = (v: boolean) => { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => setOpen(v), v ? 120 : 180); };
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+
+  const sc = CALENDAR_STATUS[day.status] ?? STATUS_CONFIG.absent;
+  const [textCls, bgCls] = sc.color.split(" ");
+  const dayNum = Number(day.date.split("-")[2]);
+  const isToday = day.date === istToday();
+  const upcoming = day.status === "upcoming";
+  const inSrc = punchSource(day, "in"), outSrc = punchSource(day, "out");
+  const pending = corrections.some((c) => c.status === "pending");
+  const longDate = new Date(day.date + "T00:00:00").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+  const Row = ({ k, v }: { k: string; v: React.ReactNode }) => (
+    <div className="flex items-start justify-between gap-3 text-xs"><span className="shrink-0 text-gray-500">{k}</span><span className="text-right font-medium text-gray-800">{v}</span></div>
+  );
+
+  const cell = (
+    <div
+      className={cn("rounded-lg border p-1 sm:p-1.5 min-h-[58px] sm:min-h-[80px] flex flex-col gap-1 text-left", bgCls, isToday ? "ring-2 ring-indigo-400 border-indigo-200" : "border-gray-100", !upcoming && "cursor-pointer hover:border-indigo-300")}
+    >
+      <div className="flex items-center justify-between">
+        <span className={cn("text-xs sm:text-sm font-semibold", textCls)}>{dayNum}</span>
+        <span className="flex items-center gap-1">
+          {(day.excused || pending || day.corrected) && <span className={cn("h-1.5 w-1.5 rounded-full", pending ? "bg-amber-500" : day.excused ? "bg-emerald-500" : "bg-indigo-500")} title={pending ? "Correction pending" : day.excused ? "Excused" : "Corrected"} />}
+          {day.shift && <span className="text-[9px] text-gray-400 hidden sm:inline">{day.shift.code}</span>}
+        </span>
+      </div>
+      <div className="mt-auto">
+        <span className={cn("inline-flex items-center gap-0.5 text-[9px] sm:text-[11px] font-medium", textCls)}>
+          {sc.icon}<span className="hidden sm:inline">{sc.label}</span>
+        </span>
+        {day.check_in && (
+          <p className="text-[9px] text-gray-400 mt-0.5 hidden sm:block">
+            {fmtTime(day.check_in)}{day.check_out ? ` – ${fmtTime(day.check_out)}` : ""}
+          </p>
+        )}
+        {day.work_minutes > 0 && <p className="text-[9px] font-medium text-gray-500 hidden sm:block">{fmtMinutes(day.work_minutes)}</p>}
+        {hrEdit && <div onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>{hrEdit}</div>}
+        {day.is_holiday && day.holiday_name && (
+          <p className="text-[9px] text-pink-500 mt-0.5 truncate hidden sm:block" title={day.holiday_name}>{day.holiday_name}</p>
+        )}
+      </div>
+    </div>
+  );
+  if (upcoming) return cell;
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild onMouseEnter={() => hover(true)} onMouseLeave={() => hover(false)}>{cell}</PopoverTrigger>
+      <PopoverContent className="w-72 space-y-2 p-3" onMouseEnter={() => hover(true)} onMouseLeave={() => hover(false)} onOpenAutoFocus={(e) => e.preventDefault()}>
+        <div className="flex items-start justify-between gap-2">
+          <p className="text-sm font-semibold text-gray-900">{longDate}</p>
+          <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium", sc.color)}>{sc.icon}{sc.label || "—"}</span>
+        </div>
+        <div className="space-y-1.5 border-t border-gray-100 pt-2">
+          {day.shift && <Row k="Shift" v={day.shift.name} />}
+          <Row k="Check in" v={day.check_in ? <>{fmtTime(day.check_in)}{inSrc && <span className="ml-1 text-gray-400">· {sourceLabel(inSrc)}</span>}</> : "—"} />
+          <Row k="Check out" v={day.check_out ? <>{fmtTime(day.check_out)}{outSrc && <span className="ml-1 text-gray-400">· {sourceLabel(outSrc)}</span>}</> : "—"} />
+          <Row k="Hours worked" v={day.work_minutes ? fmtMinutes(day.work_minutes) : "—"} />
+          {day.total_break_minutes > 0 && <Row k="Break" v={fmtMinutes(day.total_break_minutes)} />}
+          {day.late_minutes > 0 && <Row k="Late by" v={fmtMinutes(day.late_minutes)} />}
+          {day.overtime_minutes > 0 && <Row k="Overtime" v={fmtMinutes(day.overtime_minutes)} />}
+          {day.work_mode === "work_from_home" && <Row k="Work mode" v="Work from home" />}
+          {day.leave_name && <Row k="Leave" v={`${day.leave_name}${day.leave_half_day ? " (half day)" : ""}`} />}
+          {day.is_holiday && day.holiday_name && <Row k="Holiday" v={day.holiday_name} />}
+        </div>
+        {(day.staff_reason || day.early_leave_reason || day.excused || day.corrected) && (
+          <div className="space-y-1.5 border-t border-gray-100 pt-2 text-xs">
+            {day.staff_reason && <p><span className="text-gray-500">Your reason: </span><span className="text-gray-800">{day.staff_reason}</span></p>}
+            {day.early_leave_reason && <p><span className="text-gray-500">Early leave reason: </span><span className="text-gray-800">{day.early_leave_reason}</span></p>}
+            {day.excused && <p className="text-emerald-700"><span className="font-medium">Excused</span>{day.excuse_reason ? `: ${day.excuse_reason}` : ""}</p>}
+            {day.corrected && <p className="text-indigo-700 font-medium">Corrected by HR</p>}
+          </div>
+        )}
+        {corrections.length > 0 && (
+          <div className="space-y-1 border-t border-gray-100 pt-2">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">Correction requests</p>
+            {corrections.map((c) => (
+              <div key={c.id} className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-gray-700">{CORRECTION_FIELD_LABELS[c.field] ?? c.field}: {fmtCorrectionValue(c.field, c.new_value)}</span>
+                <Badge className={cn("text-[10px]", CORRECTION_STATUS_STYLE[c.status] ?? "bg-gray-100 text-gray-600")}>{c.status}</Badge>
+              </div>
+            ))}
+          </div>
+        )}
+        {canRequest && (
+          <div className="border-t border-gray-100 pt-2">
+            <Button size="sm" variant="outline" className="h-8 w-full gap-2" disabled={quotaUsed} onClick={() => { setOpen(false); onRequest(); }}>
+              <ClipboardEdit className="h-3.5 w-3.5" />{quotaUsed ? "Correction used this cycle" : "Request correction"}
+            </Button>
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }
 

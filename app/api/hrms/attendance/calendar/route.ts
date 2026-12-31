@@ -1,3 +1,4 @@
+import { isPlainEdit } from "@/lib/hrms/attendance-edit";
 import { NO_TIMINGS, hasNoTimings, isFreelancer } from "@/lib/hrms/people";
 import { REAL_LEAVE } from "@/lib/hrms/leave-rules";
 import { NextResponse } from "next/server";
@@ -45,7 +46,7 @@ export async function GET(request: NextRequest) {
   const [attendanceRes, holidaysRes, leavesRes, assignmentsRes, defaultShift, { data: person }] = await Promise.all([
     admin.from("hr_attendance").select("*").eq("workspace_id", ctx.workspaceId).eq("employee_id", employeeId).gte("date", monthStart).lte("date", monthEnd),
     admin.from("hr_holidays").select("date, name, department_ids").neq("holiday_type", "optional").eq("workspace_id", ctx.workspaceId).gte("date", monthStart).lte("date", monthEnd),
-    admin.from("hr_leave_applications").select("from_date, to_date, is_half_day").eq("workspace_id", ctx.workspaceId).eq("employee_id", employeeId).eq("status", "approved").or(REAL_LEAVE).lte("from_date", monthEnd).gte("to_date", monthStart),
+    admin.from("hr_leave_applications").select("from_date, to_date, is_half_day, hr_leave_types(name)").eq("workspace_id", ctx.workspaceId).eq("employee_id", employeeId).eq("status", "approved").or(REAL_LEAVE).lte("from_date", monthEnd).gte("to_date", monthStart),
     admin.from("hr_shift_assignments").select("effective_from, effective_to, hr_shifts(*)").eq("workspace_id", ctx.workspaceId).eq("employee_id", employeeId).lte("effective_from", monthEnd).or(`effective_to.is.null,effective_to.gte.${monthStart}`).order("effective_from", { ascending: true }),
     getDefaultShift(admin, ctx.workspaceId),
     admin.from("hr_employees").select("time_type, employment_type").eq("id", employeeId).maybeSingle(),
@@ -72,6 +73,11 @@ export async function GET(request: NextRequest) {
     return (match?.hr_shifts as Shift) ?? defaultShift;
   }
 
+  const leaveName = (d: string) => {
+    const l = leaves.find((x) => x.from_date <= d && x.to_date >= d);
+    const t = l?.hr_leave_types as unknown as { name: string } | { name: string }[] | null | undefined;
+    return l ? (Array.isArray(t) ? t[0]?.name : t?.name) ?? "Leave" : null;
+  };
   const today = istToday();
   const days = [];
   for (let d = 1; d <= daysInMonth; d++) {
@@ -116,6 +122,15 @@ export async function GET(request: NextRequest) {
       holiday_name: holidaysToday[0]?.name ?? null,
       is_weekend: isWeekendDay,
       shift: shift ? { id: shift.id, name: shift.name, code: shift.code } : null,
+      // Details for the day's hover card (read-only for staff).
+      work_mode: attendance?.work_mode ?? null,
+      staff_reason: attendance?.staff_reason ?? null,
+      early_leave_reason: attendance?.early_leave_reason ?? null,
+      excused: !!attendance?.excused_at,
+      excuse_reason: attendance?.excused_at ? attendance?.regularization_reason ?? null : null,
+      corrected: !!attendance?.is_regularized && !attendance?.excused_at && !isPlainEdit(attendance?.regularization_reason),
+      leave_name: leaveName(dateStr),
+      leave_half_day: leaves.find((l) => l.from_date <= dateStr && l.to_date >= dateStr)?.is_half_day ?? false,
     });
   }
 

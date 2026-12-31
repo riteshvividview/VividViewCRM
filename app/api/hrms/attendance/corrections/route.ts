@@ -1,8 +1,21 @@
 import {payrollLock} from "../_lib/payroll-lock";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { adminClient, getAuthContext, isHR, isMonthClosed, isValidDateString, istToday, isoToISTTime, writeAuditLog } from "../_lib/helpers";
+import { adminClient, getAuthContext, getCycleRules, isHR, isMonthClosed, isValidDateString, istToday, isoToISTTime, writeAuditLog } from "../_lib/helpers";
 import { notifyHR } from "../_lib/notifications";
+import { cycleOf } from "@/lib/hrms/cycle";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+/** One correction per pay cycle (26th to 25th), counted by when it was asked. Rejected ones count; cancelled ones don't. */
+async function correctionQuota(admin: SupabaseClient, workspaceId: string, employeeId: string) {
+  const rules = await getCycleRules(admin, workspaceId);
+  const cycle = cycleOf(istToday(), rules.startDay);
+  const since = new Date(`${cycle.from}T00:00:00+05:30`).toISOString();
+  const { data } = await admin.from("hr_attendance_corrections").select("id, date, status, created_at")
+    .eq("workspace_id", workspaceId).eq("employee_id", employeeId).neq("status", "cancelled").gte("created_at", since)
+    .order("created_at", { ascending: false }).limit(1);
+  return { allowed: 1, used: data?.length ? 1 : 0, used_for: data?.[0]?.date ?? null, used_status: data?.[0]?.status ?? null, cycle_from: cycle.from, cycle_to: cycle.to };
+}
 
 const CORRECTABLE_FIELDS = ["check_in", "check_out", "status", "work_mode"] as const;
 const VALID_STATUSES = ["present", "late", "half_day", "work_from_home", "on_leave", "holiday", "weekend", "absent"];
@@ -47,7 +60,9 @@ export async function GET(request: NextRequest) {
   const { data, error } = await query;
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
-  return NextResponse.json({ corrections: data ?? [] });
+  // The person's own allowance for this cycle, for the "1 correction per cycle" note.
+  const quota = ctx.employeeId ? await correctionQuota(admin, ctx.workspaceId, ctx.employeeId) : null;
+  return NextResponse.json({ corrections: data ?? [], quota });
 }
 
 /** Employee self-service: request a correction for own attendance on a past/today date. */
@@ -93,13 +108,10 @@ export async function POST(request: NextRequest) {
     .eq("date", date)
     .maybeSingle();
 
-  // One correction a month: counted by the month it was asked in (IST). A rejected one still counts; a cancelled one does not.
-  const month = istToday().slice(0, 7);
-  const monthStart = new Date(`${month}-01T00:00:00+05:30`).toISOString();
-  const { data: used } = await admin.from("hr_attendance_corrections").select("date, created_at")
-    .eq("employee_id", ctx.employeeId).neq("status", "cancelled").gte("created_at", monthStart).limit(1);
-  if (used?.length) {
-    return NextResponse.json({ error: `You can ask for one correction a month. This month's was for ${new Date(used[0].date + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}. You can tell the CEO the reason for a late or half day instead.` }, { status: 409 });
+  const quota = await correctionQuota(admin, ctx.workspaceId, ctx.employeeId);
+  if (quota.used) {
+    const fmt = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+    return NextResponse.json({ error: `You get 1 correction per cycle (${fmt(quota.cycle_from)} to ${fmt(quota.cycle_to)}). This cycle's was for ${fmt(quota.used_for!)}. You can tell the CEO the reason for a late or half day instead.` }, { status: 409 });
   }
 
   const { data: dup } = await admin
