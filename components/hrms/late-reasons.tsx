@@ -44,7 +44,7 @@ export function LateReasons({ employeeId }: { employeeId: string }) {
   return (
     <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50/50 p-4">
       <p className="flex items-center gap-2 text-sm font-semibold text-amber-900"><MessageSquare className="h-4 w-4" />Late or half days</p>
-      <p className="mt-0.5 text-xs text-amber-800">Tell the CEO why. If the time itself is wrong, ask for a correction below (one a month).</p>
+      <p className="mt-0.5 text-xs text-amber-800">Tell the CEO why. If the time itself is wrong, ask for a correction below (one per cycle, 26th to 25th).</p>
       <div className="mt-3 space-y-2">
         {days.map((d) => (
           <div key={d.id} className="rounded-lg bg-white p-3 text-sm">
