@@ -11,6 +11,7 @@ import { profileLink } from "./employee-scope";
 import { LeavePayouts } from "./leave-payouts";
 import { PayslipView } from "./payslip-view";
 import { ProfileLeaveActions } from "./profile-leave-actions";
+import { EditMyDetails } from "./edit-my-details";
 import { EmploymentActions } from "./employment-actions";
 import { StatusChange, EmployeeEmails, StageBadge } from "./status-change";
 import { stageInfo, stageOf } from "@/lib/hrms/stages";
@@ -497,9 +498,12 @@ export function EmployeeDetail({ id }: { id: string }) {
 
             {/* Personal */}
             <div className="bg-white rounded-xl border border-gray-100 p-5">
-              <h3 className="font-semibold text-gray-900 mb-4 flex items-center gap-2">
-                <User className="h-4 w-4 text-indigo-500" />Personal Details
-              </h3>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-semibold text-gray-900 flex items-center gap-2">
+                  <User className="h-4 w-4 text-indigo-500" />Personal Details
+                </h3>
+                {canFill && <EditMyDetails id={id} employee={employee as unknown as Record<string, unknown>} onSaved={load} />}
+              </div>
               <dl className="space-y-3">
                 {[
                   ["Date of Birth", fmtDate(employee.date_of_birth)],
@@ -513,7 +517,7 @@ export function EmployeeDetail({ id }: { id: string }) {
                 ].map(([label, value]) => (
                   <div key={label} className="flex justify-between gap-4 text-sm">
                     <dt className="text-gray-500 shrink-0">{label}</dt>
-                    <dd className="font-medium text-gray-900 capitalize text-right">{value}</dd>
+                    <dd className={cn("font-medium text-gray-900 text-right break-words min-w-0", ["Gender", "Marital Status"].includes(label as string) && "capitalize")}>{value}</dd>
                   </div>
                 ))}
               </dl>

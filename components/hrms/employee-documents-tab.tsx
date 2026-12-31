@@ -22,6 +22,8 @@ interface DocumentEntry {
   file_path: string;
   file_size: number | null;
   created_at: string;
+  /** Uploaded by the person looking: they can remove it. */
+  mine?: boolean;
 }
 
 /** PAN and Aadhaar, front and back: the same four slots as the onboarding form. */
@@ -31,8 +33,9 @@ const DOCUMENT_TYPES = [
   "Education Certificate", "Experience Letter", "Bank Proof", "Other",
 ];
 
-const MAX_SIZE = 5 * 1024 * 1024; // 5MB
-const ALLOWED_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
+// No size limit of our own: storage takes what the project allows.
+const ALLOWED_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
+const ACCEPT = "application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif";
 
 function formatBytes(bytes: number | null) {
   if (!bytes) return "—";
@@ -62,6 +65,7 @@ export function EmployeeDocumentsTab({
   viewerRole: UserRole;
 }) {
   const isHR = viewerRole === "super_admin" || viewerRole === "hr";
+  const base = `/api/hrms/employees/${employeeId}/documents`;
 
   const [documents, setDocuments] = useState<DocumentEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -90,51 +94,35 @@ export function EmployeeDocumentsTab({
 
   const load = useCallback(async () => {
     setLoading(true);
-    const supabase = createClient();
-    const { data, error } = await supabase
-      .from("hr_employee_documents")
-      .select("id, document_type, document_name, file_path, file_size, created_at")
-      .eq("employee_id", employeeId)
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      console.error("Documents fetch error:", error);
-    }
-    setDocuments((data ?? []) as unknown as DocumentEntry[]);
+    const res = await fetch(base, { cache: "no-store" });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) toast.error(j.error ?? "Could not load documents");
+    setDocuments((j.documents ?? []) as DocumentEntry[]);
     setLoading(false);
-  }, [employeeId]);
+  }, [base]);
 
   useEffect(() => { load(); }, [load]);
 
   async function handleFileSelected(file: File, type = docType, name = docName.trim()) {
-    if (!ALLOWED_TYPES.includes(file.type)) {
-      toast.error("Only PDF, JPEG, PNG, or WEBP files are allowed");
-      return;
-    }
-    if (file.size > MAX_SIZE) {
-      toast.error("File exceeds 5MB limit");
+    const heic = /\.(heic|heif)$/i.test(file.name);
+    if (!ALLOWED_TYPES.includes(file.type) && !heic) {
+      toast.error("Upload a PDF or a photo (JPEG, PNG, WEBP or HEIC)");
       return;
     }
 
     setUploading(true);
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    const path = `${workspaceId}/${employeeId}/${Date.now()}-${file.name}`;
-
+    const post = async (body: object) => {
+      const r = await fetch(base, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error ?? "Upload failed");
+      return j;
+    };
     try {
-      const { error: upErr } = await supabase.storage.from("hr-documents").upload(path, file);
-      if (upErr) throw upErr;
-
-      const { error: insErr } = await supabase.from("hr_employee_documents").insert({
-        workspace_id: workspaceId,
-        employee_id: employeeId,
-        document_type: type,
-        document_name: name || file.name,
-        file_path: path,
-        file_size: file.size,
-        uploaded_by: user?.id ?? null,
-      });
-      if (insErr) throw insErr;
+      // A one-time link from the server, then the file goes straight to storage.
+      const { path, token } = await post({ action: "start", file_name: file.name });
+      const { error: upErr } = await createClient().storage.from("hr-documents").uploadToSignedUrl(path, token, file, { contentType: file.type || (heic ? "image/heic" : undefined) });
+      if (upErr) throw new Error(/size|large|exceed/i.test(upErr.message) ? "This file is bigger than storage allows. Try a smaller scan or photo." : upErr.message);
+      await post({ action: "finish", path, document_type: type, document_name: name || file.name, file_size: file.size });
 
       toast.success("Document uploaded");
       setDocName("");
@@ -148,21 +136,19 @@ export function EmployeeDocumentsTab({
   }
 
   async function handleView(doc: DocumentEntry) {
-    const supabase = createClient();
-    const { data, error } = await supabase.storage.from("hr-documents").createSignedUrl(doc.file_path, 60);
-    if (error || !data?.signedUrl) {
-      toast.error("Failed to generate link");
-      return;
-    }
-    window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+    // Open the tab first (pop-up blockers), then point it at the file.
+    const tab = window.open("about:blank", "_blank");
+    const r = await fetch(base, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "view", id: doc.id }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.url) { tab?.close(); toast.error(j.error ?? "Could not open the file"); return; }
+    if (tab) { tab.opener = null; tab.location.href = j.url; } else window.location.href = j.url;
   }
 
   async function handleDelete(doc: DocumentEntry) {
     if (!confirm(`Delete "${doc.document_name}"?`)) return;
-    const supabase = createClient();
-    await supabase.storage.from("hr-documents").remove([doc.file_path]);
-    const { error } = await supabase.from("hr_employee_documents").delete().eq("id", doc.id);
-    if (error) { toast.error(error.message); return; }
+    const r = await fetch(`${base}?doc=${doc.id}`, { method: "DELETE" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { toast.error(j.error ?? "Could not delete"); return; }
     toast.success("Document deleted");
     await load();
   }
@@ -203,14 +189,14 @@ export function EmployeeDocumentsTab({
                   {doc && (
                     <>
                       <Button size="sm" variant="outline" className="h-7" onClick={() => handleView(doc)}><Download className="h-3.5 w-3.5 mr-1" />View</Button>
-                      {isHR && <Button size="icon" variant="ghost" className="h-7 w-7 text-red-500 hover:text-red-600" onClick={() => handleDelete(doc)}><Trash2 className="h-3.5 w-3.5" /></Button>}
+                      {(isHR || doc.mine) && <Button size="icon" variant="ghost" className="h-7 w-7 text-red-500 hover:text-red-600" aria-label="Delete" onClick={() => handleDelete(doc)}><Trash2 className="h-3.5 w-3.5" /></Button>}
                     </>
                   )}
                   {!doc && form && <Button size="sm" variant="outline" className="h-7" onClick={() => openFormFile(form)}><Download className="h-3.5 w-3.5 mr-1" />View</Button>}
-                  {isHR && (
+                  {(isHR || !doc || doc.mine) && (
                     <label className="cursor-pointer text-xs font-medium text-indigo-700 hover:underline">
                       {doc || form ? "Replace" : "Upload"}
-                      <input type="file" className="hidden" accept="application/pdf,image/jpeg,image/png,image/webp" disabled={uploading}
+                      <input type="file" className="hidden" accept={ACCEPT} disabled={uploading} aria-label={`Upload ${slot}`}
                         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) handleFileSelected(f, slot, slot); }} />
                     </label>
                   )}
@@ -222,7 +208,7 @@ export function EmployeeDocumentsTab({
       </div>
 
       {/* ── Upload ─────────────────────────────────────────────────────── */}
-      {isHR && (
+      {(
         <div className="bg-white rounded-xl border border-gray-100 p-5">
           <h3 className="font-semibold text-gray-900 mb-4 flex items-center gap-2">
             <Upload className="h-4 w-4 text-indigo-500" />Upload Document
@@ -246,12 +232,12 @@ export function EmployeeDocumentsTab({
             <input
               ref={fileRef}
               type="file"
-              accept="application/pdf,image/jpeg,image/png,image/webp"
+              accept={ACCEPT}
               disabled={uploading}
               onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFileSelected(f); }}
               className="block w-full text-sm text-gray-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 disabled:opacity-50"
             />
-            <p className="text-xs text-gray-400 mt-1">PDF, JPEG, PNG, or WEBP — max 5MB</p>
+            <p className="text-xs text-gray-400 mt-1">{uploading ? "Uploading…" : "PDF or a photo (JPEG, PNG, WEBP, HEIC). No size limit."}</p>
           </div>
         </div>
       )}
@@ -281,8 +267,8 @@ export function EmployeeDocumentsTab({
                   <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => handleView(doc)}>
                     <Download className="h-3.5 w-3.5" />
                   </Button>
-                  {isHR && (
-                    <Button size="icon" variant="ghost" className="h-7 w-7 text-red-500 hover:text-red-600" onClick={() => handleDelete(doc)}>
+                  {(isHR || doc.mine) && (
+                    <Button size="icon" variant="ghost" className="h-7 w-7 text-red-500 hover:text-red-600" aria-label="Delete" onClick={() => handleDelete(doc)}>
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   )}

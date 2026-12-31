@@ -7,8 +7,6 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 
 const FIELDS = [
-  { name: "pan_number", label: "PAN", hint: "ABCDE1234F" },
-  { name: "uan_number", label: "UAN (only if you have one)", hint: "12 digits" },
   { name: "bank_name", label: "Bank name", hint: "" },
   { name: "bank_ifsc", label: "IFSC code", hint: "ABCD0123456" },
   { name: "bank_account_number", label: "Account number", hint: "" },
@@ -19,7 +17,7 @@ export function FillMyDetails({ id, employee, onSaved }: { id: string; employee:
   const [form, setForm] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const missing = FIELDS.filter((f) => !employee[f.name]);
-  if (!missing.some((f) => f.name !== "uan_number")) return null; // a UAN is optional: no reminder for it alone
+  if (!missing.length) return null;
 
   async function save() {
     const body = Object.fromEntries(Object.entries(form).filter(([, v]) => v.trim()));
@@ -36,8 +34,8 @@ export function FillMyDetails({ id, employee, onSaved }: { id: string; employee:
 
   return (
     <section className="rounded-xl border bg-card p-5">
-      <h3 className="text-sm font-semibold">Add your salary details</h3>
-      <p className="mt-0.5 text-xs text-muted-foreground">These are missing. Check them well: after saving, only HR can change them. Only you, HR and the CEO can see them.</p>
+      <h3 className="text-sm font-semibold">Add your bank details</h3>
+      <p className="mt-0.5 text-xs text-muted-foreground">Your salary is paid here. Check them well: after saving, only HR can change them. Only you, HR and the CEO can see them.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         {missing.map((f) => (
           <div key={f.name} className="space-y-1.5">

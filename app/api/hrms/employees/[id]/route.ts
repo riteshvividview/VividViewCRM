@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { aadhaarOk, panOk } from "@/lib/hrms/id-checks";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, isHR, writeAuditLog } from "../../attendance/_lib/helpers";
-import { notifyUsers } from "../../attendance/_lib/notifications";
+import { notifyHR, notifyUsers } from "../../attendance/_lib/notifications";
 
 type Params = { params: Promise<{ id: string }> };
 async function lifecycle(request:NextRequest, {params}:Params, left:boolean) {
@@ -26,7 +26,7 @@ export function DELETE(request:NextRequest, params:Params) { return lifecycle(re
 export function POST(request:NextRequest, params:Params) { return lifecycle(request,params,false); }
 
 const EMPLOYEE_SELECT =
-  "*, hr_departments!department_id(id, name), manager:hr_employees!reporting_manager_id(id, employee_code, full_name, profiles(full_name)), full_name, profiles(full_name, avatar_url, role)";
+  "*, hr_departments!department_id(id, name), manager:reporting_manager_id(id, employee_code, full_name, profiles(full_name)), full_name, profiles(full_name, avatar_url, role)";
 
 const EDITABLE_FIELDS = [
   "employee_code", "attendance_number", "designation", "department_id", "reporting_manager_id", "employment_type", "time_type", "location_exempt",
@@ -38,13 +38,27 @@ const EDITABLE_FIELDS = [
   "bank_name", "bank_ifsc", "bank_account_number",
   "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relation",
 ];
-/** Salary details people add themselves, once. After that only HR can change them. */
+/** Bank details people add themselves, once. After that only HR can change them (so pay can't be redirected quietly). */
 const SELF_FILL: Record<string, { label: string; ok: RegExp }> = {
-  pan_number: { label: "PAN", ok: /^[A-Z]{3}P[A-Z]\d{4}[A-Z]$/ },
-  uan_number: { label: "UAN", ok: /^\d{12}$/ },
   bank_name: { label: "bank name", ok: /^.{2,80}$/ },
   bank_ifsc: { label: "IFSC code", ok: /^[A-Z]{4}0[A-Z0-9]{6}$/ },
   bank_account_number: { label: "account number", ok: /^\d{8,18}$/ },
+};
+/** Personal details people can change themselves at any time. */
+const SELF_EDIT: Record<string, { label: string; check?: (v: string) => string | null; clean?: (v: string) => string }> = {
+  phone: { label: "phone", clean: (v) => v.replace(/[^\d+]/g, ""), check: (v) => /^\+?\d{10,13}$/.test(v) ? null : "Check the phone number" },
+  personal_email: { label: "personal email", clean: (v) => v.toLowerCase(), check: (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? null : "Check the personal email" },
+  date_of_birth: { label: "date of birth", check: (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && v < new Date().toISOString().slice(0, 10) ? null : "Check the date of birth" },
+  blood_group: { label: "blood group", clean: (v) => v.toUpperCase().replace(/\s/g, ""), check: (v) => /^(A|B|AB|O)[+-]$/.test(v) ? null : "Blood group looks like A+, O- or AB+" },
+  marital_status: { label: "marital status", clean: (v) => v.toLowerCase(), check: (v) => ["single", "married", "divorced", "widowed"].includes(v) ? null : "Choose a marital status" },
+  current_address: { label: "current address", check: (v) => v.length <= 500 ? null : "Address is too long" },
+  permanent_address: { label: "permanent address", check: (v) => v.length <= 500 ? null : "Address is too long" },
+  emergency_contact_name: { label: "emergency contact name", check: (v) => v.length <= 100 ? null : "Name is too long" },
+  emergency_contact_phone: { label: "emergency contact phone", clean: (v) => v.replace(/[^\d+]/g, ""), check: (v) => /^\+?\d{10,13}$/.test(v) ? null : "Check the emergency contact phone" },
+  emergency_contact_relation: { label: "emergency contact relation", check: (v) => v.length <= 50 ? null : "Relation is too long" },
+  pan_number: { label: "PAN", clean: (v) => v.replace(/\s/g, "").toUpperCase(), check: (v) => panOk(v) ? null : "Check the PAN: it should look like ABCPE1234F (the 4th letter is P for a person)" },
+  aadhaar_number: { label: "Aadhaar", clean: (v) => v.replace(/\s/g, ""), check: (v) => aadhaarOk(v) ? null : "Check the Aadhaar number: it should be 12 digits" },
+  uan_number: { label: "UAN", clean: (v) => v.replace(/\s/g, ""), check: (v) => /^\d{12}$/.test(v) ? null : "The UAN is 12 digits" },
 };
 const NUMERIC_FIELDS = new Set(["salary_ctc", "salary_basic", "notice_period_days", "probation_notice_days", "probation_salary_ctc", "probation_salary_basic"]);
 /** Numbers where empty means "not set" rather than 0. */
@@ -88,7 +102,19 @@ async function selfFill(id: string, workspaceId: string, userId: string, body: R
   const { data: mine } = await admin.from("hr_employees").select("*").eq("id", id).eq("workspace_id", workspaceId).maybeSingle();
   if (!mine) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const update: Record<string, unknown> = {};
+  const changed: string[] = [];
   for (const [key, raw] of Object.entries(body)) {
+    const edit = Object.hasOwn(SELF_EDIT, key) ? SELF_EDIT[key] : null;
+    if (edit) {
+      const text = String(raw ?? "").trim();
+      const value = text ? (edit.clean ? edit.clean(text) : text) : null;
+      if (value === (mine[key] ?? null)) continue;
+      // Aadhaar and PAN: a number already on file can be kept as it is, even if it was saved before these checks.
+      if (value != null && edit.check) { const problem = edit.check(value); if (problem) return NextResponse.json({ error: problem }, { status: 400 }); }
+      update[key] = value;
+      changed.push(edit.label);
+      continue;
+    }
     const rule = Object.hasOwn(SELF_FILL, key) ? SELF_FILL[key] : null;
     if (!rule) return NextResponse.json({ error: "Only HR can change this" }, { status: 403 });
     if (mine[key]) return NextResponse.json({ error: `Your ${rule.label} is already saved. Ask HR to change it.` }, { status: 403 });
@@ -96,14 +122,23 @@ async function selfFill(id: string, workspaceId: string, userId: string, body: R
     const value = key === "bank_name" ? text : text.replace(/\s/g, "").toUpperCase();
     if (!rule.ok.test(value)) return NextResponse.json({ error: `Check the ${rule.label}: it doesn't look right` }, { status: 400 });
     update[key] = value;
+    changed.push(rule.label);
   }
-  if (!Object.keys(update).length) return NextResponse.json({ error: "Nothing to update" }, { status: 400 });
+  if (!Object.keys(update).length) return NextResponse.json({ ok: true, unchanged: true });
   const { error } = await admin.from("hr_employees").update({ ...update, updated_at: new Date().toISOString() }).eq("id", id).eq("workspace_id", workspaceId);
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
   await writeAuditLog(admin, workspaceId, {
     entity_type: "employee", entity_id: id, action: "update",
-    description: `Added their own ${Object.keys(update).map((k) => SELF_FILL[k].label).join(", ")}`, performed_by: userId,
+    description: `Changed their own ${changed.join(", ")}`, performed_by: userId,
   }).catch(() => {});
+  // HR hears about changes to ID and bank numbers, so payroll and records stay right.
+  const ids = changed.filter((c) => ["PAN", "Aadhaar", "UAN", "bank name", "IFSC code", "account number"].includes(c));
+  if (ids.length) {
+    await notifyHR(admin, workspaceId, {
+      type: "hr_request", title: `${mine.full_name || mine.employee_code} updated their ${ids.join(", ")}`,
+      body: "Changed on their HR profile.", entity_type: "employee", entity_id: id,
+    }, [userId]).catch(() => {});
+  }
   return NextResponse.json({ ok: true });
 }
 
