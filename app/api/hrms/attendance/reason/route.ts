@@ -7,6 +7,8 @@ import { payrollLock } from "../_lib/payroll-lock";
 const REASON_DAYS = ["late", "half_day"];
 /** A reason can be given (and the day excused) for a late or half day, or an absent day when they did come in. */
 const canExplain = (r: { status: string; check_in?: string | null }) => REASON_DAYS.includes(r.status) || (r.status === "absent" && !!r.check_in);
+/** Saved as the reason when staff remove a day from their list: their fault, the pay cut stays. */
+const ACCEPTED_TEXT = "No reason: my fault, pay cut is fine";
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
 /**
@@ -35,19 +37,26 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ items: data ?? [] }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
-/** POST { date, reason } (staff): tell the CEO why they were late or on a half day. */
+/**
+ * POST { date, reason } (staff): tell Ritesh why they were late or on a half day. Sent once; it can't be changed.
+ * POST { date, accept: true } (staff): remove the day from their list; it stays as it is (their fault).
+ */
 export async function POST(request: NextRequest) {
   const ctx = await getAuthContext();
   if (!ctx) return fail("Unauthorized", 401);
   if (!ctx.employeeId) return fail("No employee record linked to this account", 404);
   const body = await request.json().catch(() => ({}));
-  const date = String(body.date ?? ""), reason = String(body.reason ?? "").trim();
+  const accept = body.accept === true;
+  const date = String(body.date ?? ""), reason = accept ? ACCEPTED_TEXT : String(body.reason ?? "").trim();
   if (!isValidDateString(date) || date > istToday()) return fail("Pick a valid day");
   if (reason.length < 3 || reason.length > 500) return fail("Write the reason (up to 500 letters)");
   const db = adminClient();
-  const { data: row } = await db.from("hr_attendance").select("id, status, check_in, excused_at").eq("workspace_id", ctx.workspaceId)
+  const { data: row } = await db.from("hr_attendance").select("id, status, check_in, check_out, excused_at, staff_reason").eq("workspace_id", ctx.workspaceId)
     .eq("employee_id", ctx.employeeId).eq("date", date).maybeSingle();
-  if (!row || (!canExplain(row) && !row.excused_at)) return fail("A reason can only be given for a half day, or a day you came in but were marked absent.");
+  if (row?.staff_reason) return fail("A reason was already sent for this day.", 409);
+  // A forgotten clock-out: a reason (Ritesh checks and fixes the time), or accepted as it is.
+  const noOut = !!row?.check_in && !row?.check_out && date < istToday();
+  if (!row || (!canExplain(row) && !row.excused_at && !noOut)) return fail("A reason can only be given for a half day, or a day you came in but were marked absent.");
   // Any day until that cycle's payroll is closed.
   if (await isMonthClosed(db, ctx.workspaceId, date)) return fail("Payroll for this day is closed, so a reason can't be added now.", 409);
   if (await payrollLock(db, ctx.workspaceId, ctx.employeeId, date)) return fail("Payroll for this day is closed, so a reason can't be added now.", 409);
@@ -58,7 +67,7 @@ export async function POST(request: NextRequest) {
   const nice = new Date(date + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
   await notifyHR(db, ctx.workspaceId, {
     type: "hr_request",
-    title: `${name}: reason for ${row.status === "late" ? "coming late" : row.status === "absent" ? "being marked absent" : "the half day"} on ${nice}`,
+    title: accept ? `${name} accepted ${noOut ? "the missing clock-out" : row.status === "absent" ? "being marked absent" : "the half day"} on ${nice} (no reason)` : noOut ? `${name}: no clock-out on ${nice}` : `${name}: reason for ${row.status === "late" ? "coming late" : row.status === "absent" ? "being marked absent" : "the half day"} on ${nice}`,
     body: reason.length > 160 ? reason.slice(0, 157) + "…" : reason,
     entity_type: "attendance_reason", entity_id: row.id,
   }, [ctx.userId]).catch(() => {});

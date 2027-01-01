@@ -441,12 +441,12 @@ export default function AttendancePage() {
         </TabsList>
 
         <TabsContent value="my">
-          {employeeId && <LateReasons employeeId={employeeId} />}
+          {employeeId && <ReasonsWaitlist />}
           <MyAttendanceTab employeeId={employeeId} />
         </TabsContent>
 
         <TabsContent value="calendar">
-          {employeeId && !requested && !isBoss && <LateReasons employeeId={employeeId} />}
+          {employeeId && !requested && !isBoss && <ReasonsWaitlist />}
           <CalendarTab key={requested} employeeId={isHRLevel && requested ? requested : employeeId} selfId={employeeId} isHRLevel={isHRLevel} />
         </TabsContent>
 
@@ -829,6 +829,11 @@ function CorrectionDialog({ open, onOpenChange, initialDate, quota }: { open: bo
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Staff waiting list: days that need a reason, including forgotten clock-outs. */
+function ReasonsWaitlist() {
+  return <LateReasons />;
 }
 
 function MyCorrectionsSection({ employeeId }: { employeeId: string }) {
