@@ -383,6 +383,15 @@ export function noPunchStatus(opts: {
 export const LATE_IS_HALF_DAY_FROM = "2027-01-01";
 export const lateIsHalfDay = (date?: string) => !!date && date >= LATE_IS_HALF_DAY_FROM;
 
+/**
+ * From LATE_IS_HALF_DAY_FROM nobody leaves before the shift ends (6:45 pm), however early they came in.
+ * Coming in within the grace time adds those minutes after the shift end: leave at check-in + full day.
+ * So the must-stay time is the later of the shift end and check-in + full day (minutes from midnight, IST).
+ */
+export function mustStayTill(shift: Pick<Shift, "end_time" | "full_day_threshold_minutes">, checkInMinutes: number): number {
+  return Math.max(timeToMinutes(shift.end_time), checkInMinutes + Number(shift.full_day_threshold_minutes ?? 540));
+}
+
 export function computeCheckIn(shift: Shift, checkInMinutes: number, date?: string): { late_minutes: number; status: "present" | "late" | "half_day" } {
   if (shift.is_flexible) return { late_minutes: 0, status: "present" };
   const shiftStart = timeToMinutes(shift.start_time);
@@ -418,6 +427,8 @@ export function computeCheckOut(
   if (officeMinutes < shift.half_day_threshold_minutes) status = "absent"; // too short to count even as half a day
   else if (lateMinutes > 0 && lateIsHalfDay(date)) status = "half_day"; // came in after the grace period: half day, whenever they leave
   else if (officeMinutes < shift.full_day_threshold_minutes) status = "half_day";
+  // Left before the must-stay time (6:45 pm, or check-in + 9h when they came in after 9:45): half day.
+  else if (lateIsHalfDay(date) && !shift.is_flexible && !shift.is_night_shift && checkOutMinutes < mustStayTill(shift, checkOutMinutes - officeMinutes)) status = "half_day";
   else if (workMode === "work_from_home") status = "work_from_home";
   else if (lateMinutes > 0) status = "late";
   else status = "present";

@@ -32,7 +32,7 @@ export function EarlyClockOut({ open, onOpenChange, outBy, minutesLeft, halfMinu
     <Dialog open={open} onOpenChange={(v) => { if (!v) setReason(""); onOpenChange(v); }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{absent ? "If you clock out now, you'll be marked absent" : `Your ${fullMinutes / 60}-hour shift is not complete yet`}</DialogTitle>
+          <DialogTitle>{absent ? "If you clock out now, you'll be marked absent" : `You can leave at ${time(outBy)}`}</DialogTitle>
           <DialogDescription>
             {absent
               ? <>You have been in for {hm(inside)}. Stay till <b>{time(halfAt)}</b> to be marked half day. If you had a shoot or permission, you can clock out now and give the reason; Ritesh can mark the day present.</>

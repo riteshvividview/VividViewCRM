@@ -160,9 +160,12 @@ function ClockCard() {
   }
 
   const a = punch?.attendance;
-  const need = punch?.shift?.full_day_threshold_minutes || 540; // 9 hours from check-in
   const inAt = a?.check_in ? new Date(a.check_in) : null;
-  const outBy = inAt ? new Date(inAt.getTime() + need * 60000) : null;
+  // Must stay till the later of 9 hours from check-in and the shift end (6:45 pm): coming in early doesn't mean leaving early.
+  const shiftEndAt = inAt && punch?.shift?.end_time ? new Date(`${inAt.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })}T${punch.shift.end_time.slice(0, 5)}:00+05:30`) : null;
+  const nineH = inAt ? new Date(inAt.getTime() + (punch?.shift?.full_day_threshold_minutes || 540) * 60000) : null;
+  const outBy = nineH && shiftEndAt && shiftEndAt > nineH ? shiftEndAt : nineH;
+  const need = inAt && outBy ? Math.round((outBy.getTime() - inAt.getTime()) / 60000) : (punch?.shift?.full_day_threshold_minutes || 540);
   const inside = inAt && now ? Math.max(0, ((a?.check_out ? new Date(a.check_out) : now).getTime() - inAt.getTime()) / 60000) : 0;
   const left = need - inside;
   // Came in after the grace time: already a half day, so only warn when leaving would make it absent.

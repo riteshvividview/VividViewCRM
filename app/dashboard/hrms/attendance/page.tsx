@@ -589,11 +589,16 @@ function MyAttendanceTab({ employeeId }: { employeeId: string | null }) {
 
   const hasCheckedIn = !!attendance?.check_in;
   const hasCheckedOut = !!attendance?.check_out;
-  const needMin = shift?.full_day_threshold_minutes ?? 540;
-  const outBy = attendance?.check_in ? new Date(new Date(attendance.check_in).getTime() + needMin * 60000) : null;
+  // Must stay till the later of 9 hours from check-in and the shift end (6:45 pm): coming in early doesn't mean leaving early.
+  const inAt = attendance?.check_in ? new Date(attendance.check_in) : null;
+  const nineH = inAt ? new Date(inAt.getTime() + (shift?.full_day_threshold_minutes ?? 540) * 60000) : null;
+  const shiftEndAt = inAt && shift?.end_time ? new Date(`${inAt.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })}T${shift.end_time.slice(0, 5)}:00+05:30`) : null;
+  const outBy = nineH && shiftEndAt && shiftEndAt > nineH ? shiftEndAt : nineH;
+  const needMin = inAt && outBy ? Math.round((outBy.getTime() - inAt.getTime()) / 60000) : (shift?.full_day_threshold_minutes ?? 540);
   const outLeft = outBy && !hasCheckedOut ? Math.max(0, Math.ceil((outBy.getTime() - now.getTime()) / 60000)) : 0;
+  const insideMin = inAt ? Math.max(0, ((hasCheckedOut && attendance?.check_out ? new Date(attendance.check_out) : now).getTime() - inAt.getTime()) / 60000) : 0;
   // Came in after the grace time: already a half day, so only warn when leaving would make it absent.
-  const warnOut = attendance?.status === "half_day" ? needMin - outLeft < (shift?.half_day_threshold_minutes ?? 270) : outLeft > 0;
+  const warnOut = attendance?.status === "half_day" ? insideMin < (shift?.half_day_threshold_minutes ?? 270) : outLeft > 0;
 
   return (
     <div className="space-y-4">
