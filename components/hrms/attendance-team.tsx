@@ -132,15 +132,15 @@ function ExcuseDialog({ target, close, done }: { target: ExcuseTarget | null; cl
 }
 
 /** "Excuse all": one reason for everyone who had a half day (or was late) that day, e.g. the CEO let everyone leave early. */
-function ExcuseAllDialog({ open, rows, date, close, done }: { open: boolean; rows: TeamRow[]; date: string; close: () => void; done: () => void }) {
+function ExcuseAllDialog({ open, rows, date, focus, close, done }: { open: boolean; rows: TeamRow[]; date: string; focus: { label: string; ids: Set<string> } | null; close: () => void; done: () => void }) {
   const people = rows.filter((r) => r.record_id && !r.excused && (r.status === "half_day" || r.status === "late"));
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!open) return;
-    // Half days are picked by default; late days only if the CEO ticks them.
-    setPicked(new Set(people.filter((r) => r.status === "half_day").map((r) => r.record_id!)));
+    // With a block picked (e.g. On time), only the people in it are ticked. Otherwise half days are ticked.
+    setPicked(new Set(people.filter((r) => (focus ? focus.ids.has(r.id) : r.status === "half_day")).map((r) => r.record_id!)));
     setReason("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -160,6 +160,7 @@ function ExcuseAllDialog({ open, rows, date, close, done }: { open: boolean; row
     <Dialog open={open} onOpenChange={(o) => !o && !busy && close()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader><DialogTitle>Excuse all · {fmtDay(date)}</DialogTitle></DialogHeader>
+        {focus && <p className="rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-700">Ticked: people in {focus.label.toLowerCase()} only. Tick others if needed.</p>}
         <p className="text-sm text-muted-foreground">Everyone ticked becomes Present with this reason, the same as pressing Excuse on each row. They are not told. The reason shows in payroll review.</p>
         {people.length === 0 ? (
           <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-500">No half days or late days to excuse on this day.</p>
@@ -344,7 +345,7 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
     <div className="space-y-5">
       {hr && <ReasonsWaiting onChange={reload} onExcuse={(t, after) => openExcuse(t, after)} />}
       <ExcuseDialog target={excusing} close={() => setExcusing(null)} done={() => { reload(); afterExcuse.current(); }} />
-      {hr && <ExcuseAllDialog open={excuseAll} rows={rows ?? []} date={date} close={() => setExcuseAll(false)} done={reload} />}
+      {hr && <ExcuseAllDialog open={excuseAll} rows={rows ?? []} date={date} focus={card ? { label: card.label, ids: new Set(shown.map((r) => r.id)) } : null} close={() => setExcuseAll(false)} done={reload} />}
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="outline" size="icon" onClick={() => shift(-1)}><ChevronLeft className="h-4 w-4" /></Button>
         <input type="date" value={date} max={istToday()} onChange={(e) => e.target.value && setDate(e.target.value)} className="rounded-lg border border-gray-200 px-3 py-1.5 text-sm" />
