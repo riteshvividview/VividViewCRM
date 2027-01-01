@@ -12,7 +12,7 @@ export default function StoragePage() {
     return (
       <div className="mx-auto max-w-md py-24 text-center">
         <FontAwesomeIcon icon={faLock} className="h-7 w-7 text-muted-foreground" />
-        <p className="mt-3 font-medium">Only the CEO can open storage</p>
+        <p className="mt-3 font-medium">Only Ritesh can open storage</p>
       </div>
     );
   }

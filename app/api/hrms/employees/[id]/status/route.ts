@@ -24,7 +24,7 @@ const addDays = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") 
  */
 export async function POST(req: Request, { params }: Params) {
   const ctx = await getAuthContext();
-  if (ctx?.role !== "super_admin") return fail("Only the CEO can change someone's status", 403);
+  if (ctx?.role !== "super_admin") return fail("Only Ritesh can change someone's status", 403);
   const { id } = await params;
   const body = await req.json().catch(() => null);
   if (!body?.action) return fail("Pick a change");

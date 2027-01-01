@@ -5,6 +5,8 @@ import { notifyHR } from "../_lib/notifications";
 import { payrollLock } from "../_lib/payroll-lock";
 
 const REASON_DAYS = ["late", "half_day"];
+/** A reason can be given (and the day excused) for a late or half day, or an absent day when they did come in. */
+const canExplain = (r: { status: string; check_in?: string | null }) => REASON_DAYS.includes(r.status) || (r.status === "absent" && !!r.check_in);
 const fail = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
 /**
@@ -41,13 +43,14 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => ({}));
   const date = String(body.date ?? ""), reason = String(body.reason ?? "").trim();
   if (!isValidDateString(date) || date > istToday()) return fail("Pick a valid day");
-  // A reason can only be given on the day itself.
-  if (date !== istToday()) return fail("A reason can only be given on the same day.");
   if (reason.length < 3 || reason.length > 500) return fail("Write the reason (up to 500 letters)");
   const db = adminClient();
-  const { data: row } = await db.from("hr_attendance").select("id, status, excused_at").eq("workspace_id", ctx.workspaceId)
+  const { data: row } = await db.from("hr_attendance").select("id, status, check_in, excused_at").eq("workspace_id", ctx.workspaceId)
     .eq("employee_id", ctx.employeeId).eq("date", date).maybeSingle();
-  if (!row || (!REASON_DAYS.includes(row.status) && !row.excused_at)) return fail("A reason can only be given for a late or half day.");
+  if (!row || (!canExplain(row) && !row.excused_at)) return fail("A reason can only be given for a half day, or a day you came in but were marked absent.");
+  // Any day until that cycle's payroll is closed.
+  if (await isMonthClosed(db, ctx.workspaceId, date)) return fail("Payroll for this day is closed, so a reason can't be added now.", 409);
+  if (await payrollLock(db, ctx.workspaceId, ctx.employeeId, date)) return fail("Payroll for this day is closed, so a reason can't be added now.", 409);
   const { error } = await db.from("hr_attendance").update({ staff_reason: reason, staff_reason_at: new Date().toISOString(), reason_seen_at: null }).eq("id", row.id);
   if (error) return fail(error.code === "42703" ? "Reasons need setup 92." : "Could not save the reason", 500);
   const { data: me } = await db.from("hr_employees").select("employee_code, full_name, profiles(full_name)").eq("id", ctx.employeeId).maybeSingle();
@@ -55,7 +58,7 @@ export async function POST(request: NextRequest) {
   const nice = new Date(date + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
   await notifyHR(db, ctx.workspaceId, {
     type: "hr_request",
-    title: `${name}: reason for ${row.status === "late" ? "coming late" : "the half day"} on ${nice}`,
+    title: `${name}: reason for ${row.status === "late" ? "coming late" : row.status === "absent" ? "being marked absent" : "the half day"} on ${nice}`,
     body: reason.length > 160 ? reason.slice(0, 157) + "…" : reason,
     entity_type: "attendance_reason", entity_id: row.id,
   }, [ctx.userId]).catch(() => {});
@@ -73,7 +76,7 @@ export async function PATCH(request: NextRequest) {
   const body = await request.json().catch(() => ({}));
   const db = adminClient();
   if (body.action === "excuse_all") return excuseAll(ctx, body);
-  const { data: row } = await db.from("hr_attendance").select("id, employee_id, date, status, late_minutes, excused_at, excused_from")
+  const { data: row } = await db.from("hr_attendance").select("id, employee_id, date, status, check_in, late_minutes, excused_at, excused_from")
     .eq("workspace_id", ctx.workspaceId).eq("id", String(body.id ?? "")).maybeSingle();
   if (!row) return fail("Attendance day not found", 404);
   const now = new Date().toISOString();
@@ -88,7 +91,7 @@ export async function PATCH(request: NextRequest) {
   let patch: Record<string, unknown>;
   if (body.action === "excuse") {
     if (row.excused_at) return NextResponse.json({ ok: true });
-    if (!REASON_DAYS.includes(row.status)) return fail("Only a late or half day can be excused.");
+    if (!canExplain(row)) return fail("Only a late day, a half day, or an absent day with a check-in can be excused.");
     // The reason is kept so the CEO and HR can see why at payroll time.
     const why = typeof body.reason === "string" ? body.reason.trim() : "";
     if (why.length < 3 || why.length > 500) return fail("Write the reason for the excuse");
@@ -118,12 +121,12 @@ async function excuseAll(ctx: NonNullable<Awaited<ReturnType<typeof getAuthConte
   if (!ids.length) return fail("Pick at least one person");
   const db = adminClient();
   if (await isMonthClosed(db, ctx.workspaceId, date)) return fail("This month is closed for payroll. Reopen it first.", 409);
-  const { data: rows } = await db.from("hr_attendance").select("id, employee_id, status, excused_at")
+  const { data: rows } = await db.from("hr_attendance").select("id, employee_id, status, check_in, excused_at")
     .eq("workspace_id", ctx.workspaceId).eq("date", date).in("id", ids);
   const now = new Date().toISOString();
   let done = 0; const skipped: string[] = [];
   for (const row of rows ?? []) {
-    if (row.excused_at || !REASON_DAYS.includes(row.status)) { skipped.push(row.id); continue; }
+    if (row.excused_at || !canExplain(row)) { skipped.push(row.id); continue; }
     if (await payrollLock(db, ctx.workspaceId, row.employee_id, date)) { skipped.push(row.id); continue; }
     const { error } = await db.from("hr_attendance").update({
       status: "present", late_minutes: 0, excused_at: now, excused_by: ctx.userId, excused_from: row.status,

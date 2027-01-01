@@ -85,7 +85,7 @@ export default function ProjectsPage() {
         <div className="rounded-2xl border border-dashed py-16 text-center">
           <Tag className="mx-auto h-8 w-8 text-muted-foreground" />
           <p className="mt-3 font-medium">No brands yet</p>
-          <p className="text-sm text-muted-foreground">{isLead ? "Create a brand to give it its own task board, files and notes." : "A team lead or the CEO can create brands. Tasks are then filed under their brand."}</p>
+          <p className="text-sm text-muted-foreground">{isLead ? "Create a brand to give it its own task board, files and notes." : "A team lead or Ritesh can create brands. Tasks are then filed under their brand."}</p>
           {isLead && <Button className="mt-4" size="sm" onClick={() => setOpen(true)}><Plus className="h-4 w-4 mr-1.5" />New brand</Button>}
         </div>
       ) : (

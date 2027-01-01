@@ -16,7 +16,7 @@ export default function WfhPage() {
     <>{!person && <LeaveNav />}<ResourceManager
       resource="wfh-requests"
       title="Work from home"
-      subtitle="Ask before working from home. A day worked from home is paid with a cut set by the CEO, unless the request is approved with no cut. Clock in from the app on those days."
+      subtitle="Ask before working from home. A day worked from home is paid with a cut set by Ritesh, unless the request is approved with no cut. Clock in from the app on those days."
       singular="Work from home request"
       tabs={{ field: "status", options: STATUSES }}
       canEdit={(r, me) => (!!me.canDecide && r.employee_id!==me.employeeId) || ownPending(r, me)}

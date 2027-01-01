@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
   const ctx = await getAuthContext();
   if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (ctx.readOnly) return readOnlyResponse();
-  if (!isLead(ctx.role)) return NextResponse.json({ error: "Only the CEO and team leads can create teams" }, { status: 403 });
+  if (!isLead(ctx.role)) return NextResponse.json({ error: "Only Ritesh and team leads can create teams" }, { status: 403 });
   syncWorkspace(ctx.workspaceId);
 
   const body = await request.json().catch(() => ({}));

@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
   if (ctx.readOnly) return readOnlyResponse();
   syncWorkspace(ctx.workspaceId);
 
-  if (!isLead(ctx.role)) return NextResponse.json({ error: "Only the CEO and team leads can create brands" }, { status: 403 });
+  if (!isLead(ctx.role)) return NextResponse.json({ error: "Only Ritesh and team leads can create brands" }, { status: 403 });
 
   const body = await request.json().catch(() => ({}));
   const name = (body.name ?? "").trim();

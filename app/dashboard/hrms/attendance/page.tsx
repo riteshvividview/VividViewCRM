@@ -592,6 +592,8 @@ function MyAttendanceTab({ employeeId }: { employeeId: string | null }) {
   const needMin = shift?.full_day_threshold_minutes ?? 540;
   const outBy = attendance?.check_in ? new Date(new Date(attendance.check_in).getTime() + needMin * 60000) : null;
   const outLeft = outBy && !hasCheckedOut ? Math.max(0, Math.ceil((outBy.getTime() - now.getTime()) / 60000)) : 0;
+  // Came in after the grace time: already a half day, so only warn when leaving would make it absent.
+  const warnOut = attendance?.status === "half_day" ? needMin - outLeft < (shift?.half_day_threshold_minutes ?? 270) : outLeft > 0;
 
   return (
     <div className="space-y-4">
@@ -657,7 +659,7 @@ function MyAttendanceTab({ employeeId }: { employeeId: string | null }) {
             </Button>
           )}
           {hasCheckedIn && !hasCheckedOut && (
-            <Button variant="destructive" onClick={() => (outLeft > 0 ? setConfirmEarly(true) : act("check_out"))} disabled={acting} className="gap-2">
+            <Button variant="destructive" onClick={() => (warnOut ? setConfirmEarly(true) : act("check_out"))} disabled={acting} className="gap-2">
               <LogOut className="h-4 w-4" />Check Out
             </Button>
           )}

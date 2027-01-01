@@ -273,7 +273,7 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
   if (!existing || !(await canAccessTask(admin, ctx, id))) return NextResponse.json({ error: "Task not found" }, { status: 404 });
   if (!isLead(ctx.role)) {
     const { delete_rule } = await getTaskSettings(admin, ctx.workspaceId);
-    if (delete_rule === "leads") return NextResponse.json({ error: "Only team leads and the CEO can delete tasks" }, { status: 403 });
+    if (delete_rule === "leads") return NextResponse.json({ error: "Only team leads and Ritesh can delete tasks" }, { status: 403 });
     if (existing.created_by !== ctx.userId) return NextResponse.json({ error: "Only the task creator or a team lead can delete this task" }, { status: 403 });
   }
 

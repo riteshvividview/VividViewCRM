@@ -117,7 +117,7 @@ function ExcuseDialog({ target, close, done }: { target: ExcuseTarget | null; cl
   return (
     <Dialog open={!!target} onOpenChange={(o) => !o && !busy && close()}>
       <DialogContent className="sm:max-w-md">
-        <DialogHeader><DialogTitle>Excuse {target?.status === "half_day" ? "half day" : "late"} · {target?.name}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>Excuse {target?.status === "half_day" ? "half day" : target?.status === "absent" ? "absent day" : "late"} · {target?.name}</DialogTitle></DialogHeader>
         <p className="text-sm text-muted-foreground">{target ? fmtDay(target.date) : ""} becomes Present. They are not told. The reason shows in payroll review.</p>
         <label className="text-sm">Reason for the excuse
           <textarea className="mt-1 block w-full rounded-md border bg-background px-2 py-2 text-sm" rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: client meeting in the morning" autoFocus />
@@ -133,14 +133,14 @@ function ExcuseDialog({ target, close, done }: { target: ExcuseTarget | null; cl
 
 /** "Excuse all": one reason for everyone who had a half day (or was late) that day, e.g. the CEO let everyone leave early. */
 function ExcuseAllDialog({ open, rows, date, focus, close, done }: { open: boolean; rows: TeamRow[]; date: string; focus: { label: string; ids: Set<string> } | null; close: () => void; done: () => void }) {
-  const people = rows.filter((r) => r.record_id && !r.excused && (r.status === "half_day" || r.status === "late"));
+  const people = rows.filter((r) => r.record_id && !r.excused && excusable(r));
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!open) return;
     // With a block picked (e.g. On time), only the people in it are ticked. Otherwise half days are ticked.
-    setPicked(new Set(people.filter((r) => (focus ? focus.ids.has(r.id) : r.status === "half_day")).map((r) => r.record_id!)));
+    setPicked(new Set(people.filter((r) => (focus ? focus.ids.has(r.id) : r.status !== "late")).map((r) => r.record_id!)));
     setReason("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -186,7 +186,7 @@ function ExcuseAllDialog({ open, rows, date, focus, close, done }: { open: boole
           </>
         )}
         <label className="text-sm">Reason for everyone
-          <textarea className="mt-1 block w-full rounded-md border bg-background px-2 py-2 text-sm" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: New Year, CEO allowed everyone to leave early" />
+          <textarea className="mt-1 block w-full rounded-md border bg-background px-2 py-2 text-sm" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: New Year, Ritesh allowed everyone to leave early" />
         </label>
         <DialogFooter>
           <Button variant="outline" onClick={close} disabled={busy}>Back</Button>
@@ -264,6 +264,8 @@ function ReasonsWaiting({ onChange, onExcuse }: { onChange: () => void; onExcuse
 
 /** The day at a glance, as Keka's "My Team" shows it. Click one to show only those people. */
 const WORKED = ["present", "late", "half_day", "work_from_home"];
+/** Days that can be excused: late, half day, or absent after coming in (left too early). */
+const excusable = (r: TeamRow) => r.status === "late" || r.status === "half_day" || (r.status === "absent" && !!r.check_in);
 const CARDS: { key: string; label: string; color: string; test: (r: TeamRow) => boolean }[] = [
   { key: "in", label: "In today", color: "text-green-700 bg-green-50", test: (r) => !!r.check_in },
   { key: "on_time", label: "On time", color: "text-emerald-700 bg-emerald-50", test: (r) => !!r.check_in && !r.late_by && r.status !== "late" && !r.wfh_request },
@@ -352,7 +354,7 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
         <Button variant="outline" size="icon" onClick={() => shift(1)} disabled={date >= istToday()}><ChevronRight className="h-4 w-4" /></Button>
         {date === istToday() && <span className="rounded-full bg-indigo-50 px-2 py-1 text-xs font-medium text-indigo-600">Today</span>}
         <span className="text-xs text-muted-foreground">{rows ? `${rows.length} people` : ""}</span>
-        {hr && rows && rows.some((r) => r.record_id && !r.excused && (r.status === "half_day" || r.status === "late")) && (
+        {hr && rows && rows.some((r) => r.record_id && !r.excused && excusable(r)) && (
           <Button variant="outline" size="sm" className="h-9 gap-2" onClick={() => setExcuseAll(true)}>
             <CheckCircle2 className="h-4 w-4" />Excuse all
           </Button>
@@ -428,7 +430,7 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
                         {boss && (
                           <div className="flex flex-wrap items-center gap-1">
                             <RowShortcuts employeeId={r.employee_id} date={date} name={name} />
-                            {r.record_id && (r.status === "late" || r.status === "half_day") && !r.excused && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => excuseRow(r)}>Excuse</Button>}
+                            {r.record_id && excusable(r) && !r.excused && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => excuseRow(r)}>Excuse</Button>}
                             {r.record_id && r.staff_reason && !r.reason_seen && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => run(r, "seen")}>Seen</Button>}
                             {r.status !== "upcoming" && <AttendanceFix key={"m" + r.employee_id + date} employee={r.employee_id} date={date} refresh={reload} label="Edit" />}
                           </div>
@@ -472,7 +474,7 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
                     {boss && (
                       <td className="hidden px-4 py-3 text-right lg:table-cell">
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
-                          {r.record_id && (r.status === "late" || r.status === "half_day") && !r.excused && (
+                          {r.record_id && excusable(r) && !r.excused && (
                             <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => excuseRow(r)} title="Mark as present. They are not told.">Excuse</Button>
                           )}
                           {r.record_id && r.excused && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => run(r, "unexcuse")}>Undo excuse</Button>}

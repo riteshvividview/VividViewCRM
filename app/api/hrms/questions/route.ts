@@ -42,7 +42,7 @@ export async function POST(request: Request) {
   if (owner && owner !== ctx.userId) {
     const { data: me } = await db.from("profiles").select("full_name").eq("user_id", ctx.userId).maybeSingle();
     await notifyUsers(db, ctx.workspaceId, [owner], {
-      type: "hr_request", title: `${me?.full_name ?? "The CEO"} answered your question`, body: `${q.question.slice(0, 120)}: ${answer.slice(0, 120)}`, entity_type: "dev_question", entity_id: q.id,
+      type: "hr_request", title: `${me?.full_name ?? "Ritesh"} answered your question`, body: `${q.question.slice(0, 120)}: ${answer.slice(0, 120)}`, entity_type: "dev_question", entity_id: q.id,
     }).catch(() => {});
   }
   return NextResponse.json({ ok: true });

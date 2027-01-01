@@ -35,7 +35,7 @@ export function FillMyDetails({ id, employee, onSaved }: { id: string; employee:
   return (
     <section className="rounded-xl border bg-card p-5">
       <h3 className="text-sm font-semibold">Add your bank details</h3>
-      <p className="mt-0.5 text-xs text-muted-foreground">Your salary is paid here. Check them well: after saving, only HR can change them. Only you, HR and the CEO can see them.</p>
+      <p className="mt-0.5 text-xs text-muted-foreground">Your salary is paid here. Check them well: after saving, only HR can change them. Only you, HR and Ritesh can see them.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         {missing.map((f) => (
           <div key={f.name} className="space-y-1.5">

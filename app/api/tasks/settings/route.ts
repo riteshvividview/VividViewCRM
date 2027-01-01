@@ -7,7 +7,7 @@ import { storageSummary } from "../_lib/storage-stats";
 import { countPurgeable, purgeExpiredFiles, r2Enabled } from "../_lib/files";
 
 const isCeo = (role: string) => role === "super_admin";
-const forbidden = () => NextResponse.json({ error: "Only the CEO can manage task settings" }, { status: 403 });
+const forbidden = () => NextResponse.json({ error: "Only Ritesh can manage task settings" }, { status: 403 });
 
 /**
  * Everyone gets the two values the app needs (read-only flag, delete rule).

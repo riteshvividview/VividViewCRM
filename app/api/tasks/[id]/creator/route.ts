@@ -13,7 +13,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const ctx = await getAuthContext();
   if (!ctx) return bad("Unauthorized", 401);
   if (ctx.readOnly) return readOnlyResponse();
-  if (!isLead(ctx.role)) return bad("Only team leads and the CEO can change who created a task", 403);
+  if (!isLead(ctx.role)) return bad("Only team leads and Ritesh can change who created a task", 403);
 
   const { id } = await params;
   const { user_id } = await request.json().catch(() => ({}));

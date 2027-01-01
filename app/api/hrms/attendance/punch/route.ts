@@ -105,7 +105,7 @@ export async function POST(request: NextRequest) {
     const shift = await resolveShiftForCheckIn(admin, ctx.workspaceId, ctx.employeeId, today, nowMinutes);
     if (!shift) return NextResponse.json({ error: "No shift configured for your workspace" }, { status: 400 });
 
-    const { late_minutes, status } = computeCheckIn(shift, nowMinutes);
+    const { late_minutes, status } = computeCheckIn(shift, nowMinutes, today);
     const workMode = body.work_mode === "work_from_home" ? "work_from_home" : "office";
     const checkInLocation = await buildPunchLocation(admin, ctx.workspaceId, body.location as PunchCoordinates | undefined, nowISO);
 
@@ -224,7 +224,7 @@ export async function POST(request: NextRequest) {
   const workMode = body.work_mode === "work_from_home" ? "work_from_home" : attendance.work_mode;
   const checkOutMinutes = tsToISTMinutes(nowISO);
   const { status, overtime_minutes, early_leave_minutes } = computeCheckOut(
-    shift, workMinutes, checkOutMinutes, workMode, attendance.late_minutes ?? 0, Math.round(rawMinutes)
+    shift, workMinutes, checkOutMinutes, workMode, attendance.late_minutes ?? 0, Math.round(rawMinutes), attendance.date ?? istToday()
   );
   const checkOutLocation = await buildPunchLocation(admin, ctx.workspaceId, body.location as PunchCoordinates | undefined, nowISO);
 

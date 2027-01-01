@@ -90,7 +90,7 @@ export function EditMyDetails({ id, employee, onSaved }: { id: string; employee:
                 </div>
               </section>
             ))}
-            <p className="text-xs text-muted-foreground">Only you, HR and the CEO can see these. HR is told when your PAN, Aadhaar or UAN changes. Bank details are changed by HR.</p>
+            <p className="text-xs text-muted-foreground">Only you, HR and Ritesh can see these. HR is told when your PAN, Aadhaar or UAN changes. Bank details are changed by HR.</p>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>

@@ -3,6 +3,7 @@ import { isComingSoonApp } from "@/lib/rbac/modules";
 import type { UserRole } from "@/types";
 import { adminClient, getAuthContext, isMonthClosed, istToday } from "../_lib/helpers";
 import { nextDay } from "@/lib/hrms/cycle";
+import { leaveTime } from "../_lib/notices";
 
 /** The half-day notice only asks about today: a reason can only be given on the day itself. */
 const LOOK_BACK_DAYS = 0;
@@ -18,8 +19,9 @@ export async function GET() {
   if (!ctx.employeeId || ctx.isHead || isComingSoonApp("hrms", ctx.role as UserRole, ctx.userId)) return NextResponse.json({ days: [] });
   const admin = adminClient();
   const today = istToday();
-  const { data: rows } = await admin.from("hr_attendance").select("date, work_minutes, check_in, check_out, staff_reason")
-    .eq("workspace_id", ctx.workspaceId).eq("employee_id", ctx.employeeId).eq("status", "half_day")
+  // Half days, and absent days when they did come in (left before the half-day time).
+  const { data: rows } = await admin.from("hr_attendance").select("date, status, work_minutes, check_in, check_out, shift_id, staff_reason, excused_at")
+    .eq("workspace_id", ctx.workspaceId).eq("employee_id", ctx.employeeId).in("status", ["half_day", "absent"]).not("check_in", "is", null).is("excused_at", null)
     .gte("date", nextDay(today, -LOOK_BACK_DAYS)).lte("date", today).order("date", { ascending: false });
   const dates = (rows ?? []).map((r) => String(r.date).slice(0, 10));
   if (!dates.length) return NextResponse.json({ days: [] });
@@ -32,7 +34,8 @@ export async function GET() {
     const request = (asked ?? []).find((a) => String(a.date).slice(0, 10) === date) ?? null;
     // A reason already sent as a message counts as answered too.
     const answered = request ? { status: request.status, note: request.review_note ?? null } : r.staff_reason ? { status: "sent", note: null } : null;
-    days.push({ date, work_minutes: r.work_minutes ?? null, request: answered });
+    const leave = r.status === "half_day" && r.check_in ? await leaveTime(admin, ctx.workspaceId, ctx.employeeId, date, r.check_in, r.shift_id).catch(() => null) : null;
+    days.push({ date, status: r.status, check_out: r.check_out ?? null, leave_at: leave?.halfDay ? leave.at.toISOString() : null, work_minutes: r.work_minutes ?? null, request: answered });
   }
   return NextResponse.json({ days });
 }

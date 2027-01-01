@@ -158,7 +158,7 @@ export default function TaskSettingsPage() {
     return (
       <div className="mx-auto max-w-md py-24 text-center">
         <FontAwesomeIcon icon={faLock} className="h-7 w-7 text-muted-foreground" />
-        <p className="mt-3 font-medium">Only the CEO can open task settings</p>
+        <p className="mt-3 font-medium">Only Ritesh can open task settings</p>
       </div>
     );
   }
@@ -175,7 +175,7 @@ export default function TaskSettingsPage() {
     <div className="mx-auto max-w-4xl space-y-5 pb-10">
       <div>
         <h1 className="text-xl font-semibold tracking-tight">Task settings</h1>
-        <p className="text-sm text-muted-foreground">Only you (the CEO) can see and change these. Changes apply to everyone straight away.</p>
+        <p className="text-sm text-muted-foreground">Only you can see and change these. Changes apply to everyone straight away.</p>
       </div>
 
       <Card icon={faBroom} title="Automatic file cleanup" hint="Removes reference files and chat media once a task is completed and has its main file. Briefs, main files, chat text and activity logs are never removed.">
@@ -301,8 +301,8 @@ export default function TaskSettingsPage() {
 
       <Card icon={faTrashCan} title="Who can delete tasks" hint="A deleted task goes to the trash first; removing it for good also removes its files.">
         <Choice<DeleteRule> value={s.delete_rule} onChange={(v) => v !== s.delete_rule && save({ delete_rule: v })} options={[
-          { value: "creator", title: "Creator and leads", hint: "The person who created the task, team leads and the CEO.", icon: faUserPen },
-          { value: "leads", title: "Leads only", hint: "Only team leads and the CEO. Employees cannot delete tasks.", icon: faUserShield },
+          { value: "creator", title: "Creator and leads", hint: "The person who created the task, team leads and Ritesh.", icon: faUserPen },
+          { value: "leads", title: "Leads only", hint: "Only team leads and Ritesh. Employees cannot delete tasks.", icon: faUserShield },
         ]} />
       </Card>
 

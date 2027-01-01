@@ -78,10 +78,9 @@ export function AttendanceNudges() {
   const view = {
     in: {
       icon: LogIn, accent: "bg-emerald-500", soft: "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400", label: "Logged in",
-      time: t12(d.check_in), title: "You're in. Have a good day!",
+      time: t12(d.check_in), title: d.half_day ? `You came in after the grace time, so today is marked as half day. You can leave at ${t12(d.leave_at)}.` : "You're in. Have a good day!",
       facts: [
-        ["Clock-out", t12(d.leave_at)],
-        ...(d.half_day ? [["With CEO's permission", t12(d.full_day_at)]] : []),
+        [d.half_day ? "You can leave at" : "Clock-out", t12(d.leave_at)],
         ["Punched via", d.in_via],
       ],
       tag: d.half_day ? "Half day" : null,

@@ -565,12 +565,12 @@ WHERE workspace_id IS NULL;`}
         }
       />
 
-      {/* Backup approver: the CEO chose them to decide leave for their department */}
+      {/* Backup approver: Ritesh chose them to decide leave for their department */}
       {!isHRLevel && delegated && (
         <section className="space-y-3 rounded-xl border bg-card p-4 shadow-sm">
           <div>
             <h2 className="text-sm font-semibold">Leave requests to approve</h2>
-            <p className="text-xs text-muted-foreground">The CEO asked you to decide these when they are away. Whoever acts first decides.</p>
+            <p className="text-xs text-muted-foreground">Ritesh asked you to decide these when they are away. Whoever acts first decides.</p>
           </div>
           {delegated.length === 0
             ? <EmptyState label="Nothing is waiting for you" />

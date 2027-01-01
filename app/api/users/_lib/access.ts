@@ -39,7 +39,7 @@ export async function getCeo(): Promise<Ceo | null> {
   return { userId: user.sub, workspaceId: p.workspace_id };
 }
 
-export const forbidden = () => NextResponse.json({ error: "Only the CEO can manage users" }, { status: 403 });
+export const forbidden = () => NextResponse.json({ error: "Only Ritesh can manage users" }, { status: 403 });
 export const notFound = () => NextResponse.json({ error: "User not found" }, { status: 404 });
 
 /** The target user's profile, only when they belong to the CEO's workspace and were not removed. */

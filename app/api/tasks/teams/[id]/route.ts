@@ -36,7 +36,7 @@ async function load(id: string) {
   const ctx = await getAuthContext();
   if (!ctx) return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
   if (ctx.readOnly) return { error: readOnlyResponse() };
-  if (!isLead(ctx.role)) return { error: NextResponse.json({ error: "Only the CEO and team leads can manage teams" }, { status: 403 }) };
+  if (!isLead(ctx.role)) return { error: NextResponse.json({ error: "Only Ritesh and team leads can manage teams" }, { status: 403 }) };
   const admin = adminClient();
   const { data: team } = await admin.from("teams").select("id, name").eq("id", id).eq("workspace_id", ctx.workspaceId).maybeSingle();
   if (!team) return { error: NextResponse.json({ error: "Team not found" }, { status: 404 }) };

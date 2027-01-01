@@ -73,7 +73,7 @@ export async function POST(request: NextRequest, { params }: Params) {
   const { data: oldLogo, error: logoErr } = await r.admin.from("brand_assets").select("id, file_path").eq("project_id", id).eq("kind", "logo").maybeSingle();
   if (logoErr) return dbErr(logoErr);
   if (kind === "logo") {
-    if (oldLogo && !r.canManage) return err("Only team leads and the CEO can replace the logo", 403);
+    if (oldLogo && !r.canManage) return err("Only team leads and Ritesh can replace the logo", 403);
     if (!LOGO_TYPES.includes(mime)) return err("The logo must be a PNG, JPG, WEBP, GIF or SVG image");
   }
   const folder = assetFolder(r.ctx.workspaceId, r.project.name);
@@ -128,7 +128,7 @@ export async function DELETE(request: NextRequest, { params }: Params) {
     .eq("id", request.nextUrl.searchParams.get("asset") ?? "").eq("project_id", id).maybeSingle();
   if (error) return dbErr(error);
   if (!a) return err("This file was already removed", 404);
-  if (!r.canManage && a.uploaded_by !== r.ctx.userId) return err("Only the person who added it, team leads and the CEO can delete this", 403);
+  if (!r.canManage && a.uploaded_by !== r.ctx.userId) return err("Only the person who added it, team leads and Ritesh can delete this", 403);
   const { error: delErr } = await r.admin.from("brand_assets").delete().eq("id", a.id);
   if (delErr) return dbErr(delErr);
   await deleteR2([a.file_path]).catch(() => {});

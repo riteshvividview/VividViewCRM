@@ -9,7 +9,7 @@ import { readOnlyResponse, syncWorkspace } from "../../../_lib/helpers";
 type Params = { params: Promise<{ id: string }> };
 const STATUS_KEYS: StatusKey[] = ["todo", "in_progress", "waiting", "client_changes", "done"];
 
-const noManage = () => NextResponse.json({ error: "Only team leads and the CEO can change a brand's columns" }, { status: 403 });
+const noManage = () => NextResponse.json({ error: "Only team leads and Ritesh can change a brand's columns" }, { status: 403 });
 
 type Loaded = Exclude<Awaited<ReturnType<typeof loadProject>>, { error: NextResponse }>;
 async function record({ admin, ctx, project }: Loaded, action: string, description: string, changes: Record<string, unknown> = {}) {

@@ -250,7 +250,7 @@ function TwoFactorCard() {
       )}
       {on && <p className="mt-2 text-xs text-muted-foreground">{isCeo
         ? "If you lose your phone, sign in with a backup code, or ask another CEO to reset two-factor for you in User Management."
-        : "If you lose your phone, sign in with a backup code, or ask the CEO to reset two-factor on your account."}</p>}
+        : "If you lose your phone, sign in with a backup code, or ask Ritesh to reset two-factor on your account."}</p>}
       <BackupCodesDialog codes={codes} onClose={() => setCodes(null)} />
 
       <Dialog open={!!enroll} onOpenChange={(o) => { if (!o && !busy) cancelEnroll(); }}>

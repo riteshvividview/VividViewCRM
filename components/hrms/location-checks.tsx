@@ -173,7 +173,7 @@ export function LocationBanner() {
   return (
     <div className="flex items-center gap-2 border-b border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700">
       <MapPin className="h-3.5 w-3.5 shrink-0" />
-      <span className="flex-1">Location is off. Your location checks are being missed and the CEO can see this. Turn location on.</span>
+      <span className="flex-1">Location is off. Your location checks are being missed and Ritesh can see this. Turn location on.</span>
       <button onClick={s.retry} className="font-semibold underline">Try again</button>
     </div>
   );

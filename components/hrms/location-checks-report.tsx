@@ -42,7 +42,7 @@ export function LocationChecksReport({ date: given, embedded = false }: { date?:
   }, [date]);
   useEffect(() => { if (allowed) load(); }, [allowed, load]);
 
-  if (!allowed) return <p className="py-16 text-center text-sm text-muted-foreground">Only HR or the CEO can see location checks.</p>;
+  if (!allowed) return <p className="py-16 text-center text-sm text-muted-foreground">Only HR or Ritesh can see location checks.</p>;
 
   return (
     <div className="space-y-5">

@@ -26,7 +26,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const r = await load(id);
   if ("error" in r) return r.error;
   const { ctx, admin, task } = r;
-  if (!isLead(ctx.role) && task.created_by !== ctx.userId) return NextResponse.json({ error: "Only the person who created this task, a team lead or the CEO can put it on hold" }, { status: 403 });
+  if (!isLead(ctx.role) && task.created_by !== ctx.userId) return NextResponse.json({ error: "Only the person who created this task, a team lead or Ritesh can put it on hold" }, { status: 403 });
   const body = await request.json().catch(() => ({}));
   const reason = typeof body.reason === "string" ? body.reason.trim() : "";
   if (reason.length < 3) return NextResponse.json({ error: "Please give a reason for putting this task on hold" }, { status: 400 });

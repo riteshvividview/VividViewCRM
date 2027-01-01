@@ -43,7 +43,7 @@ interface HomeData {
 }
 interface Punch {
   attendance: { check_in: string | null; check_out: string | null; status: string; source?: string | null; check_in_source?: string | null; check_out_source?: string | null } | null;
-  shift?: { name: string; full_day_threshold_minutes: number | null; half_day_threshold_minutes?: number | null } | null;
+  shift?: { name: string; full_day_threshold_minutes: number | null; half_day_threshold_minutes?: number | null; end_time?: string | null } | null;
 }
 
 // ── Small Notion-style building blocks ────────────────────────────────────────
@@ -165,6 +165,12 @@ function ClockCard() {
   const outBy = inAt ? new Date(inAt.getTime() + need * 60000) : null;
   const inside = inAt && now ? Math.max(0, ((a?.check_out ? new Date(a.check_out) : now).getTime() - inAt.getTime()) / 60000) : 0;
   const left = need - inside;
+  // Came in after the grace time: already a half day, so only warn when leaving would make it absent.
+  const halfMin = punch?.shift?.half_day_threshold_minutes ?? 270;
+  const warnOut = a?.status === "half_day" ? inside < halfMin : left > 0;
+  // A half day can leave when the shift ends (6:45 pm).
+  const halfOut = a?.status === "half_day" && punch?.shift?.end_time && a?.check_in
+    ? new Date(`${new Date(a.check_in).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })}T${punch.shift.end_time.slice(0, 5)}:00+05:30`) : null;
 
   const btn = "h-11 min-w-36 rounded-xl px-5 text-sm font-semibold shadow-sm";
   // Before clocking in, show when they would leave if they clocked in now.
@@ -214,7 +220,7 @@ function ClockCard() {
             {done && punchSource(a, "out") && <p className="mt-1 text-xs text-muted-foreground">via {staffSourceLabel(punchSource(a, "out"))}</p>}
             {!done && (outBy || previewOut) && (
               <p className="mt-1 text-xs text-muted-foreground">
-                Estimated clock-out <span className="font-semibold text-[#4338ca] dark:text-indigo-300 tabular-nums">{fmtTime((outBy ?? previewOut)!.toISOString())}</span>
+                {halfOut ? "Half day: you can leave at" : "Estimated clock-out"} <span className="font-semibold text-[#4338ca] dark:text-indigo-300 tabular-nums">{fmtTime((halfOut ?? outBy ?? previewOut)!.toISOString())}</span>
               </p>
             )}
           </div>
@@ -228,7 +234,7 @@ function ClockCard() {
               {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <LogIn className="mr-1.5 h-4 w-4" />}Clock in
             </Button>
           ) : !done ? (
-            <Button onClick={() => (left > 0 ? setConfirmEarly(true) : act("check_out"))} disabled={busy}
+            <Button onClick={() => (warnOut ? setConfirmEarly(true) : act("check_out"))} disabled={busy}
               className={cn(btn, left > 0 ? "bg-white/80 text-foreground hover:bg-white dark:bg-white/10" : "bg-emerald-600 text-white hover:bg-emerald-700")}>
               {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <LogOut className="mr-1.5 h-4 w-4" />}Clock out
             </Button>

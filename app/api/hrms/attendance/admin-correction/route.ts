@@ -153,7 +153,7 @@ export async function POST(request: Request) {
     const shift = await getActiveShift(db, ws, id, date);
     if (!shift) return fail("Assign a shift before correcting times");
     shiftId = shift.id;
-    late = computeCheckIn(shift, timeToMinutes(body.start)).late_minutes;
+    late = computeCheckIn(shift, timeToMinutes(body.start), date).late_minutes;
   }
   if (check_in && check_out) {
     const duration = (Date.parse(check_out) - Date.parse(check_in)) / 60000;
@@ -180,8 +180,8 @@ export async function POST(request: Request) {
     );
     work = Math.round(duration) - breaks;
     if (work <= 0) return fail("Breaks cover the entire shift");
-    late = computeCheckIn(shift, timeToMinutes(body.start)).late_minutes;
-    const result = computeCheckOut(shift, work, timeToMinutes(body.end), mode, late, Math.round(duration));
+    late = computeCheckIn(shift, timeToMinutes(body.start), date).late_minutes;
+    const result = computeCheckOut(shift, work, timeToMinutes(body.end), mode, late, Math.round(duration), date);
     calculated = result.status;
     early = result.early_leave_minutes;
     extra = result.overtime_minutes;

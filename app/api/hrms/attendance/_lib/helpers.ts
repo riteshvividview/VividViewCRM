@@ -376,11 +376,18 @@ export function noPunchStatus(opts: {
   return "absent";
 }
 
-export function computeCheckIn(shift: Shift, checkInMinutes: number): { late_minutes: number; status: "present" | "late" } {
+/**
+ * From this day there is no "late": coming in after the grace period (10:15 for the 9:45 shift) makes the day a half day.
+ * Earlier days keep the old rule, so past pay doesn't change.
+ */
+export const LATE_IS_HALF_DAY_FROM = "2027-01-01";
+export const lateIsHalfDay = (date?: string) => !!date && date >= LATE_IS_HALF_DAY_FROM;
+
+export function computeCheckIn(shift: Shift, checkInMinutes: number, date?: string): { late_minutes: number; status: "present" | "late" | "half_day" } {
   if (shift.is_flexible) return { late_minutes: 0, status: "present" };
   const shiftStart = timeToMinutes(shift.start_time);
   const lateMinutes = Math.max(0, checkInMinutes - (shiftStart + shift.grace_period_minutes));
-  return { late_minutes: lateMinutes, status: lateMinutes > 0 ? "late" : "present" };
+  return { late_minutes: lateMinutes, status: lateMinutes > 0 ? (lateIsHalfDay(date) ? "half_day" : "late") : "present" };
 }
 
 export function computeCheckOut(
@@ -391,6 +398,8 @@ export function computeCheckOut(
   lateMinutes: number,
   /** Check-in to check-out, breaks included. The half-day rule uses this: time in office is what counts. */
   officeMinutes: number = workMinutes,
+  /** The day (YYYY-MM-DD). From LATE_IS_HALF_DAY_FROM, coming in late makes it a half day. */
+  date?: string,
 ): { status: string; overtime_minutes: number; early_leave_minutes: number } {
   const overtimeMinutes = Math.max(0, workMinutes - shift.overtime_threshold_minutes);
 
@@ -407,6 +416,7 @@ export function computeCheckOut(
 
   let status: string;
   if (officeMinutes < shift.half_day_threshold_minutes) status = "absent"; // too short to count even as half a day
+  else if (lateMinutes > 0 && lateIsHalfDay(date)) status = "half_day"; // came in after the grace period: half day, whenever they leave
   else if (officeMinutes < shift.full_day_threshold_minutes) status = "half_day";
   else if (workMode === "work_from_home") status = "work_from_home";
   else if (lateMinutes > 0) status = "late";

@@ -14,7 +14,7 @@ import { purgeTask, trashReady } from "../_lib/trash";
 async function ceo() {
   const ctx = await getAuthContext();
   if (!ctx) return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
-  if (ctx.role !== "super_admin") return { error: NextResponse.json({ error: "Only the CEO can open the trash" }, { status: 403 }) };
+  if (ctx.role !== "super_admin") return { error: NextResponse.json({ error: "Only Ritesh can open the trash" }, { status: 403 }) };
   const admin = adminClient();
   if (!(await trashReady(admin))) return { error: NextResponse.json({ error: "The trash is not set up yet. Run RUN-ME-49-task-trash.sql in Supabase first.", code: "not_ready" }, { status: 503 }) };
   return { ctx, admin };

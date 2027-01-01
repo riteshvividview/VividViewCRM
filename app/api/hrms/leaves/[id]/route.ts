@@ -79,7 +79,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     }
   } else if (action === "edit") {
     // The CEO changes a pending request (type, dates, half day) before deciding it.
-    if (ctx.role !== "super_admin" || isOwn) return NextResponse.json({ error: "Only a CEO can change this request" }, { status: 403 });
+    if (ctx.role !== "super_admin" || isOwn) return NextResponse.json({ error: "Only Ritesh can change this request" }, { status: 403 });
     if (!PENDING_STATUSES.includes(leave.status)) return NextResponse.json({ error: "Only a pending request can be changed" }, { status: 409 });
     const from = String(body.from_date ?? ""), half = !!body.is_half_day;
     const to = half ? from : String(body.to_date ?? "");

@@ -45,7 +45,7 @@ const err = (error: string, status = 400) => NextResponse.json({ error }, { stat
 async function ceo(): Promise<{ ctx: AuthContext; admin: SupabaseClient } | NextResponse> {
   const ctx = await getAuthContext();
   if (!ctx) return err("Unauthorized", 401);
-  if (ctx.role !== "super_admin") return err("Only the CEO can open storage", 403);
+  if (ctx.role !== "super_admin") return err("Only Ritesh can open storage", 403);
   if (!r2Enabled()) return err("Cloudflare R2 is not connected", 503);
   return { ctx, admin: adminClient() };
 }
