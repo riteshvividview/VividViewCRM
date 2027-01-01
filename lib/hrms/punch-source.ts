@@ -13,3 +13,5 @@ export function punchSource(row: { check_in_source?: string | null; check_out_so
   return s;
 }
 export const sourceLabel = (s: PunchSource | null) => (s ? LABELS[s] ?? s : "");
+/** The same, for staff looking at their own days: no mention of who changed it. */
+export const staffSourceLabel = (s: PunchSource | null) => (s === "manual" ? "Updated" : sourceLabel(s));

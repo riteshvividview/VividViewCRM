@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useFeature } from "@/lib/supabase/profile-context";
 import { hrmsFeatureKey } from "@/lib/hrms/features";
-import { punchSource, sourceLabel } from "@/lib/hrms/punch-source";
+import { punchSource, staffSourceLabel } from "@/lib/hrms/punch-source";
 
 import { readPosition, geoErrorMessage } from "@/lib/hrms/geo";
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -203,7 +203,7 @@ function ClockCard() {
           <div className="min-w-0">
             <p className="text-xs font-medium text-muted-foreground">Clocked in</p>
             <p className="mt-1 whitespace-nowrap text-[1.7rem] font-semibold tabular-nums tracking-tight sm:text-[2.5rem]">{inAt ? fmtTime(a!.check_in) : "--:--"}</p>
-            {inAt && punchSource(a, "in") && <p className="mt-1 text-xs text-muted-foreground">via {sourceLabel(punchSource(a, "in"))}</p>}
+            {inAt && punchSource(a, "in") && <p className="mt-1 text-xs text-muted-foreground">via {staffSourceLabel(punchSource(a, "in"))}</p>}
           </div>
           <ArrowRight className="mt-8 sm:mt-9 h-4 w-4 shrink-0 text-slate-300" />
           <div className="min-w-0">
@@ -211,7 +211,7 @@ function ClockCard() {
             <p className="mt-1 whitespace-nowrap text-[1.7rem] font-semibold tabular-nums tracking-tight sm:text-[2.5rem]">
               {done ? fmtTime(a!.check_out) : "--:--"}
             </p>
-            {done && punchSource(a, "out") && <p className="mt-1 text-xs text-muted-foreground">via {sourceLabel(punchSource(a, "out"))}</p>}
+            {done && punchSource(a, "out") && <p className="mt-1 text-xs text-muted-foreground">via {staffSourceLabel(punchSource(a, "out"))}</p>}
             {!done && (outBy || previewOut) && (
               <p className="mt-1 text-xs text-muted-foreground">
                 Estimated clock-out <span className="font-semibold text-[#4338ca] dark:text-indigo-300 tabular-nums">{fmtTime((outBy ?? previewOut)!.toISOString())}</span>

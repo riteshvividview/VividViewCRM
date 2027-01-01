@@ -41,6 +41,8 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => ({}));
   const date = String(body.date ?? ""), reason = String(body.reason ?? "").trim();
   if (!isValidDateString(date) || date > istToday()) return fail("Pick a valid day");
+  // A reason can only be given on the day itself.
+  if (date !== istToday()) return fail("A reason can only be given on the same day.");
   if (reason.length < 3 || reason.length > 500) return fail("Write the reason (up to 500 letters)");
   const db = adminClient();
   const { data: row } = await db.from("hr_attendance").select("id, status, excused_at").eq("workspace_id", ctx.workspaceId)
@@ -70,6 +72,7 @@ export async function PATCH(request: NextRequest) {
   if (!isHR(ctx.role)) return fail("Forbidden", 403);
   const body = await request.json().catch(() => ({}));
   const db = adminClient();
+  if (body.action === "excuse_all") return excuseAll(ctx, body);
   const { data: row } = await db.from("hr_attendance").select("id, employee_id, date, status, late_minutes, excused_at, excused_from")
     .eq("workspace_id", ctx.workspaceId).eq("id", String(body.id ?? "")).maybeSingle();
   if (!row) return fail("Attendance day not found", 404);
@@ -101,4 +104,37 @@ export async function PATCH(request: NextRequest) {
     description: `${body.action === "excuse" ? "Excused" : "Undid excuse for"} ${row.status} on ${row.date}${body.action === "excuse" ? `: ${String(body.reason).trim()}` : ""}`, performed_by: ctx.userId,
   }).catch(() => {});
   return NextResponse.json({ ok: true });
+}
+
+/**
+ * "Excuse all" (HR): one reason for everyone picked on a day, e.g. the CEO let everyone leave early.
+ * Only half days (and late days, if picked) that are not already excused are changed; each becomes Present, same as Excuse.
+ */
+async function excuseAll(ctx: NonNullable<Awaited<ReturnType<typeof getAuthContext>>>, body: { date?: unknown; ids?: unknown; reason?: unknown }) {
+  const date = String(body.date ?? ""), why = typeof body.reason === "string" ? body.reason.trim() : "";
+  const ids = Array.isArray(body.ids) ? body.ids.map(String).slice(0, 500) : [];
+  if (!isValidDateString(date) || date > istToday()) return fail("Pick a valid day");
+  if (why.length < 3 || why.length > 500) return fail("Write the reason for the excuse");
+  if (!ids.length) return fail("Pick at least one person");
+  const db = adminClient();
+  if (await isMonthClosed(db, ctx.workspaceId, date)) return fail("This month is closed for payroll. Reopen it first.", 409);
+  const { data: rows } = await db.from("hr_attendance").select("id, employee_id, status, excused_at")
+    .eq("workspace_id", ctx.workspaceId).eq("date", date).in("id", ids);
+  const now = new Date().toISOString();
+  let done = 0; const skipped: string[] = [];
+  for (const row of rows ?? []) {
+    if (row.excused_at || !REASON_DAYS.includes(row.status)) { skipped.push(row.id); continue; }
+    if (await payrollLock(db, ctx.workspaceId, row.employee_id, date)) { skipped.push(row.id); continue; }
+    const { error } = await db.from("hr_attendance").update({
+      status: "present", late_minutes: 0, excused_at: now, excused_by: ctx.userId, excused_from: row.status,
+      reason_seen_at: now, is_regularized: true, regularization_reason: why,
+    }).eq("id", row.id).is("excused_at", null);
+    if (error) { skipped.push(row.id); continue; }
+    done++;
+    await writeAuditLog(db, ctx.workspaceId, {
+      entity_type: "attendance", entity_id: row.id, action: "excuse",
+      description: `Excused ${row.status} on ${date} (Excuse all): ${why}`, performed_by: ctx.userId,
+    }).catch(() => {});
+  }
+  return NextResponse.json({ ok: true, excused: done, skipped: skipped.length });
 }

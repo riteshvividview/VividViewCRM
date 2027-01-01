@@ -4,12 +4,12 @@ import type { UserRole } from "@/types";
 import { adminClient, getAuthContext, isMonthClosed, istToday } from "../_lib/helpers";
 import { nextDay } from "@/lib/hrms/cycle";
 
-/** How far back the half-day notice looks. */
-const LOOK_BACK_DAYS = 7;
+/** The half-day notice only asks about today: a reason can only be given on the day itself. */
+const LOOK_BACK_DAYS = 0;
 
 /**
  * The signed-in person's recent half days, for the half-day notice. Each one says whether a reason
- * was already sent to the CEO (an attendance correction asking for a full day) and what was decided.
+ * was already sent to the CEO (a message, or an older correction request) and what was decided.
  * Empty for the CEOs, for people without timings and while HRMS is not open to this person.
  */
 export async function GET() {
@@ -18,7 +18,7 @@ export async function GET() {
   if (!ctx.employeeId || ctx.isHead || isComingSoonApp("hrms", ctx.role as UserRole, ctx.userId)) return NextResponse.json({ days: [] });
   const admin = adminClient();
   const today = istToday();
-  const { data: rows } = await admin.from("hr_attendance").select("date, work_minutes, check_in, check_out")
+  const { data: rows } = await admin.from("hr_attendance").select("date, work_minutes, check_in, check_out, staff_reason")
     .eq("workspace_id", ctx.workspaceId).eq("employee_id", ctx.employeeId).eq("status", "half_day")
     .gte("date", nextDay(today, -LOOK_BACK_DAYS)).lte("date", today).order("date", { ascending: false });
   const dates = (rows ?? []).map((r) => String(r.date).slice(0, 10));
@@ -30,7 +30,9 @@ export async function GET() {
     const date = String(r.date).slice(0, 10);
     if (await isMonthClosed(admin, ctx.workspaceId, date)) continue;
     const request = (asked ?? []).find((a) => String(a.date).slice(0, 10) === date) ?? null;
-    days.push({ date, work_minutes: r.work_minutes ?? null, request: request ? { status: request.status, note: request.review_note ?? null } : null });
+    // A reason already sent as a message counts as answered too.
+    const answered = request ? { status: request.status, note: request.review_note ?? null } : r.staff_reason ? { status: "sent", note: null } : null;
+    days.push({ date, work_minutes: r.work_minutes ?? null, request: answered });
   }
   return NextResponse.json({ days });
 }

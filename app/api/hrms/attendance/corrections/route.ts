@@ -111,7 +111,7 @@ export async function POST(request: NextRequest) {
   const quota = await correctionQuota(admin, ctx.workspaceId, ctx.employeeId);
   if (quota.used) {
     const fmt = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
-    return NextResponse.json({ error: `You get 1 correction per cycle (${fmt(quota.cycle_from)} to ${fmt(quota.cycle_to)}). This cycle's was for ${fmt(quota.used_for!)}. You can tell the CEO the reason for a late or half day instead.` }, { status: 409 });
+    return NextResponse.json({ error: `You get 1 correction per cycle (${fmt(quota.cycle_from)} to ${fmt(quota.cycle_to)}). This cycle's was for ${fmt(quota.used_for!)}. You can give the reason for a late or half day instead.` }, { status: 409 });
   }
 
   const { data: dup } = await admin

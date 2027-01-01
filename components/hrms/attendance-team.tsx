@@ -131,6 +131,71 @@ function ExcuseDialog({ target, close, done }: { target: ExcuseTarget | null; cl
   );
 }
 
+/** "Excuse all": one reason for everyone who had a half day (or was late) that day, e.g. the CEO let everyone leave early. */
+function ExcuseAllDialog({ open, rows, date, close, done }: { open: boolean; rows: TeamRow[]; date: string; close: () => void; done: () => void }) {
+  const people = rows.filter((r) => r.record_id && !r.excused && (r.status === "half_day" || r.status === "late"));
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    // Half days are picked by default; late days only if the CEO ticks them.
+    setPicked(new Set(people.filter((r) => r.status === "half_day").map((r) => r.record_id!)));
+    setReason("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  async function save() {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/hrms/attendance/reason", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "excuse_all", date, ids: [...picked], reason: reason.trim() }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error ?? "Could not excuse");
+      toast.success(`Excused ${j.excused} ${j.excused === 1 ? "person" : "people"}. They are not told.${j.skipped ? ` ${j.skipped} skipped (already excused or payroll closed).` : ""}`);
+      close(); done();
+    } catch (e) { toast.error((e as Error).message); }
+    finally { setBusy(false); }
+  }
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && !busy && close()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader><DialogTitle>Excuse all · {fmtDay(date)}</DialogTitle></DialogHeader>
+        <p className="text-sm text-muted-foreground">Everyone ticked becomes Present with this reason, the same as pressing Excuse on each row. They are not told. The reason shows in payroll review.</p>
+        {people.length === 0 ? (
+          <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-500">No half days or late days to excuse on this day.</p>
+        ) : (
+          <>
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>{picked.size} of {people.length} picked</span>
+              <span className="flex gap-3">
+                <button type="button" className="h-auto min-h-0 underline" onClick={() => setPicked(new Set(people.map((r) => r.record_id!)))}>Pick all</button>
+                <button type="button" className="h-auto min-h-0 underline" onClick={() => setPicked(new Set())}>Clear</button>
+              </span>
+            </div>
+            <div className="max-h-64 space-y-1 overflow-y-auto rounded-lg border p-2">
+              {people.map((r) => (
+                <label key={r.record_id} className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 hover:bg-gray-50">
+                  <input type="checkbox" className="h-4 w-4" checked={picked.has(r.record_id!)} onChange={() => toggle(r.record_id!)} />
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{nameOf(r)}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{fmtTime(r.check_in)} – {fmtTime(r.check_out)}</span>
+                  <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium", STATUS[r.status]?.color)}>{STATUS[r.status]?.label}</span>
+                </label>
+              ))}
+            </div>
+          </>
+        )}
+        <label className="text-sm">Reason for everyone
+          <textarea className="mt-1 block w-full rounded-md border bg-background px-2 py-2 text-sm" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: New Year, CEO allowed everyone to leave early" />
+        </label>
+        <DialogFooter>
+          <Button variant="outline" onClick={close} disabled={busy}>Back</Button>
+          <Button onClick={save} disabled={busy || !picked.size || reason.trim().length < 3}>Excuse {picked.size || ""}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** Column widths of the CEO's Team table on a computer, in percent. Dragging a header edge changes them. */
 const COLS = ["employee", "in", "out", "hours", "status", "actions"] as const;
 const DEFAULT_WIDTHS = [21, 19, 19, 9, 14, 18];
@@ -239,6 +304,7 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
   const shown = (rows ?? []).filter((r) => !card || card.test(r));
 
   const [excusing, setExcusing] = useState<ExcuseTarget | null>(null);
+  const [excuseAll, setExcuseAll] = useState(false);
   const afterExcuse = useRef<() => void>(() => {});
   const openExcuse = (t: ExcuseTarget, after: () => void = () => {}) => { afterExcuse.current = after; setExcusing(t); };
   const wide = useWide();
@@ -278,12 +344,18 @@ export function TeamAttendance({ isTeamLead }: { isTeamLead: boolean }) {
     <div className="space-y-5">
       {hr && <ReasonsWaiting onChange={reload} onExcuse={(t, after) => openExcuse(t, after)} />}
       <ExcuseDialog target={excusing} close={() => setExcusing(null)} done={() => { reload(); afterExcuse.current(); }} />
+      {hr && <ExcuseAllDialog open={excuseAll} rows={rows ?? []} date={date} close={() => setExcuseAll(false)} done={reload} />}
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="outline" size="icon" onClick={() => shift(-1)}><ChevronLeft className="h-4 w-4" /></Button>
         <input type="date" value={date} max={istToday()} onChange={(e) => e.target.value && setDate(e.target.value)} className="rounded-lg border border-gray-200 px-3 py-1.5 text-sm" />
         <Button variant="outline" size="icon" onClick={() => shift(1)} disabled={date >= istToday()}><ChevronRight className="h-4 w-4" /></Button>
         {date === istToday() && <span className="rounded-full bg-indigo-50 px-2 py-1 text-xs font-medium text-indigo-600">Today</span>}
         <span className="text-xs text-muted-foreground">{rows ? `${rows.length} people` : ""}</span>
+        {hr && rows && rows.some((r) => r.record_id && !r.excused && (r.status === "half_day" || r.status === "late")) && (
+          <Button variant="outline" size="sm" className="h-9 gap-2" onClick={() => setExcuseAll(true)}>
+            <CheckCircle2 className="h-4 w-4" />Excuse all
+          </Button>
+        )}
         <div className="ml-auto"><SortSelect value={sort} onChange={setSort} keys={["id_asc", "id_desc", "name_asc", "name_desc"]} className="h-9 w-[170px]" /></div>
       </div>
 

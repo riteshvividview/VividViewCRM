@@ -34,7 +34,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import type { UserRole } from "@/types";
 import { EarlyClockOut } from "@/components/hrms/early-clock-out";
-import { punchSource, sourceLabel, type PunchSource } from "@/lib/hrms/punch-source";
+import { punchSource, sourceLabel, staffSourceLabel, type PunchSource } from "@/lib/hrms/punch-source";
 
 import { readPosition } from "@/lib/hrms/geo";
 import { nextDay } from "@/lib/hrms/cycle";
@@ -446,6 +446,7 @@ export default function AttendancePage() {
         </TabsContent>
 
         <TabsContent value="calendar">
+          {employeeId && !requested && !isBoss && <LateReasons employeeId={employeeId} />}
           <CalendarTab key={requested} employeeId={isHRLevel && requested ? requested : employeeId} selfId={employeeId} isHRLevel={isHRLevel} />
         </TabsContent>
 
@@ -623,8 +624,8 @@ function MyAttendanceTab({ employeeId }: { employeeId: string | null }) {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
-          <InfoBlock label="Check In" value={fmtTime(attendance?.check_in ?? null) + (attendance?.check_in && punchSource(attendance, "in") ? ` · ${sourceLabel(punchSource(attendance, "in"))}` : "")} />
-          <InfoBlock label="Check Out" value={fmtTime(attendance?.check_out ?? null) + (attendance?.check_out && punchSource(attendance, "out") ? ` · ${sourceLabel(punchSource(attendance, "out"))}` : "")} />
+          <InfoBlock label="Check In" value={fmtTime(attendance?.check_in ?? null) + (attendance?.check_in && punchSource(attendance, "in") ? ` · ${staffSourceLabel(punchSource(attendance, "in"))}` : "")} />
+          <InfoBlock label="Check Out" value={fmtTime(attendance?.check_out ?? null) + (attendance?.check_out && punchSource(attendance, "out") ? ` · ${staffSourceLabel(punchSource(attendance, "out"))}` : "")} />
           <InfoBlock label="Worked" value={attendance?.work_minutes ? fmtMinutes(attendance.work_minutes) : "—"} />
           <InfoBlock
             label="Break"
@@ -1089,6 +1090,7 @@ function CalendarDayCell({ day, corrections, canRequest, quotaUsed, onRequest, h
             {fmtTime(day.check_in)}{day.check_out ? ` – ${fmtTime(day.check_out)}` : ""}
           </p>
         )}
+        {day.excused && <p className="text-[9px] font-medium text-emerald-600 hidden sm:block">Excused</p>}
         {day.work_minutes > 0 && <p className="text-[9px] font-medium text-gray-500 hidden sm:block">{fmtMinutes(day.work_minutes)}</p>}
         {hrEdit && <div onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>{hrEdit}</div>}
         {day.is_holiday && day.holiday_name && (
@@ -1109,8 +1111,8 @@ function CalendarDayCell({ day, corrections, canRequest, quotaUsed, onRequest, h
         </div>
         <div className="space-y-1.5 border-t border-gray-100 pt-2">
           {day.shift && <Row k="Shift" v={day.shift.name} />}
-          <Row k="Check in" v={day.check_in ? <>{fmtTime(day.check_in)}{inSrc && <span className="ml-1 text-gray-400">· {sourceLabel(inSrc)}</span>}</> : "—"} />
-          <Row k="Check out" v={day.check_out ? <>{fmtTime(day.check_out)}{outSrc && <span className="ml-1 text-gray-400">· {sourceLabel(outSrc)}</span>}</> : "—"} />
+          <Row k="Check in" v={day.check_in ? <>{fmtTime(day.check_in)}{inSrc && <span className="ml-1 text-gray-400">· {(canRequest ? staffSourceLabel : sourceLabel)(inSrc)}</span>}</> : "—"} />
+          <Row k="Check out" v={day.check_out ? <>{fmtTime(day.check_out)}{outSrc && <span className="ml-1 text-gray-400">· {(canRequest ? staffSourceLabel : sourceLabel)(outSrc)}</span>}</> : "—"} />
           <Row k="Hours worked" v={day.work_minutes ? fmtMinutes(day.work_minutes) : "—"} />
           {day.total_break_minutes > 0 && <Row k="Break" v={fmtMinutes(day.total_break_minutes)} />}
           {day.late_minutes > 0 && <Row k="Late by" v={fmtMinutes(day.late_minutes)} />}
@@ -1119,12 +1121,13 @@ function CalendarDayCell({ day, corrections, canRequest, quotaUsed, onRequest, h
           {day.leave_name && <Row k="Leave" v={`${day.leave_name}${day.leave_half_day ? " (half day)" : ""}`} />}
           {day.is_holiday && day.holiday_name && <Row k="Holiday" v={day.holiday_name} />}
         </div>
-        {(day.staff_reason || day.early_leave_reason || day.excused || day.corrected) && (
+        {((day.staff_reason && !canRequest) || day.early_leave_reason || day.excused || day.corrected) && (
           <div className="space-y-1.5 border-t border-gray-100 pt-2 text-xs">
-            {day.staff_reason && <p><span className="text-gray-500">Your reason: </span><span className="text-gray-800">{day.staff_reason}</span></p>}
+            {/* Staff don't see their own reason here; HR looking at someone's calendar does. */}
+            {day.staff_reason && !canRequest && <p><span className="text-gray-500">Reason given: </span><span className="text-gray-800">{day.staff_reason}</span></p>}
             {day.early_leave_reason && <p><span className="text-gray-500">Early leave reason: </span><span className="text-gray-800">{day.early_leave_reason}</span></p>}
-            {day.excused && <p className="text-emerald-700"><span className="font-medium">Excused</span>{day.excuse_reason ? `: ${day.excuse_reason}` : ""}</p>}
-            {day.corrected && <p className="text-indigo-700 font-medium">Corrected by HR</p>}
+            {day.excused && <p className="text-emerald-700"><span className="font-medium">Present · Excused</span>{day.excuse_reason ? `: ${day.excuse_reason}` : ""}</p>}
+            {day.corrected && <p className="text-indigo-700 font-medium">{canRequest ? "Corrected" : "Corrected by HR"}</p>}
           </div>
         )}
         {corrections.length > 0 && (
