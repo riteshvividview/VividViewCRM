@@ -1,5 +1,7 @@
 "use client";
 
+import { useHrmsLive } from "@/components/hrms/hrms-live";
+
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -39,6 +41,7 @@ export function LateReasons() {
     const j = res?.ok ? await res.json() : { items: [] };
     setItems(j.items ?? []);
   }, []);
+  useHrmsLive(load);
   useEffect(() => {
     load();
     window.addEventListener(CORRECTIONS_CHANGED, load);

@@ -1,5 +1,7 @@
 "use client";
 
+import { useHrmsLive } from "@/components/hrms/hrms-live";
+
 import { useLocationChecks } from "@/components/hrms/location-checks";
 
 import { useCallback, useEffect, useState } from "react";
@@ -132,6 +134,7 @@ function ClockCard() {
     const res = await fetch("/api/hrms/attendance/punch");
     setPunch(res.ok ? await res.json() : { attendance: null });
   }, []);
+  useHrmsLive(load); // Ritesh's changes show up live
 
   useEffect(() => {
     load();

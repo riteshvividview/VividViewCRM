@@ -1,5 +1,7 @@
 "use client";
 
+import { useHrmsLive } from "@/components/hrms/hrms-live";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Clock, Home, LogIn, LogOut, X } from "@/components/shared/fa-icons";
 import { cn } from "@/lib/utils";
@@ -55,6 +57,7 @@ export function AttendanceNudges() {
     }).catch(() => {});
   }, []);
 
+  useHrmsLive(ping); // a scanner punch shows its pop-up right away
   useEffect(() => {
     ping();
     const t = setInterval(ping, 60000);

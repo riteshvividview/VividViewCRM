@@ -1,5 +1,6 @@
+import { pingHrms } from "@/app/api/hrms/attendance/_lib/live";
 import {payrollLock} from "../_lib/payroll-lock";
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import type { NextRequest } from "next/server";
 import {
   adminClient, getAuthContext, getActiveShift, getShiftById, resolveShiftForCheckIn, computeCheckIn, computeCheckOut,
@@ -64,6 +65,7 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   const ctx = await getAuthContext();
   if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  after(() => pingHrms(ctx.workspaceId)); // open screens refresh live
   if (!ctx.employeeId) return NextResponse.json({ error: "No employee record linked to this account" }, { status: 404 });
 
   const body = await request.json();

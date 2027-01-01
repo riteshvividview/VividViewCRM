@@ -6,6 +6,7 @@ import { sortPeople, type SortKey } from "@/lib/sort-people";
 import { AttendanceFix } from "@/components/hrms/attendance-fix";
 import { TeamAttendance, AttendanceLocations } from "@/components/hrms/attendance-team";
 import { LateReasons } from "@/components/hrms/late-reasons";
+import { useHrmsLive } from "@/components/hrms/hrms-live";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -527,8 +528,8 @@ function MyAttendanceTab({ employeeId }: { employeeId: string | null }) {
     return () => clearInterval(t);
   }, []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent?: unknown) => {
+    if (silent !== true) setLoading(true); // live refreshes stay quiet
     try {
       const res = await fetch("/api/hrms/attendance/punch");
       const json = await res.json();
@@ -540,6 +541,7 @@ function MyAttendanceTab({ employeeId }: { employeeId: string | null }) {
   }, []);
 
   useEffect(() => { if (employeeId) load(); else setLoading(false); }, [employeeId, load]);
+  useHrmsLive(() => load(true));
 
   async function act(action: string, earlyReason?: string) {
     setActing(true);
@@ -714,9 +716,9 @@ function useMyCorrections(enabled: boolean) {
   const [corrections, setCorrections] = useState<AttendanceCorrection[]>([]);
   const [quota, setQuota] = useState<CorrectionQuota | null>(null);
   const [loading, setLoading] = useState(enabled);
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent?: unknown) => {
     if (!enabled) return;
-    setLoading(true);
+    if (silent !== true) setLoading(true); // live refreshes stay quiet
     try {
       const res = await fetch("/api/hrms/attendance/corrections?status=all");
       const json = await res.json();
@@ -730,6 +732,7 @@ function useMyCorrections(enabled: boolean) {
     window.addEventListener(CORRECTIONS_CHANGED, load);
     return () => window.removeEventListener(CORRECTIONS_CHANGED, load);
   }, [load]);
+  useHrmsLive(() => load(true));
   return { corrections, quota, loading, load };
 }
 
@@ -954,9 +957,9 @@ function CalendarTab({ employeeId, selfId, isHRLevel }: { employeeId: string | n
     })();
   }, [isHRLevel]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent?: unknown) => {
     if (!selectedEmployee) { setLoading(false); return; }
-    setLoading(true);
+    if (silent !== true) setLoading(true); // live refreshes stay quiet
     try {
       setDays([]);
       const res = await fetch(`/api/hrms/attendance/calendar?employee_id=${encodeURIComponent(selectedEmployee)}&year=${month.year}&month=${month.month}`);
@@ -969,6 +972,7 @@ function CalendarTab({ employeeId, selfId, isHRLevel }: { employeeId: string | n
   }, [selectedEmployee, month]);
 
   useEffect(() => { load(); }, [load]);
+  useHrmsLive(() => load(true));
 
   // People looking at their own calendar can ask for a correction from a day.
   const canRequest = !!selfId && selectedEmployee === selfId;
@@ -1228,8 +1232,8 @@ function DashboardTab() {
     })();
   }, []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent?: unknown) => {
+    if (silent !== true) setLoading(true); // live refreshes stay quiet
     try {
       const params = new URLSearchParams({ year: String(month.year), month: String(month.month) });
       if (departmentId !== "all") params.set("department_id", departmentId);
@@ -1243,6 +1247,7 @@ function DashboardTab() {
   }, [month, departmentId]);
 
   useEffect(() => { load(); }, [load]);
+  useHrmsLive(() => load(true));
 
   const cur = currentISTMonth();
   const isCurrentMonth = month.year === cur.year && month.month === cur.month;
@@ -1366,8 +1371,8 @@ function TeamMonthlySummary() {
   const [data, setData] = useState<AnalyticsResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent?: unknown) => {
+    if (silent !== true) setLoading(true); // live refreshes stay quiet
     try {
       const res = await fetch(`/api/hrms/attendance/analytics?year=${month.year}&month=${month.month}`);
       const json = await res.json();
@@ -1379,6 +1384,7 @@ function TeamMonthlySummary() {
   }, [month]);
 
   useEffect(() => { load(); }, [load]);
+  useHrmsLive(() => load(true));
 
   const cur = currentISTMonth();
   const isCurrentMonth = month.year === cur.year && month.month === cur.month;
@@ -1507,8 +1513,8 @@ function CorrectionsTab({ isHRLevel,target }: { isHRLevel: boolean; target:strin
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent?: unknown) => {
+    if (silent !== true) setLoading(true); // live refreshes stay quiet
     try {
       const res = await fetch(`/api/hrms/attendance/corrections?status=${statusFilter}${target?"&employee_id="+encodeURIComponent(target):""}`);
       const json = await res.json();
@@ -1520,6 +1526,7 @@ function CorrectionsTab({ isHRLevel,target }: { isHRLevel: boolean; target:strin
   }, [statusFilter,target]);
 
   useEffect(() => { load(); }, [load]);
+  useHrmsLive(() => load(true));
 
   async function submitReview() {
     if (!reviewTarget) return;

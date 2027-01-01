@@ -1,5 +1,7 @@
 "use client";
 
+import { useHrmsLive } from "@/components/hrms/hrms-live";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import Link from "next/link";
@@ -91,6 +93,7 @@ function useTeam(date: string) {
     setRows(json.rows ?? []);
   }, [date]);
   useEffect(() => { setRows(null); load(); }, [load]);
+  useHrmsLive(load); // punches, reasons and excuses show up live
   return { rows, reload: load };
 }
 
@@ -230,11 +233,12 @@ function useWide() {
 
 /** Reasons staff gave for a late or half day that the CEO hasn't looked at. */
 function ReasonsWaiting({ onChange, onExcuse }: { onChange: () => void; onExcuse: (t: ExcuseTarget, after: () => void) => void }) {
-  const [items, setItems] = useState<{ id: string; date: string; status: string; check_in: string | null; staff_reason: string; excused_at: string | null; hr_employees: TeamRow["hr_employees"] }[]>([]);
+  const [items, setItems] = useState<{ id: string; date: string; status: string; check_in: string | null; check_out?: string | null; staff_reason: string; excused_at: string | null; hr_employees: TeamRow["hr_employees"] }[]>([]);
   const load = useCallback(() => {
     fetch("/api/hrms/attendance/reason", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [] })).then((j) => setItems(j.items ?? [])).catch(() => {});
   }, []);
   useEffect(() => { load(); }, [load]);
+  useHrmsLive(load);
   if (!items.length) return null;
   async function run(id: string, action: "seen") {
     try { await act(id, action); toast.success("Marked as seen"); load(); onChange(); }
@@ -242,12 +246,12 @@ function ReasonsWaiting({ onChange, onExcuse }: { onChange: () => void; onExcuse
   }
   return (
     <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
-      <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-amber-900"><MessageSquare className="h-4 w-4" />Reasons for late or half days ({items.length})</p>
+      <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-amber-900"><MessageSquare className="h-4 w-4" />Reasons from staff ({items.length})</p>
       <div className="space-y-2">
         {items.map((r) => (
           <div key={r.id} className="flex flex-wrap items-start justify-between gap-2 rounded-lg bg-white p-3 text-sm">
             <div className="min-w-0">
-              <p className="font-medium">{r.hr_employees?.profiles?.full_name || r.hr_employees?.full_name} <span className="font-normal text-gray-500">· {fmtDay(r.date)} · {r.excused_at ? "Excused" : r.status === "late" ? "Late" : "Half day"}{r.check_in ? `, in at ${fmtTime(r.check_in)}` : ""}</span></p>
+              <p className="font-medium">{r.hr_employees?.profiles?.full_name || r.hr_employees?.full_name} <span className="font-normal text-gray-500">· {fmtDay(r.date)} · {r.excused_at ? "Excused" : !r.check_out ? "No clock-out" : r.status === "late" ? "Late" : r.status === "absent" ? "Absent" : "Half day"}{r.check_in ? `, in at ${fmtTime(r.check_in)}` : ""}</span></p>
               <p className="mt-0.5 text-gray-700">&ldquo;{r.staff_reason}&rdquo;</p>
             </div>
             <div className="flex shrink-0 gap-1.5">

@@ -1,5 +1,6 @@
+import { pingHrms } from "@/app/api/hrms/attendance/_lib/live";
 import {payrollLock} from "../../_lib/payroll-lock";
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import type { NextRequest } from "next/server";
 import { NO_SHIFT, adminClient, getActiveShifts, getAuthContext, isHR, isMonthClosed, istDateTimeToISO, writeAuditLog } from "../../_lib/helpers";
 import { runAttendanceProcessing } from "../../_lib/automation";
@@ -9,6 +10,7 @@ import { notifyUsers } from "../../_lib/notifications";
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const ctx = await getAuthContext();
   if (!ctx) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  after(() => pingHrms(ctx.workspaceId)); // open screens refresh live
 
   const { id } = await params;
   const body = await request.json();

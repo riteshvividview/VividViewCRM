@@ -1,3 +1,4 @@
+import { pingHrms } from "@/app/api/hrms/attendance/_lib/live";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { NOT_FREELANCER } from "@/lib/hrms/people";
 import { getActiveShift, getCycleRules, isDayOff } from "../attendance/_lib/helpers";
@@ -379,6 +380,7 @@ export async function markAttendanceOnLeave(admin: SupabaseClient, workspaceId: 
     dates.map((date) => ({ workspace_id: workspaceId, employee_id: employeeId, date, status: "on_leave" })),
     { onConflict: "employee_id,date", ignoreDuplicates: true },
   );
+  await pingHrms(workspaceId); // open attendance screens show the leave live
 }
 
 export async function clearAttendanceOnLeave(admin: SupabaseClient, employeeId: string, from: string, to: string) {

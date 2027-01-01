@@ -1,3 +1,4 @@
+import { pingHrms } from "../../_lib/live";
 import {approvedDates} from "../../_lib/payroll-lock";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cycleOf, nextDay } from "@/lib/hrms/cycle";
@@ -125,6 +126,8 @@ export async function ingestPunches(admin: SupabaseClient, workspaceId: string, 
       await runAttendanceProcessing(admin, workspaceId, from, end < r.max ? end : r.max, userId, emp, true);
     }
   }
+  // Scanner punches: open screens refresh live.
+  if (rows.length) await pingHrms(workspaceId);
   return {
     scans: unique.length, new_scans: fresh, days: rows.length, skipped_days: skipped, skipped_approved_payroll:payrollSkipped,protected_dates:[...protectedDates].sort(),
     unknown: [...unknown].map(([pin, scans]) => ({ pin, scans })).sort((a, b) => a.pin.localeCompare(b.pin, "en", { numeric: true })),

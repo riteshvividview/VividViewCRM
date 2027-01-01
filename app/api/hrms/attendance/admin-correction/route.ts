@@ -1,3 +1,5 @@
+import { pingHrms } from "@/app/api/hrms/attendance/_lib/live";
+import { after } from "next/server";
 import {
   adminClient,
   getAuthContext,
@@ -22,6 +24,7 @@ import { EDIT_PREFIX } from "@/lib/hrms/attendance-edit";
 export async function POST(request: Request) {
   const ctx = await getAuthContext();
   if (!ctx || ctx.role !== "super_admin") return fail("Only a super admin can correct attendance", 403);
+  after(() => pingHrms(ctx.workspaceId)); // open screens refresh live
   const body = await request.json().catch(() => null);
   const id = body?.employee_id,
     date = body?.date;

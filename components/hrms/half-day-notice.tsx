@@ -1,5 +1,7 @@
 "use client";
 
+import { useHrmsLive } from "@/components/hrms/hrms-live";
+
 import { useCallback, useEffect, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faClockRotateLeft, faVideo, faUserCheck, faHandshake, faStethoscope, type IconDefinition } from "@fortawesome/free-solid-svg-icons";
@@ -80,6 +82,7 @@ export function HalfDayNotice() {
     }).catch(() => {});
   }, []);
 
+  useHrmsLive(check); // a scanner punch shows the half-day pop-up right away
   useEffect(() => {
     check();
     const t = setInterval(check, 60000);

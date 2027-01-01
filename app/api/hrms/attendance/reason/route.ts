@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { pingHrms } from "@/app/api/hrms/attendance/_lib/live";
+import { NextResponse, after } from "next/server";
 import type { NextRequest } from "next/server";
 import { adminClient, getAuthContext, isHR, isMonthClosed, isValidDateString, istToday, writeAuditLog } from "../_lib/helpers";
 import { notifyHR } from "../_lib/notifications";
@@ -30,7 +31,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ items: data ?? [] }, { headers: { "Cache-Control": "private, no-store" } });
   }
   const { data, error } = await adminClient().from("hr_attendance")
-    .select("id, date, status, check_in, staff_reason, staff_reason_at, excused_at, hr_employees(employee_code, full_name, profiles(full_name))")
+    .select("id, date, status, check_in, check_out, staff_reason, staff_reason_at, excused_at, hr_employees(employee_code, full_name, profiles(full_name))")
     .eq("workspace_id", ctx.workspaceId).not("staff_reason", "is", null).is("reason_seen_at", null)
     .order("staff_reason_at", { ascending: false }).limit(100);
   if (error) return fail(error.code === "42703" ? "Reasons need setup 92." : error.message, 503);
@@ -44,6 +45,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const ctx = await getAuthContext();
   if (!ctx) return fail("Unauthorized", 401);
+  after(() => pingHrms(ctx.workspaceId)); // open screens refresh live
   if (!ctx.employeeId) return fail("No employee record linked to this account", 404);
   const body = await request.json().catch(() => ({}));
   const accept = body.accept === true;
@@ -81,6 +83,7 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const ctx = await getAuthContext();
   if (!ctx) return fail("Unauthorized", 401);
+  after(() => pingHrms(ctx.workspaceId)); // open screens refresh live
   if (!isHR(ctx.role)) return fail("Forbidden", 403);
   const body = await request.json().catch(() => ({}));
   const db = adminClient();
